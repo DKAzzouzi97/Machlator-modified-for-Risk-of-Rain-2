@@ -4292,6 +4292,30 @@ void set_probe_skip_off960x(bool on) {
     }
 }
 
+void set_ao_tile(bool on) {
+    const char* e = std::getenv("MACHLATOR_AO_TILE");
+    bool overridden = false;
+    if (e && *e) {
+        if (std::strcmp(e, "on") == 0 || std::strcmp(e, "1") == 0) {
+            on = true;
+            overridden = true;
+        } else if (std::strcmp(e, "off") == 0 || std::strcmp(e, "0") == 0) {
+            on = false;
+            overridden = true;
+        } else {
+            MLR_LOGW(kTag, "MACHLATOR_AO_TILE='%s' not known (on/1 or off/0): the profile default is used", e);
+        }
+    }
+    ao_tile::set_on(on);
+    if (on) {
+        MLR_LOGI(kTag, "ao_tile: on%s -- cs:600416aa9a98 (16x16 groups, no threadgroup memory or ids) is retiled to "
+                 "8x8 groups, twice the groups per axis",
+                 overridden ? " (MACHLATOR_AO_TILE)" : "");
+    } else if (overridden) {
+        MLR_LOGI(kTag, "ao_tile: off (MACHLATOR_AO_TILE): no dispatch is retiled");
+    }
+}
+
 void set_velocity_pass_capture(bool on) {
     if (mtlfx::fg_snap::g_vel_capture.exchange(on, std::memory_order_relaxed) == on) return;
     MLR_LOGI(kTag, "Game frame generation: motion vectors from the game's velocity pass (RG16Float next to the depth) when "

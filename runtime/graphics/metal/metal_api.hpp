@@ -392,6 +392,12 @@ void set_game_fg(uint32_t engine);
 // covers exactly that extent. MACHLATOR_PROBE_SKIP=off960x forces it on; MACHLATOR_PROBE_SKIP=off or 0 forces it off.
 void set_probe_skip_off960x(bool on);
 
+// For a game's profile, before the game runs (off by default): OdinPunk's ao_tile. Cyberpunk's ambient occlusion
+// kernel cs:600416aa9a98 (16x16 groups of independent gather invocations) is dispatched as 8x8 groups with twice the
+// groups per axis -- the same invocations in a square per-wave footprint, for texture-cache reuse on the wave's
+// gathers. MACHLATOR_AO_TILE=on forces it on; MACHLATOR_AO_TILE=off or 0 forces it off.
+void set_ao_tile(bool on);
+
 // For a game's profile, before the game runs (off by default): the game gives its frame interpolator no motion vectors
 // when it runs without the MetalFX upscaler, but renders them into an RG16Float target next to the scene depth; the
 // interpolator then gets that texture.

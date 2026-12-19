@@ -1802,6 +1802,37 @@ bool probe_skip_dispatch(MlrMTLComputeCommandEncoder* enc, uint64_t cover_w, uin
     return true;
 }
 
+// OdinPunk's ao_tile (release-validated on the Odin 3): cs:600416aa9a98 runs 16x16 groups with 10 gathers in a loop
+// and no threadgroup memory / barriers / group ids; 8x8 groups (twice the groups per axis) cover the same invocations
+// with a square per-wave footprint for better texture-cache reuse.
+namespace ao_tile {
+std::atomic<bool> g_on{false};
+bool on() { return g_on.load(std::memory_order_relaxed); }
+void set_on(bool v) { g_on.store(v, std::memory_order_relaxed); }
+}  // namespace ao_tile
+
+bool ao_tile_retile(MlrMTLComputeCommandEncoder* enc, MTLSize& groups, MTLSize& tg) {
+    if (!ao_tile::on() || tg.width != 16 || tg.height != 16 || tg.depth != 1 || !enc || !enc->active_pso) return false;
+    static thread_local const MlrMTLFunction* last_fn = nullptr;
+    static thread_local bool last_hit = false;
+    const MlrMTLFunction* fn = enc->active_pso->fn;
+    if (fn != last_fn) {
+        last_fn = fn;
+        last_hit = trace_fn_tag(fn) == "cs:600416aa9a98";
+    }
+    if (!last_hit) return false;
+    groups.width *= 2;
+    groups.height *= 2;
+    tg.width = 8;
+    tg.height = 8;
+    static std::atomic<uint32_t> n{0};
+    if (n.fetch_add(1, std::memory_order_relaxed) < 4) {
+        MLR_LOGI(kTag, "ao_tile: cs:600416aa9a98 retiled to %llux%llu groups of 8x8",
+                 static_cast<unsigned long long>(groups.width), static_cast<unsigned long long>(groups.height));
+    }
+    return true;
+}
+
 void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, MTLSize tg) {
     if (groups.width == 0 || groups.height == 0 || groups.depth == 0) return;  // nothing to run (up to 0.3.7: one group)
     const bool rbt = rb_trace::on();
@@ -1812,12 +1843,17 @@ void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, 
     uint32_t gx = static_cast<uint32_t>(std::max<uint64_t>(1, groups.width));
     uint32_t gy = static_cast<uint32_t>(std::max<uint64_t>(1, groups.height));
     uint32_t gz = static_cast<uint32_t>(std::max<uint64_t>(1, groups.depth));
+    const uint64_t heavy_groups = static_cast<uint64_t>(gx) * gy * gz;  // before ao_tile: keep the heavy heuristic
     if (!dispatch_guard_allows(enc)) {
         if (rbt) rbt_dispatch(enc, gx, gy, gz, tg, "DROPPED (dispatch guard)");
         return;
     }
     if (bg3fx::skip_dispatch(enc)) return;
     if (probe_skip_dispatch(enc, groups.width * tg.width, groups.height * tg.height, tg)) return;
+    if (ao_tile_retile(enc, groups, tg)) {
+        gx = static_cast<uint32_t>(std::max<uint64_t>(1, groups.width));
+        gy = static_cast<uint32_t>(std::max<uint64_t>(1, groups.height));
+    }
     static const uint32_t no_grid[3] = {0, 0, 0};
     // A kernel with [[stage_in]] (a hull kernel) is given its vertices for the threads of the stage-in region only;
     // whole threadgroups are dispatched over it (Unity: ceil(patches / G) groups of G * N threads for patches * N
@@ -1872,7 +1908,7 @@ void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, 
         std::vector<BcRes> res = cenc_bc_resources(enc);
         breadcrumb(enc->cmd_buf, enc->cmd_buf->cmd, d, 0, nullptr, &res);
     }
-    if (static_cast<uint64_t>(gx) * gy * gz >= kHeavyDispatchGroups) {
+    if (heavy_groups >= kHeavyDispatchGroups) {
         ++enc->cmd_buf->heavy_dispatches;  // read by split_heavy_compute_update when the command buffer completes
         if (g_split_heavy_compute.load(std::memory_order_relaxed)) {
             split_cmd_buf_after_heavy_compute_locked(enc->cmd_buf);
