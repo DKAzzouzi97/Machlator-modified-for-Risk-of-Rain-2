@@ -221,9 +221,16 @@ constexpr uint32_t kTranslatorAbLegacyTexBufEntry = 32u;
 //     3e38 in every channel: a reverse-depth / max-depth occlusion test then lets every instance through. For telling
 //     whether a game's GPU culling hides objects it should draw (Death Stranding's blinking rocks and cliffs).
 constexpr uint32_t kTranslatorAbOcclusionFar = 64u;
+//   kTranslatorAbLegacyWfGuard ("legacy_wf_guard", OdinPunk wf_preheader ported): a waterfall loop's guard branch
+//     is recognized on the edge into the loop header only, as up to 0.4.x, never on the edge into an unconditional
+//     preheader of it (Cyberpunk's cs:03cb: lightList != 0 decided in the preheader's one predecessor, then an
+//     unconditional block -> H). With the bit clear the preheader form is recognized too, and the loop gets the
+//     wave-uniform broadcast.
+constexpr uint32_t kTranslatorAbLegacyWfGuard = 128u;
 constexpr uint32_t kTranslatorAbCacheBits = kTranslatorAbLegacyVaryings | kTranslatorAbLegacySampleMaskIn |
                                             kTranslatorAbLegacyAddr64 | kTranslatorAbLegacyRootLoad |
-                                            kTranslatorAbLegacyTexBufEntry | kTranslatorAbOcclusionFar;
+                                            kTranslatorAbLegacyTexBufEntry | kTranslatorAbOcclusionFar |
+                                            kTranslatorAbLegacyWfGuard;
 void set_translator_ab(uint32_t mask);
 uint32_t translator_ab();
 // Native texel-buffer views (default on): a texture buffer whose format the device can read as a uniform texel buffer

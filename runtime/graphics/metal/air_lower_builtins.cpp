@@ -536,12 +536,22 @@ bool AirLowering::waterfall_bf(const AirInst& bf) {
         };
         const int64_t ea = on_entry(ha), eb = on_entry(hb);
         if (ea < 0 || eb < 0 || term[p] < 0) return false;
-        const AirInst& pbr = mod.insts[static_cast<size_t>(term[p])];
-        if (pbr.rec_code != 11 || pbr.args.size() < 3 || pbr.args[0] == pbr.args[1]) return false;
-        const AirInst* g = pbr.args[2] < mod.values.size() ? def_of(pbr.args[2]) : nullptr;
+        // The guard is on the edge into H, or (OdinPunk's wf_preheader, release-validated on the Odin 3) on the edge
+        // into an unconditional preheader p whose only predecessor branches on it (Cyberpunk's cs:03cb: lightList != 0,
+        // then %2348 -> H). kTranslatorAbLegacyWfGuard keeps the preheader form unrecognized.
+        uint32_t target = H;
+        const AirInst* pbr = &mod.insts[static_cast<size_t>(term[p])];
+        if (pbr->rec_code == 11 && pbr->args.size() == 1 && pred[p].size() == 1 &&
+            !(translator_ab() & kTranslatorAbLegacyWfGuard) && term[pred[p][0]] >= 0 && pred[p][0] != p) {
+            target = p;
+            pbr = &mod.insts[static_cast<size_t>(term[pred[p][0]])];
+        }
+        if (pbr->rec_code != 11 || pbr->args.size() < 3 || pbr->args[0] == pbr->args[1]) return false;
+        if (pbr->args[0] != target && pbr->args[1] != target) return false;
+        const AirInst* g = pbr->args[2] < mod.values.size() ? def_of(pbr->args[2]) : nullptr;
         if (!g || g->rec_code != 28 || g->args.size() < 2 || g->op_kind < 32 || g->op_kind > 41) return false;
         const Fact need = norm(lc->op_kind, static_cast<uint32_t>(ea), static_cast<uint32_t>(eb), cont_true);
-        const Fact have = norm(g->op_kind, g->args[0], g->args[1], pbr.args[0] == H);
+        const Fact have = norm(g->op_kind, g->args[0], g->args[1], pbr->args[0] == target);
         if (!same_fact(need, have)) return false;
     }
     return true;
