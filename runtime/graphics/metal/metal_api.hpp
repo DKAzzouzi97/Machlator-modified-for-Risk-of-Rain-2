@@ -386,6 +386,12 @@ bool render_pipelines_no_wait();  // also asked by mvk/mvk_direct.cpp, for a gam
 // Every generator interpolates: the frame between the previous and the real frame, shown before it (half a game frame
 // of latency, no guessing). The extrapolation mode (0.1.162-0.1.234) was removed in 0.1.235.
 void set_game_fg(uint32_t engine);
+// For a game's profile, before the game runs (off by default): probe_skip/off960x. While the game renders its
+// redundant braindance views this skips the 256x256 / 512x512 probe G-buffers and the 960x540 second scene view's
+// G-buffer, every other non-swapchain pass of that extent in the same short window, and direct dispatches whose grid
+// covers exactly that extent. MACHLATOR_PROBE_SKIP=off960x forces it on; MACHLATOR_PROBE_SKIP=off or 0 forces it off.
+void set_probe_skip_off960x(bool on);
+
 // For a game's profile, before the game runs (off by default): the game gives its frame interpolator no motion vectors
 // when it runs without the MetalFX upscaler, but renders them into an RG16Float target next to the scene depth; the
 // interpolator then gets that texture.

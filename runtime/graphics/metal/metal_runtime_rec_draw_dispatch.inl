@@ -1786,6 +1786,22 @@ void rbt_dispatch(const MlrMTLComputeCommandEncoder* enc, uint64_t gx, uint64_t 
     }
 }
 
+// off960x (probe_skip): a dispatch whose grid covers exactly 960x540 while the 960x540 view is being skipped.
+bool probe_skip_dispatch(MlrMTLComputeCommandEncoder* enc, uint64_t cover_w, uint64_t cover_h, const MTLSize& tg) {
+    if (!probe_skip::on() || !enc || !enc->active_pso) return false;
+    const uint64_t tw = std::max<uint64_t>(1, tg.width), th = std::max<uint64_t>(1, tg.height);
+    if (cover_w < 960 || cover_w >= 960 + tw || cover_h < 540 || cover_h >= 540 + th) return false;
+    if (!probe_skip::v960_recent()) return false;
+    const uint64_t n = probe_skip::g_x_disp.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 48 || (n & 0xFFFu) == 0) {
+        MLR_LOGI(kTag, "probe_skip(off960x): dispatch #%llu skipped: %s cover %llux%llu tg=%llux%llu",
+                 static_cast<unsigned long long>(n), trace_fn_tag(enc->active_pso->fn).c_str(),
+                 static_cast<unsigned long long>(cover_w), static_cast<unsigned long long>(cover_h),
+                 static_cast<unsigned long long>(tw), static_cast<unsigned long long>(th));
+    }
+    return true;
+}
+
 void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, MTLSize tg) {
     if (groups.width == 0 || groups.height == 0 || groups.depth == 0) return;  // nothing to run (up to 0.3.7: one group)
     const bool rbt = rb_trace::on();
@@ -1801,6 +1817,7 @@ void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, 
         return;
     }
     if (bg3fx::skip_dispatch(enc)) return;
+    if (probe_skip_dispatch(enc, groups.width * tg.width, groups.height * tg.height, tg)) return;
     static const uint32_t no_grid[3] = {0, 0, 0};
     // A kernel with [[stage_in]] (a hull kernel) is given its vertices for the threads of the stage-in region only;
     // whole threadgroups are dispatched over it (Unity: ceil(patches / G) groups of G * N threads for patches * N
@@ -1876,6 +1893,7 @@ void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, 
 void cenc_dispatch_threads(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize threads, MTLSize tg) {
     if (threads.width == 0 || threads.height == 0 || threads.depth == 0) return;
     if (bg3fx::skip_dispatch(enc)) return;
+    if (probe_skip_dispatch(enc, threads.width, threads.height, tg)) return;
     {
         const auto groups_of = [](uint64_t n, uint64_t t) { return (n + std::max<uint64_t>(1, t) - 1) / std::max<uint64_t>(1, t); };
         if (!dispatch_groups_plausible(enc, groups_of(threads.width, tg.width), groups_of(threads.height, tg.height),

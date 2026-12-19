@@ -4268,6 +4268,30 @@ void set_dispatch_guard(const uint8_t hash[6], DispatchGuardFn fn) {
     g_dispatch_guard_fn = fn;
 }
 
+void set_probe_skip_off960x(bool on) {
+    const char* e = std::getenv("MACHLATOR_PROBE_SKIP");
+    bool overridden = false;
+    if (e && *e) {
+        if (std::strcmp(e, "off960x") == 0 || std::strcmp(e, "on") == 0 || std::strcmp(e, "1") == 0) {
+            on = true;
+            overridden = true;
+        } else if (std::strcmp(e, "off") == 0 || std::strcmp(e, "0") == 0) {
+            on = false;
+            overridden = true;
+        } else {
+            MLR_LOGW(kTag, "MACHLATOR_PROBE_SKIP='%s' not known (off960x/on/1 or off/0): the profile default is used", e);
+        }
+    }
+    probe_skip::set_on(on);
+    if (on) {
+        MLR_LOGI(kTag, "probe_skip/off960x: on%s -- 256x256 / 512x512 probe G-buffers, the 960x540 second scene "
+                 "view's G-buffer, its same-extent passes and exact-grid dispatches are skipped",
+                 overridden ? " (MACHLATOR_PROBE_SKIP)" : "");
+    } else if (overridden) {
+        MLR_LOGI(kTag, "probe_skip/off960x: off (MACHLATOR_PROBE_SKIP): no passes or dispatches are skipped");
+    }
+}
+
 void set_velocity_pass_capture(bool on) {
     if (mtlfx::fg_snap::g_vel_capture.exchange(on, std::memory_order_relaxed) == on) return;
     MLR_LOGI(kTag, "Game frame generation: motion vectors from the game's velocity pass (RG16Float next to the depth) when "
