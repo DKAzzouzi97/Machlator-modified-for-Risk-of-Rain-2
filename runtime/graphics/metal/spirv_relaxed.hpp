@@ -54,4 +54,15 @@ void set_sg_fence_drop(bool on);
 // switching the experiment translates nothing again.
 void maybe_drop_subgroup_shared_fences(const MetallibFunction& fn, std::vector<uint32_t>& spirv);
 
+// OdinPunk P14 (cyport_fence_merge, release-validated on Adreno 830 + Turnip in Cyberpunk 2077): air.fence_texture
+// becomes OpMemoryBarrier(Device, ImageMemory | AcquireRelease) and ir3 lowers each to fence.g.w + ccinv. A second
+// such barrier in the same block, with no image write / atomic / call / other barrier since the first, orders nothing
+// the first did not, so the pass drops it. An ir3 argument like sg_fence_drop, so the runner turns it on for Turnip
+// only; MACHLATOR_FENCE_MERGE=0/1 overrides whatever was set.
+void set_fence_merge(bool on);
+
+// Post-translation pass applied next to maybe_drop_subgroup_shared_fences; the disk cache keeps the module with every
+// fence, so switching the experiment translates nothing again.
+void maybe_merge_image_fences(const MetallibFunction& fn, std::vector<uint32_t>& spirv);
+
 }  // namespace machlator::gfx::metal

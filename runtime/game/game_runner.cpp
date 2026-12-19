@@ -1973,6 +1973,10 @@ gfx::vk::VkDriverConfig configure_driver(const RunnerConfig& cfg, const MarkerSe
     // order without them, so the Subgroup/WorkgroupMemory fences air.simdgroup.barrier lowers to cost fence.r.w
     // instructions for nothing. Turnip only; MACHLATOR_SG_FENCE_DROP=0/1 overrides.
     gfx::metal::set_sg_fence_drop(turnip);
+    // fence_merge (OdinPunk P14, release-validated on Adreno 830): a repeated same-block image fence orders nothing
+    // the first did not, but ir3 still pays fence.g.w + ccinv for each. Turnip only; MACHLATOR_FENCE_MERGE=0/1
+    // overrides.
+    gfx::metal::set_fence_merge(turnip);
     if (tu_perf) {
         ::setenv("MESA_GPU_TRACES", "print", 1);
         // Only the render pass tracepoints (u_trace toggle of tu_tracepoints.py, env TU_GPU_TRACEPOINT): with all of
