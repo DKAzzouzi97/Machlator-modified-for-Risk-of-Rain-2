@@ -1969,6 +1969,10 @@ gfx::vk::VkDriverConfig configure_driver(const RunnerConfig& cfg, const MarkerSe
             ::setenv("MESA_DISK_CACHE_DATABASE_NUM_PARTS", "4", 1);
         }
     }
+    // sg_fence_drop (OdinPunk P28, release-validated on Adreno 830): ir3 keeps shared loads/stores of one wave in
+    // order without them, so the Subgroup/WorkgroupMemory fences air.simdgroup.barrier lowers to cost fence.r.w
+    // instructions for nothing. Turnip only; MACHLATOR_SG_FENCE_DROP=0/1 overrides.
+    gfx::metal::set_sg_fence_drop(turnip);
     if (tu_perf) {
         ::setenv("MESA_GPU_TRACES", "print", 1);
         // Only the render pass tracepoints (u_trace toggle of tu_tracepoints.py, env TU_GPU_TRACEPOINT): with all of

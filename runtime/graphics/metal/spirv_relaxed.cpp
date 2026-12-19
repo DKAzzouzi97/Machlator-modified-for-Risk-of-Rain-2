@@ -5,8 +5,10 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #include "../../core/logger.hpp"
@@ -514,6 +516,74 @@ void maybe_relax_precision(const MetallibFunction& fn, std::vector<uint32_t>& sp
                  tag.c_str(), fn.name.c_str(), st.relaxed, st.candidates, st.kept_range,
                  static_cast<unsigned long long>(n),
                  static_cast<unsigned long long>(done), static_cast<unsigned long long>(cand));
+    }
+}
+
+
+// --- sg_fence_drop (ported from OdinPunk 0.1.342+; P28, validated offline on the Cyberpunk 2077 shader corpus: 315
+// shaders / 4726 barriers, spirv-val clean; on device +0.3 fps, within noise but positive in every metric) ----------
+
+namespace {
+
+std::atomic<bool> g_sg_fence_drop{false};
+
+}  // namespace
+
+void set_sg_fence_drop(bool on) {
+    const char* e = std::getenv("MACHLATOR_SG_FENCE_DROP");
+    if (e && *e) {  // the experiment override wins over the runner's choice, in both directions
+        g_sg_fence_drop.store(*e != '0', std::memory_order_relaxed);
+        MLR_LOGW(kTag, "MACHLATOR_SG_FENCE_DROP=%c: subgroup shared fences %s whatever the runner asked",
+                 *e, *e != '0' ? "dropped" : "kept");
+        return;
+    }
+    g_sg_fence_drop.store(on, std::memory_order_relaxed);
+    if (on) MLR_LOGI(kTag, "sg_fence_drop on: subgroup-scope shared-memory fences are dropped (ir3 orders them itself)");
+}
+
+// Drops OpMemoryBarrier(Subgroup, WorkgroupMemory | ordering-only): the constants behind the scope and semantics
+// operands are looked up in the module's OpConstants, so a barrier built any other way is left alone.
+uint32_t drop_subgroup_shared_fences_spirv(std::vector<uint32_t>& words) {
+    if (words.size() < 5 || words[0] != kSpirvMagic) return 0;
+    std::unordered_map<uint32_t, uint32_t> konst;
+    std::vector<uint32_t> out;
+    out.reserve(words.size());
+    out.insert(out.end(), words.begin(), words.begin() + 5);
+    uint32_t dropped = 0;
+    for (size_t i = 5; i < words.size();) {
+        const uint16_t op = static_cast<uint16_t>(words[i] & 0xffff);
+        const uint32_t n = words[i] >> 16;
+        if (n == 0 || i + n > words.size()) return 0;
+        bool keep = true;
+        if (op == kOpConstant && n == 4) konst[words[i + 2]] = words[i + 3];
+        if (op == 225 /* OpMemoryBarrier */ && n == 3) {
+            const auto sc = konst.find(words[i + 1]);
+            const auto se = konst.find(words[i + 2]);
+            if (sc != konst.end() && se != konst.end() && sc->second == 3u /* Subgroup */ &&
+                (se->second & ~0x1eu) == 0x100u /* WorkgroupMemory + ordering bits only */) {
+                keep = false;
+                ++dropped;
+            }
+        }
+        if (keep) out.insert(out.end(), words.begin() + static_cast<std::ptrdiff_t>(i),
+                             words.begin() + static_cast<std::ptrdiff_t>(i + n));
+        i += n;
+    }
+    if (dropped) words.swap(out);
+    return dropped;
+}
+
+void maybe_drop_subgroup_shared_fences(const MetallibFunction& fn, std::vector<uint32_t>& spirv) {
+    if (!g_sg_fence_drop.load(std::memory_order_relaxed)) return;
+    static std::atomic<uint64_t> mods{0}, total{0};
+    const uint32_t d = drop_subgroup_shared_fences_spirv(spirv);
+    if (!d) return;
+    const uint64_t m = mods.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t t = total.fetch_add(d, std::memory_order_relaxed) + d;
+    if (m <= 64 || m % 64 == 0) {
+        MLR_LOGI(kTag, "sg_fence_drop %s:%s (%s): %u subgroup shared fences dropped | totals %llu shaders, %llu",
+                 shader_stage_tag(fn.stage), shader_hash_hex(fn, 6).c_str(), fn.name.c_str(), d,
+                 static_cast<unsigned long long>(m), static_cast<unsigned long long>(t));
     }
 }
 

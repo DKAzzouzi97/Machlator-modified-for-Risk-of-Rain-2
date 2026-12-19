@@ -1386,9 +1386,22 @@ bool cenc_dispatch_prologue_locked(MlrMTLComputeCommandEncoder* enc, VkPipeline 
     if (!enc->cmd_buf->compute_finish_pending) {
         // Vertex-shader storage writes of an earlier render pass as well (R7, docs/runtime-audit.md).
         src_stages |= VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                      VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                      VK_PIPELINE_STAGE_HOST_BIT;
-        mb.srcAccessMask |= VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
+                      VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        mb.srcAccessMask |= VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        // HOST_BIT / HOST_WRITE are left out (OdinPunk's cyport_barrier_diet=host, release-validated on Adreno 830):
+        // host writes are made visible to a submission wholesale at vkQueueSubmit, so an in-command-buffer host
+        // hazard exists only for memory written on the CPU while the GPU already executes it - which nothing here
+        // does (a race no barrier could fix anyway), while HOST on Adreno costs a UCHE clean to memory. On Turnip
+        // each such barrier was measured in the hot dispatch path of Cyberpunk 2077.
+        // MACHLATOR_HOST_PROLOGUE=1 brings the old barrier back.
+        static const bool host_prologue = [] {
+            const char* e = std::getenv("MACHLATOR_HOST_PROLOGUE");
+            return e && e[0] == '1';
+        }();
+        if (host_prologue) {
+            src_stages |= VK_PIPELINE_STAGE_HOST_BIT;
+            mb.srcAccessMask |= VK_ACCESS_HOST_WRITE_BIT;
+        }
     } else if (enc->cmd_buf->xfer_pending) {
         // Deferred blit copies (xfer_begin_locked) are only ordered before the compute stage by the first dispatch's
         // barrier: a later indirect dispatch may read arguments one of them wrote.
