@@ -99,9 +99,9 @@ the result-producing lowering (correct sparse/single-lane semantics of Metal's w
 spuriously, which the lowering must preserve — a plain strong cmpxchg is actually a valid implementation of weak,
 but reason about it and document the choice).
 
-- [ ] all 4 `cmpxchg.weak` compute shaders translate and produce valid SPIR-V
-- [ ] no regressions anywhere in the corpus (gate green after capture)
-- [ ] state file captured; diff shows only forward progress
+- [x] all 4 `cmpxchg.weak` compute shaders translate and produce valid SPIR-V
+- [x] no regressions anywhere in the corpus (gate green after capture)
+- [x] state file captured; diff shows only forward progress
 
 ## Phase 4: phi of local pointers (the big one)
 

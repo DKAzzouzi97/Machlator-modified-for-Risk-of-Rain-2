@@ -5774,9 +5774,9 @@
 {"name":"1777_Main_0000d6fc_a72534b4_cs_32421a837ecb34c2","ok":true,"sha":"38d8ea8a4a7c606e","stage":"cs","valid":true}
 {"name":"1778_Main_00000b5a_656c9de5_cs_7e11c08f52439d7a","ok":true,"sha":"a8cf07491e94271a","stage":"cs","valid":true}
 {"name":"1778_Main_0000bf84_91eaf3e1_cs_9663ede6ecbf7adf","ok":true,"sha":"51f3088e4b765e0d","stage":"cs","valid":true}
-{"name":"1779_Main_00001265_7974fe77_cs_a021611d814e1b05","ok":false,"reason":"Unsupported call air.atomic.global.cmpxchg.weak.iN (its result is used)","stage":"cs"}
+{"name":"1779_Main_00001265_7974fe77_cs_a021611d814e1b05","ok":true,"sha":"a9dde44773e94a2d","stage":"cs","valid":true}
 {"name":"1779_Main_0000d648_e1b97fd2_cs_e455c0347d2f10c7","ok":true,"sha":"15368b926505ac60","stage":"cs","valid":true}
-{"name":"1780_Main_00001363_13e5fbea_cs_5d1b804fe02e63c3","ok":false,"reason":"Unsupported call air.atomic.global.cmpxchg.weak.iN (its result is used)","stage":"cs"}
+{"name":"1780_Main_00001363_13e5fbea_cs_5d1b804fe02e63c3","ok":true,"sha":"bcce4cb9549e1368","stage":"cs","valid":true}
 {"name":"1780_Main_0000db04_1cb38de9_cs_c6043a5ac835e832","ok":true,"sha":"9091aa9c1fc8c072","stage":"cs","valid":true}
 {"name":"1781_Main_000006b8_922010db_cs_16bcb6f7f83eff71","ok":true,"sha":"471028b24575704d","stage":"cs","valid":true}
 {"name":"1781_Main_0000d63c_efb032dd_cs_78800164922abe99","ok":true,"sha":"d25c2a38f32bfe88","stage":"cs","valid":true}
@@ -7106,7 +7106,7 @@
 {"name":"2443_Main_0000c168_db4064a9_cs_54a9bc11b4d177db","ok":true,"sha":"133faa75e889f975","stage":"cs","valid":true}
 {"name":"2444_Main_00000e61_09821431_cs_b1ace46cea8a49ac","ok":true,"sha":"3f26492bf24068d6","stage":"cs","valid":true}
 {"name":"2444_Main_0000e87c_08cf3fc8_cs_d45b1aa8e46ec51d","ok":true,"sha":"8c716ec122513ae6","stage":"cs","valid":true}
-{"name":"2445_Main_00001248_21fad6d4_cs_e69e9953dffe3b11","ok":false,"reason":"Unsupported call air.atomic.global.cmpxchg.weak.iN (its result is used)","stage":"cs"}
+{"name":"2445_Main_00001248_21fad6d4_cs_e69e9953dffe3b11","ok":true,"sha":"18dfcd5af2301ee7","stage":"cs","valid":true}
 {"name":"2445_Main_0000ce18_00a6bf24_cs_8228c5795fe285bf","ok":true,"sha":"bc7f7442328540e1","stage":"cs","valid":true}
 {"name":"2446_Main_0000151f_2a998209_cs_92e85b96b183de7d","ok":true,"sha":"b64c32b0c4b1217d","stage":"cs","valid":true}
 {"name":"2446_Main_0000bdac_34c82e24_cs_f27115614b93cc5f","ok":true,"sha":"3941e2a330f19501","stage":"cs","valid":true}
@@ -10157,7 +10157,7 @@
 {"name":"3969_Main_0000d8cc_f96f4915_cs_04bf3802d2a46bd1","ok":true,"sha":"15a2d1fef8130830","stage":"cs","valid":true}
 {"name":"3970_Main_00000a76_1ef5b94b_cs_06dbc5db39379a39","ok":true,"sha":"90c762b6296b8e07","stage":"cs","valid":true}
 {"name":"3970_Main_0000d8e8_b6551312_cs_fd730b98b28725e4","ok":true,"sha":"74839e9f91e8e105","stage":"cs","valid":true}
-{"name":"3971_Main_00001214_94f4ba61_cs_13f17b16b6b73598","ok":false,"reason":"Unsupported call air.atomic.global.cmpxchg.weak.iN (its result is used)","stage":"cs"}
+{"name":"3971_Main_00001214_94f4ba61_cs_13f17b16b6b73598","ok":true,"sha":"06e3e05b19ff5758","stage":"cs","valid":true}
 {"name":"3971_Main_0000fdc8_6be9c9af_cs_4695a740fb24f9e6","ok":true,"sha":"3d2e0af5e503c6d5","stage":"cs","valid":true}
 {"name":"3972_Main_00000755_2348790f_cs_c3edad2d59969b3d","ok":true,"sha":"21073e11ad1f6e61","stage":"cs","valid":true}
 {"name":"3972_Main_0000d9d0_1898097f_cs_a90e1cf25c133c26","ok":true,"sha":"0e271331a3df6e54","stage":"cs","valid":true}
