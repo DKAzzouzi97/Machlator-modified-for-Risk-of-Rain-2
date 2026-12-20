@@ -38,6 +38,7 @@ const AirLowering::Builtin AirLowering::kBuiltins[] = {
     {"air.dfdx", &AirLowering::call_dfdx},
     {"air.dfdy", &AirLowering::call_dfdy},
     {"air.fwidth", &AirLowering::call_fwidth},
+    {"air.get_sample_position.", &AirLowering::call_get_sample_position},
     {"air.fast_sqrt", &AirLowering::call_fast_sqrt},
     {"air.fast_rsqrt", &AirLowering::call_fast_rsqrt},
     {"air.fast_sin", &AirLowering::call_fast_sin},
@@ -822,6 +823,33 @@ bool AirLowering::call_fwidth(const AirInst& inst, const std::string& cname) {
     uint32_t res = spv.alloc_id();
     spv.emit_op(209 /* OpFwidth */, {rt, res, get_val(inst.args[0])});
     mod.values[inst.val_idx].spv_id = res;
+    mod.values[inst.val_idx].spv_type = rt;
+    return true;
+}
+
+// air.get_sample_position.v2f32(sample_index, render_target_index) -> float2, fragment-only in Metal.
+// The choice of lowering, for the commit message and the next reader:
+// - SPIR-V's BuiltIn SamplePosition names the position of the sample being shaded, so it cannot represent a query
+//   of an arbitrary (possibly dynamic) sample index of the color attachment; there is no SPIR-V equivalent of the
+//   Metal intrinsic to lower to.
+// - The constant (0.5, 0.5) is still exactly correct here: this runtime creates multisampled targets
+//   single-sampled (MSAA is not implemented, air.get_num_samples_texture_2d_ms answers 1), and for a
+//   single-sampled attachment Metal defines the one sample position as the pixel center. Whatever the shader
+//   passes as sample_index / render_target_index is therefore immaterial, so the intrinsic constant-folds.
+// The intrinsic is side-effect-free, so a call whose result is unused lowers to nothing.
+bool AirLowering::call_get_sample_position(const AirInst& inst, const std::string& cname) {
+    if (cname.rfind("air.get_sample_position.", 0) != 0) return false;
+    const AirType* rt_air = inst.explicit_type < mod.types.size() ? &mod.types[inst.explicit_type] : nullptr;
+    const bool v2f32 = rt_air && rt_air->kind == AirType::Vector && rt_air->count == 2 && !rt_air->elems.empty() &&
+                       rt_air->elems[0] < mod.types.size() && mod.types[rt_air->elems[0]].kind == AirType::Float;
+    if (fn.stage != ShaderStage::Fragment || inst.args.size() != 2 || !v2f32) {
+        fail_reason = "Unsupported call " + cname + " (argc=" + std::to_string(inst.args.size()) + ")";
+        return true;
+    }
+    if (inst.val_idx == ~0u) return true;  // unused result of a pure intrinsic: nothing to emit
+    const uint32_t rt = map_type(inst.explicit_type);
+    const uint32_t half = spv.const_f32(0.5f);
+    mod.values[inst.val_idx].spv_id = spv.const_composite(rt, {half, half});
     mod.values[inst.val_idx].spv_type = rt;
     return true;
 }

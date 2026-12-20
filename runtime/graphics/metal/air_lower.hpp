@@ -1002,6 +1002,7 @@ private:
     bool call_dfdx(const AirInst& inst, const std::string& cname);
     bool call_dfdy(const AirInst& inst, const std::string& cname);
     bool call_fwidth(const AirInst& inst, const std::string& cname);
+    bool call_get_sample_position(const AirInst& inst, const std::string& cname);
     bool call_const_query(const AirInst& inst, const std::string& cname);
     bool call_fast_sqrt(const AirInst& inst, const std::string& cname);
     bool call_fast_rsqrt(const AirInst& inst, const std::string& cname);

@@ -77,9 +77,9 @@ translator with correct semantics (per the Metal spec the intrinsic returns the 
 for a multisampled target — think carefully about what this means for the shaders that use it and what the correct
 SPIR-V lowering is when the runtime cannot know the index statically; document your choice in the commit message).
 
-- [ ] all 10 `air.get_sample_position` fragment shaders translate and produce valid SPIR-V
-- [ ] no regressions anywhere in the corpus (gate green after capture)
-- [ ] state file captured; diff shows only forward progress
+- [x] all 10 `air.get_sample_position` fragment shaders translate and produce valid SPIR-V
+- [x] no regressions anywhere in the corpus (gate green after capture)
+- [x] state file captured; diff shows only forward progress
 
 ## Phase 2: alloca OpStore type mismatch
 

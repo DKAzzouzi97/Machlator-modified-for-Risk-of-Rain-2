@@ -8828,31 +8828,31 @@
 {"name":"3304_Main_00009e70_445676a3_cs_18c38542c9ba97cf","ok":true,"sha":"65bb7c9c36ea7242","stage":"cs","valid":true}
 {"name":"3305_Main_00002c19_53fa4fbc_fs_a64d5e190dfe7e23","ok":true,"sha":"e194264e88d3331f","stage":"fs","valid":true}
 {"name":"3305_Main_0000aef0_d1195051_cs_a0e6d025adb82b8e","ok":true,"sha":"178945a1252ad4b2","stage":"cs","valid":true}
-{"name":"3306_Main_00001047_fc95a266_fs_3075a99e6719e20e","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"3306_Main_00001047_fc95a266_fs_3075a99e6719e20e","ok":true,"sha":"ef0bba9878bab241","stage":"fs","valid":true}
 {"name":"3306_Main_0000aa60_0a5bbe80_cs_bb059b9dfda262fb","ok":true,"sha":"2b9b66d5a79d5451","stage":"cs","valid":true}
 {"name":"3307_Main_00001ca3_8ba9527a_fs_7259219e743fc111","ok":true,"sha":"ae1c0319b9e30256","stage":"fs","valid":true}
 {"name":"3307_Main_0000bc00_d06acf0f_cs_688c537d2c7b5ee0","ok":true,"sha":"a4c3e9e86a8d76ba","stage":"cs","valid":true}
 {"name":"3308_Main_000006f8_27a82c66_fs_08828314af4f34d0","ok":true,"sha":"dba72eef69bfe31b","stage":"fs","valid":true}
 {"name":"3308_Main_0000b914_042a091b_cs_816e478dce463bf5","ok":true,"sha":"b5232a688349799e","stage":"cs","valid":true}
-{"name":"3309_Main_00001047_ff924e7e_fs_bb7a5fa006abb1f0","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"3309_Main_00001047_ff924e7e_fs_bb7a5fa006abb1f0","ok":true,"sha":"972fb31ce9749010","stage":"fs","valid":true}
 {"name":"3309_Main_0000c2dc_6ffbfe2e_cs_189af884733d798b","ok":true,"sha":"2f0cfa95e4e586a7","stage":"cs","valid":true}
 {"name":"3310_Main_000013f5_fc5649d7_fs_8a782e61fa4532c1","ok":true,"sha":"2b8ee7e102d8fa31","stage":"fs","valid":true}
 {"name":"3310_Main_0000c634_1ce0c52f_cs_c18538a5245ecbbc","ok":true,"sha":"b705dca130b6372f","stage":"cs","valid":true}
-{"name":"3311_Main_00000fbe_fdf73534_fs_51b674b47217dbe9","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"3311_Main_00000fbe_fdf73534_fs_51b674b47217dbe9","ok":true,"sha":"29a27b1c42555ec5","stage":"fs","valid":true}
 {"name":"3311_Main_0000ace4_c29dd4a4_cs_355084e8c6c5decc","ok":true,"sha":"5c276e3354e7a803","stage":"cs","valid":true}
 {"name":"3312_Main_00001b04_bd4a58cb_fs_80c78d6a2b0a04f7","ok":true,"sha":"6ba4b1d15b0e9cbd","stage":"fs","valid":true}
 {"name":"3312_Main_0000a1dc_11644434_cs_d20f6827bd2e020a","ok":true,"sha":"d647f4c0c2091109","stage":"cs","valid":true}
 {"name":"3313_Main_0000291e_66a7bb23_fs_6ec0f4b3eed1c0d9","ok":true,"sha":"7d45068e0e132b42","stage":"fs","valid":true}
 {"name":"3313_Main_0000b5e4_c578ae5b_cs_cf14ffd6e402874c","ok":true,"sha":"b38ff6e39ae313e6","stage":"cs","valid":true}
-{"name":"3314_Main_00000fc0_15cd37c0_fs_5125fc67ee8bd2db","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"3314_Main_00000fc0_15cd37c0_fs_5125fc67ee8bd2db","ok":true,"sha":"5071d2a9272e19e8","stage":"fs","valid":true}
 {"name":"3314_Main_0000c4f4_d973051a_cs_3510681f0850055d","ok":true,"sha":"eb6aa17693e5423b","stage":"cs","valid":true}
 {"name":"3315_Main_00001a67_eb5d95d6_fs_b198ccb9f97c3a49","ok":true,"sha":"c256589236bb2227","stage":"fs","valid":true}
 {"name":"3315_Main_00009b28_f0718f84_cs_0829ce5a8d2c0577","ok":true,"sha":"7b47a2317ad1f758","stage":"cs","valid":true}
-{"name":"3316_Main_00000fc0_bd1173a5_fs_2d85856696abf223","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"3316_Main_00000fc0_bd1173a5_fs_2d85856696abf223","ok":true,"sha":"0bab1367c82c86f9","stage":"fs","valid":true}
 {"name":"3316_Main_0000b338_d661e146_cs_cb5dc68fc03a8396","ok":true,"sha":"3f5a435bccc6c294","stage":"cs","valid":true}
 {"name":"3317_Main_000009c9_e3178c52_fs_9558521c42237228","ok":true,"sha":"4b3c1bb6c48d4290","stage":"fs","valid":true}
 {"name":"3317_Main_00009f48_de8bd154_cs_c64dddb4910bd1e7","ok":true,"sha":"d9c4ae79f215d701","stage":"cs","valid":true}
-{"name":"3318_Main_00001045_302b3496_fs_320b963738c92faa","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"3318_Main_00001045_302b3496_fs_320b963738c92faa","ok":true,"sha":"baa1b6fc98c8d913","stage":"fs","valid":true}
 {"name":"3318_Main_0000b818_1c592984_cs_283f271160df70b6","ok":true,"sha":"f9507ccc512fbe32","stage":"cs","valid":true}
 {"name":"3319_Main_00000eb8_8b541cb7_fs_5b3dbdc6e1638fdd","ok":true,"sha":"dbfb77b70d009d4c","stage":"fs","valid":true}
 {"name":"3319_Main_0000c0c0_4a9145c6_cs_18cc588208747a1b","ok":true,"sha":"10c9de86e00478a9","stage":"cs","valid":true}
@@ -11130,11 +11130,11 @@
 {"name":"4456_Main_00008858_74aa5ade_fs_00ae2de6cdd1155c","ok":true,"sha":"9d8c4f298a7da4e3","stage":"fs","valid":true}
 {"name":"4457_Main_00000bec_670c416a_fs_a961d598ea9d6de7","ok":true,"sha":"07b06ff40bdddfc5","stage":"fs","valid":true}
 {"name":"4457_Main_00009494_102cb379_cs_d40f62bcd01c4ce8","ok":true,"sha":"c7872cb38b1b8d4a","stage":"cs","valid":true}
-{"name":"4458_Main_00000c9e_3db1951c_fs_d6d8b6e4343afadc","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"4458_Main_00000c9e_3db1951c_fs_d6d8b6e4343afadc","ok":true,"sha":"59334e4655323d8d","stage":"fs","valid":true}
 {"name":"4458_Main_00009050_9b7ef65d_fs_4f28c0cb0cdac5cc","ok":true,"sha":"51de476c65169c42","stage":"fs","valid":true}
-{"name":"4459_Main_00000c9f_64355fd7_fs_9e8e9f7d0e0427be","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"4459_Main_00000c9f_64355fd7_fs_9e8e9f7d0e0427be","ok":true,"sha":"2097d193f153981f","stage":"fs","valid":true}
 {"name":"4459_Main_00008e70_2acdf8f8_fs_73f444e010caaa8c","ok":true,"sha":"3be2995ed8df583c","stage":"fs","valid":true}
-{"name":"4460_Main_00000c9f_7c9d7e85_fs_55fea1fd3e02ea61","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"4460_Main_00000c9f_7c9d7e85_fs_55fea1fd3e02ea61","ok":true,"sha":"15d6ee8c88fc31e0","stage":"fs","valid":true}
 {"name":"4460_Main_0000927c_5f722109_fs_82fe1ddf7bf2f952","ok":true,"sha":"00e3f59511dfe340","stage":"fs","valid":true}
 {"name":"4461_Main_000021cd_e1ecf9e1_cs_b9d84a83d34b81eb","ok":true,"sha":"36f471cbda75e073","stage":"cs","valid":true}
 {"name":"4461_Main_0000987c_dd306c91_cs_b12d0fc8ed31699f","ok":true,"sha":"0676f96539505cc2","stage":"cs","valid":true}
@@ -12276,7 +12276,7 @@
 {"name":"5029_Main_0000717c_5017eff6_cs_ac6487b2b54b5f3f","ok":false,"reason":"Unsupported call air.load.device_coherent.vNiN.pNvNiN (argc=N)","stage":"cs"}
 {"name":"5030_Main_00000217_39ba3ceb_fs_3e51fc78ad447b10","ok":true,"sha":"ebe5e1f86e2f4dfc","stage":"fs","valid":true}
 {"name":"5030_Main_00004c70_eb633b9d_cs_4ea95136de2ec291","ok":true,"sha":"c50028c3e43afe48","stage":"cs","valid":true}
-{"name":"5031_Main_0000026f_ac1767d8_fs_210a6d01d7948d4b","ok":false,"reason":"Unsupported call air.get_sample_position.vNfN (argc=N)","stage":"fs"}
+{"name":"5031_Main_0000026f_ac1767d8_fs_210a6d01d7948d4b","ok":true,"sha":"09d5002e3b5c2cb6","stage":"fs","valid":true}
 {"name":"5031_Main_00004c70_e583013e_cs_6f76c30b6e788c47","ok":true,"sha":"b1d3a5440050ed5c","stage":"cs","valid":true}
 {"name":"5032_Main_00001680_cec8d7ca_cs_303c9ddac71f299a","ok":true,"sha":"14ef03f9b4cf5241","stage":"cs","valid":true}
 {"name":"5032_Main_00004b1c_97a7bea4_cs_65266a085447af5d","ok":true,"sha":"fab6c0b632f4f5c7","stage":"cs","valid":true}
