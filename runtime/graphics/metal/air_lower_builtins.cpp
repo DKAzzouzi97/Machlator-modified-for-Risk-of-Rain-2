@@ -2208,9 +2208,11 @@ bool AirLowering::atomic_load_store(const AirInst& inst, const std::string& cnam
 }
 
 // air.atomic.<space>.cmpxchg.weak.i32(ptr, thread expected*, new, order, fail order, scope, volatile):
-// atomic_compare_exchange_weak_explicit. *expected receives the value that was there (the same value on success). The
-// exchange here never fails spuriously, which "weak" allows. Its i32 result was used by no shader seen so far, so what it
-// means is not known: a use fails the translation instead of guessing.
+// atomic_compare_exchange_weak_explicit. *expected receives the value that was there (the same value on success); the
+// i32 result is that same old value (Metal Shader Converter compares it with the expected value). The operation is
+// per invocation, not SIMD-wide; an inactive dispatchThreads lane takes the neutralized write path of
+// emit_compare_exchange. OpAtomicCompareExchange is strong: it never fails spuriously, which "weak" permits (spurious
+// failure is allowed, not required), so it is a correct implementation of the weak operation.
 bool AirLowering::atomic_cmpxchg(const AirInst& inst, const std::string& cname) {
     if (inst.args.size() < 3) return false;
     const uint32_t evi = inst.args[1];
@@ -2220,16 +2222,6 @@ bool AirLowering::atomic_cmpxchg(const AirInst& inst, const std::string& cname) 
     if (!int_t || ep == local_ptrs.end() || ep->second.storage == kSpvStorageWorkgroup) {
         fail_reason = "Unsupported call " + cname + " (argc=" + std::to_string(inst.args.size()) + ")";
         return true;
-    }
-    if (inst.val_idx != ~0u) {
-        for (const AirInst& in : mod.insts) {
-            bool used = std::find(in.args.begin(), in.args.end(), inst.val_idx) != in.args.end();
-            for (const auto& pi : in.phi_incoming) used = used || pi.first == static_cast<int64_t>(inst.val_idx);
-            if (used) {
-                fail_reason = "Unsupported call " + cname + " (its result is used)";
-                return true;
-            }
-        }
     }
     uint32_t ptr = ep->second.spv_ptr, pt = ep->second.elem_spv_type;
     if (spv.numeric_type_bits(pt) != 32) std::tie(ptr, pt) = first_leaf_ptr(ep->second, 32);
