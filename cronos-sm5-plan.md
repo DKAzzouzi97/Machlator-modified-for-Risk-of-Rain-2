@@ -133,3 +133,12 @@ Final sweep: confirm the SM5 corpus is fully closed and the totals are what they
 - [x] SM5 totals: 7,562 functions, 7,562 translated, 7,562 valid SPIR-V
 - [x] state file captured, gate green, and the full diff of this plan's branch reviewed for correctness hacks
 - [x] append the final before/after class counts as a summary comment at the end of this plan file
+
+<!--
+final before/after class counts:
+- Phi of local pointers: 256 -> 0
+- air.get_sample_position: 10 -> 0
+- Mismatched local alloca OpStore type: 8 -> 0
+- air.atomic.global.cmpxchg.weak.i32: 4 -> 0
+- SM5 totals: 7,562 functions / 7,562 translated / 7,562 valid SPIR-V
+-->
