@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include "../core/controller_use.hpp"
+#include "../game/boot_milestones.hpp"
 #include "../core/logger.hpp"
 
 namespace machlator::loader {
@@ -781,6 +782,10 @@ void LoadedImage::run_initializers() {
             size_t count = sec->size / sizeof(uintptr_t);
             for (size_t i = 0; i < count; ++i) {
                 if (fns[i] != 0) {
+                    char det[96];
+                    std::snprintf(det, sizeof(det), "%s mod_init #%zu @0x%llx", dylib_basename(parsed.path).c_str(), i,
+                                  static_cast<unsigned long long>(fns[i]));
+                    boot::milestone(boot::M03a_INITIALIZER_IMAGE, det);
                     const char* empty_args[] = {parsed.path.c_str(), nullptr};
                     const char* empty_env[] = {nullptr};
                     reinterpret_cast<InitFn>(fns[i])(1, empty_args, empty_env, empty_env);
@@ -795,6 +800,10 @@ void LoadedImage::run_initializers() {
         size_t count = sec->size / sizeof(uint32_t);
         for (size_t i = 0; i < count; ++i) {
             if (offs[i] != 0) {
+                char det[96];
+                std::snprintf(det, sizeof(det), "%s init_off #%zu @0x%llx", dylib_basename(parsed.path).c_str(), i,
+                              static_cast<unsigned long long>(base + offs[i]));
+                boot::milestone(boot::M03a_INITIALIZER_IMAGE, det);
                 const char* empty_args[] = {parsed.path.c_str(), nullptr};
                 const char* empty_env[] = {nullptr};
                 reinterpret_cast<InitFn>(base + offs[i])(1, empty_args, empty_env, empty_env);

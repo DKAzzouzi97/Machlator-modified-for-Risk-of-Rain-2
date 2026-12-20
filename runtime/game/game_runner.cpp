@@ -1,4 +1,5 @@
 #include "game_runner.hpp"
+#include "boot_milestones.hpp"
 #include "cpu_compat.hpp"
 #include "cpu_profiler.hpp"
 #include "engine_module.hpp"
@@ -621,6 +622,11 @@ void write_fault_report(int sig, void* info_raw, void* uctx_raw, const char* fol
         }
     }
     emit_crash_line(hdr);
+    {
+        char ms[160], msline[224];
+        std::snprintf(msline, sizeof(msline), "[last boot milestone: %s]\n", boot::milestone_describe(ms, sizeof(ms)));
+        emit_crash_line(msline);
+    }
 #if defined(__aarch64__)
     // Every general register: a bad pointer usually sits in a callee-saved one (table base, loop cursor), and x0/x1
     // alone did not say which slot of the game's registry was garbage in the 0.1.106 benchmark crash.
@@ -1544,10 +1550,13 @@ int spawn_prepare(const std::string& host, const std::vector<std::string>& argv)
 void run_game_on_stack(void* p) {
     auto* g = static_cast<GameStart*>(p);
     MLR_LOGI(kTag, "Running static initializers...");
+    boot::milestone(boot::M03_INITIALIZERS_STARTED);
     g->dyld->run_all_initializers();
+    boot::milestone(boot::M04_INITIALIZERS_DONE);
     MLR_LOGI(kTag, "Static initializers completed! Trampoline stubs: %zu", g->trampolines->stub_count());
     gfx::metal::set_startup_stage(gfx::metal::StartupStage::GameStarting);
     MLR_LOGI(kTag, "Calling LC_MAIN entry @ %p (64 MiB stack)...", reinterpret_cast<void*>(g->entry));
+    boot::milestone(boot::M05_ENTRY_ENTERED);
     if (setjmp(g_exec.back) == 0) {
         g_exec.tid = gettid();
         g->ret = g->entry(g->argc, g->argv, g->envp, g->apple);
@@ -2408,6 +2417,7 @@ loader::LoadedImage* load_game_image(const std::string& exe_path, loader::DyldRu
         MLR_LOGE(kTag, "FAIL load_image: %s", err.c_str());
         return nullptr;
     }
+    boot::milestone(boot::M02_DEPS_BOUND);
     frameworks::report_discord_stub_unknown(dyld.resolver());
     apply_cpu_compat_patches(main_img);
     gfx::mvk::patch_image(*main_img);
