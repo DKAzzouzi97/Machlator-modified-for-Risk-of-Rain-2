@@ -129,7 +129,7 @@ This is a hard, general problem. Approach it incrementally:
 
 Final sweep: confirm the SM5 corpus is fully closed and the totals are what they should be.
 
-- [ ] gate output shows zero SM5 failure classes (only SM6 ray-query / stage-in / device-coherent remain)
-- [ ] SM5 totals: 7,562 functions, 7,562 translated, 7,562 valid SPIR-V
-- [ ] state file captured, gate green, and the full diff of this plan's branch reviewed for correctness hacks
-- [ ] append the final before/after class counts as a summary comment at the end of this plan file
+- [x] gate output shows zero SM5 failure classes (only SM6 ray-query / stage-in / device-coherent remain)
+- [x] SM5 totals: 7,562 functions, 7,562 translated, 7,562 valid SPIR-V
+- [x] state file captured, gate green, and the full diff of this plan's branch reviewed for correctness hacks
+- [x] append the final before/after class counts as a summary comment at the end of this plan file
