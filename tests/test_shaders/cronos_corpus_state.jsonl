@@ -6954,7 +6954,7 @@
 {"name":"2367_Main_0000d838_f2a8b1b1_cs_8688887d3da8cb38","ok":true,"sha":"d9ef3bc73797fce9","stage":"cs","valid":true}
 {"name":"2368_Main_00000ae0_cec4f581_cs_0a2770dc18a10064","ok":true,"sha":"29adf406ceacb57d","stage":"cs","valid":true}
 {"name":"2368_Main_0000a52c_4291d701_fs_a3586c9fce929da3","ok":true,"sha":"6f74c29d3e8cbc00","stage":"fs","valid":true}
-{"name":"2369_Main_000073d3_939191ad_cs_651403a464a7fab9","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"cs"}
+{"name":"2369_Main_000073d3_939191ad_cs_651403a464a7fab9","ok":true,"sha":"6da7023af3af6fe6","stage":"cs","valid":true}
 {"name":"2369_Main_0000e584_61597685_fs_9c3d727ec1dc5d37","ok":true,"sha":"7018d86a39c6bb47","stage":"fs","valid":true}
 {"name":"2370_Main_00007403_167d8ee2_cs_0d9f06267f01d217","ok":true,"sha":"35ca4be9bd71d2cf","stage":"cs","valid":true}
 {"name":"2370_Main_0000a528_795d2ec9_cs_c022e2d90699d737","ok":true,"sha":"ece2ec842f83eb79","stage":"cs","valid":true}
@@ -10163,7 +10163,7 @@
 {"name":"3972_Main_0000d9d0_1898097f_cs_a90e1cf25c133c26","ok":true,"sha":"0e271331a3df6e54","stage":"cs","valid":true}
 {"name":"3973_Main_00000936_fb4b0709_fs_2370a46529ee9d39","ok":true,"sha":"f83af90dbb225cb8","stage":"fs","valid":true}
 {"name":"3973_Main_0000e790_293dbbc3_cs_0f55610336dbda27","ok":true,"sha":"354701b0f90d6f49","stage":"cs","valid":true}
-{"name":"3974_Main_00000a06_2a31caac_fs_71d8710e497c3e3e","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"3974_Main_00000a06_2a31caac_fs_71d8710e497c3e3e","ok":true,"sha":"3fca8d60108d2429","stage":"fs","valid":true}
 {"name":"3974_Main_0000e1d8_4574c846_cs_5d1168694faa7755","ok":true,"sha":"24d5b040f9619c09","stage":"cs","valid":true}
 {"name":"3975_Main_00000990_e0c0978f_fs_0d4efe8a10e9373a","ok":true,"sha":"1b1f40ea7fd441cd","stage":"fs","valid":true}
 {"name":"3975_Main_0000e2f0_fb5d24a8_cs_993a1bf7093f207c","ok":true,"sha":"cef0a98df84222c0","stage":"cs","valid":true}
@@ -10181,7 +10181,7 @@
 {"name":"3981_Main_0000d3dc_f56c2c91_cs_8853e8ac46cf7540","ok":true,"sha":"9a4b830d70d76373","stage":"cs","valid":true}
 {"name":"3982_Main_000008dc_4234f684_fs_a4206ea8a4f27f9a","ok":true,"sha":"4d5c4325d334fac1","stage":"fs","valid":true}
 {"name":"3982_Main_00001980_e8ccd081_vs_13a0ab196a92a5b4","ok":false,"reason":"Unsupported call irconverter_stage_in_shader.MTL_VISIBLE_FN_REF (argc=N)","stage":"vs"}
-{"name":"3983_Main_00000b32_0f44abbb_fs_2d8d9c1a84b584ef","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"3983_Main_00000b32_0f44abbb_fs_2d8d9c1a84b584ef","ok":true,"sha":"ae56d0241c1f6a1f","stage":"fs","valid":true}
 {"name":"3984_Main_00000b2c_55d71dad_fs_ac2f3705404eafe9","ok":true,"sha":"b9f94d036d564bb3","stage":"fs","valid":true}
 {"name":"3984_Main_0000aeac_afc9fe89_fs_bc0801cfca5c4c97","ok":true,"sha":"7dfd088addc07759","stage":"fs","valid":true}
 {"name":"3985_Main_000005ef_feb1be4e_vs_c7d9d655649e6b31","ok":true,"sha":"c5d37040224b2fd4","stage":"vs","valid":true}
@@ -10204,7 +10204,7 @@
 {"name":"3993_Main_0000d77c_6d955db8_cs_09fd6581f25edb73","ok":true,"sha":"99efa0565b9c9089","stage":"cs","valid":true}
 {"name":"3994_Main_00000a08_a6228b27_fs_4672b89b1e3dedb0","ok":true,"sha":"cadc6b18c81fbefd","stage":"fs","valid":true}
 {"name":"3994_Main_0000f52c_eb9a77b3_cs_29aa7ee847f99d31","ok":true,"sha":"8884f15f73b48022","stage":"cs","valid":true}
-{"name":"3995_Main_00000a6a_496c7d47_fs_be9d9ab04925441f","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"3995_Main_00000a6a_496c7d47_fs_be9d9ab04925441f","ok":true,"sha":"97a5f4314a4c4c87","stage":"fs","valid":true}
 {"name":"3995_Main_0000c01c_88d76f18_cs_aa49796d82d98827","ok":true,"sha":"6bfc92656e1fe754","stage":"cs","valid":true}
 {"name":"3996_Main_0000086a_af90d6b1_fs_7e95f615e9b7d864","ok":true,"sha":"0fa4a097e8beb5ed","stage":"fs","valid":true}
 {"name":"3996_Main_0000df6c_4d4f7f33_cs_3e8e08fac38d06b3","ok":true,"sha":"47abe826b608e7ea","stage":"cs","valid":true}
@@ -10214,7 +10214,7 @@
 {"name":"3998_Main_0000ffd4_6621a6f3_cs_10c585a9addf2cbc","ok":true,"sha":"65eee51873b3d894","stage":"cs","valid":true}
 {"name":"3999_Main_000009a0_2e848649_fs_9b5b32a7791958a2","ok":true,"sha":"067c80257d681a55","stage":"fs","valid":true}
 {"name":"3999_Main_00010410_6e8b1b17_cs_9a0abf6703f7b98b","ok":true,"sha":"43286af245816e00","stage":"cs","valid":true}
-{"name":"4000_Main_000007a6_b3691d14_fs_aeb30a2f3021d3de","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"4000_Main_000007a6_b3691d14_fs_aeb30a2f3021d3de","ok":true,"sha":"95fcad1313ae02c5","stage":"fs","valid":true}
 {"name":"4000_Main_0000daa0_9c78a4c6_cs_8f981e8115d28cb0","ok":true,"sha":"35eb79d0a0a24e09","stage":"cs","valid":true}
 {"name":"4001_Main_000009fe_63e65506_fs_19b847e1082b50fa","ok":true,"sha":"b5059742250a8fa7","stage":"fs","valid":true}
 {"name":"4001_Main_0000cf78_0851b717_fs_eda955992e024ee2","ok":true,"sha":"8135bc7eeb09482d","stage":"fs","valid":true}
@@ -10226,7 +10226,7 @@
 {"name":"4004_Main_0000f43c_ddc58595_cs_0a90c1bfa69524de","ok":true,"sha":"e96a1c58269a43d1","stage":"cs","valid":true}
 {"name":"4005_Main_00000a68_6135e945_fs_826de6fb4c83ea74","ok":true,"sha":"b5f1a2e51b707db7","stage":"fs","valid":true}
 {"name":"4005_Main_0000f548_e066242c_cs_ab27e0c05b810e30","ok":true,"sha":"9f51bb82814729aa","stage":"cs","valid":true}
-{"name":"4006_Main_000009a2_27f7bc1d_fs_ebcb92db1aae9774","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"4006_Main_000009a2_27f7bc1d_fs_ebcb92db1aae9774","ok":true,"sha":"2c01ef36986c1dc9","stage":"fs","valid":true}
 {"name":"4006_Main_0000da8c_6b99ab93_cs_ba5fc8c3dfcb2289","ok":true,"sha":"cc8e98c1b0ee2a65","stage":"cs","valid":true}
 {"name":"4007_Main_000008cc_209d40dc_fs_83d2354a52541a7a","ok":true,"sha":"fd98d4ff403c0815","stage":"fs","valid":true}
 {"name":"4007_Main_0000a210_3d27f619_fs_f9f085653f5c6fbd","ok":true,"sha":"d415d34ce8e30ccc","stage":"fs","valid":true}
@@ -10234,7 +10234,7 @@
 {"name":"4008_Main_0000e450_5cf6acd8_cs_7f12350cd8f13f65","ok":true,"sha":"13c2215ef488bbe9","stage":"cs","valid":true}
 {"name":"4009_Main_000007a6_89f834f0_fs_3e6336f3ece8eeaf","ok":true,"sha":"2b8195e8d457811d","stage":"fs","valid":true}
 {"name":"4009_Main_0000f34c_21718714_cs_83a2ca36b4a8c9f0","ok":true,"sha":"ccbfb65735ed5192","stage":"cs","valid":true}
-{"name":"4010_Main_0000093e_229d43fe_fs_8c45437171f98512","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"4010_Main_0000093e_229d43fe_fs_8c45437171f98512","ok":true,"sha":"03cf9af95c7cd768","stage":"fs","valid":true}
 {"name":"4010_Main_0000e034_20204b10_cs_e8f8a331ae05df7d","ok":true,"sha":"37a25800c6f66fe5","stage":"cs","valid":true}
 {"name":"4011_Main_0000080a_d265fea5_fs_64467cb1b3ecda20","ok":true,"sha":"80c7049a276f5628","stage":"fs","valid":true}
 {"name":"4011_Main_0000e8f0_71b2c541_cs_7608f5d06a4f95b1","ok":true,"sha":"126af1bacacba6ab","stage":"cs","valid":true}
@@ -10258,7 +10258,7 @@
 {"name":"4020_Main_0000e0f0_eb620c84_cs_3a096997c057fba7","ok":true,"sha":"6addf8aa678078d4","stage":"cs","valid":true}
 {"name":"4021_Main_0000092e_5ca2f0ec_fs_8bbe85eef361efaf","ok":true,"sha":"f2406adfeaf60068","stage":"fs","valid":true}
 {"name":"4021_Main_0000af18_30678f98_fs_7630e83d2f43ba91","ok":true,"sha":"4fdf919934cb8943","stage":"fs","valid":true}
-{"name":"4022_Main_00000ace_ba6eb594_fs_2c92d71ab7458d75","ok":false,"reason":"Mismatched local alloca OpStore type (dst N bits, value N bits)","stage":"fs"}
+{"name":"4022_Main_00000ace_ba6eb594_fs_2c92d71ab7458d75","ok":true,"sha":"972eb402dc08b9e2","stage":"fs","valid":true}
 {"name":"4022_Main_0000e6d4_03439edb_cs_b9c39aca5435d881","ok":true,"sha":"105552610217e01e","stage":"cs","valid":true}
 {"name":"4023_Main_00000feb_35aff38d_cs_98f5b175c73281db","ok":true,"sha":"1bdd6c8a60b36d38","stage":"cs","valid":true}
 {"name":"4023_Main_0000a1fc_816823c9_fs_6d05fc317519c50c","ok":true,"sha":"b6c7d67a14203604","stage":"fs","valid":true}

@@ -248,7 +248,7 @@ uint64_t air_struct_field_offset(const AirModule& mod, uint32_t tid, uint32_t fi
 // to direct accesses on that parameter, eliminating giant private register arrays and inner-loop stp/ldp spills.
 void promote_const_buffer_allocas(AirModule& mod, const std::string& fn_name);
 
-// Gives an alloca that is only a scratch cell for atomics' expected value the type it is used with.
+// Gives a type-punned scratch alloca the type its accesses use.
 void retype_scratch_allocas(AirModule& mod);
 
 // Moves the entry block's uniform constant-load chains to its top (sets mod.entry_uniform_prefix).

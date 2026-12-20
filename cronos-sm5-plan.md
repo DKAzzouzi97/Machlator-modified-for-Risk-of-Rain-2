@@ -87,9 +87,9 @@ Eight shaders (7 fs + 1 cs) fail with `Mismatched local alloca OpStore type` —
 not match the alloca it targets. Diagnose the root cause in the memory/type lowering (bitcast insertion, type
 tracking through the alloca — wherever the width accounting lives) and fix it generally, not per-shader.
 
-- [ ] all 8 `Mismatched local alloca OpStore type` shaders translate and produce valid SPIR-V
-- [ ] no regressions anywhere in the corpus (gate green after capture)
-- [ ] state file captured; diff shows only forward progress
+- [x] all 8 `Mismatched local alloca OpStore type` shaders translate and produce valid SPIR-V
+- [x] no regressions anywhere in the corpus (gate green after capture)
+- [x] state file captured; diff shows only forward progress
 
 ## Phase 3: weak cmpxchg result use
 
