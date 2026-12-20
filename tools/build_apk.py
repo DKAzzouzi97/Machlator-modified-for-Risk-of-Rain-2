@@ -306,6 +306,18 @@ def build_fsr4lite(out: Path, version_name: str) -> None:
                    version_name, out)
 
 
+def build_sqlite(out: Path, version_name: str) -> None:
+    """Compiles and links libmlr_sqlite3.so from the add_library(mlr_sqlite3 ...) list of android-app/CMakeLists.txt."""
+    folder = ROOT / "runtime" / "third_party" / "sqlite3"
+    # Default visibility: the runtime finds the sqlite3_* functions with dlsym.
+    objs = compile_units(cmake_sources("mlr_sqlite3"), [
+        "-x", "c", "-std=gnu11", "-O2", *ARCH_FLAGS, "-fPIC", "-w", "-DNDEBUG", "-gline-tables-only",
+        "-include", str(folder / "mlr_sqlite_config.h"),
+    ], {}, "mlr_sqlite3")
+    link_and_strip(objs, ["-nostdlib++", "-ldl", "-llog", "-lm", "-Wl,--no-undefined"], "libmlr_sqlite3.so", version_name,
+                   out)
+
+
 def manifest_package() -> str:
     m = re.search(r'<manifest[^>]*\spackage="([^"]+)"', MANIFEST.read_text(encoding="utf-8"), re.S)
     if not m:
@@ -565,6 +577,7 @@ def main() -> int:
               f"and no game profile ({len(cmake_sources('machlator', 'target_sources', 'PRIVATE'))} profile sources left out).")
         return 0
     build_fsr4lite(WORK / "lib" / "arm64-v8a" / "libmlr_fsr4lite.so", version_name)
+    build_sqlite(WORK / "lib" / "arm64-v8a" / "libmlr_sqlite3.so", version_name)
     if args.native_only:
         print(f"\nNative-only build passed: {len(core_sources)} core + {len(profile_sources)} profile sources.")
         return 0

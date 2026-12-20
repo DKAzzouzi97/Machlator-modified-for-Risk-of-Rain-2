@@ -682,12 +682,15 @@ void set_dlsym_fallback(DlsymOverrideFn fn) {
 
 namespace {
 // /usr/lib/<name> for the libraries whose exports the runtime registers as libSystem / libobjc / libc++ / iconv / zlib
-// shims. Only these exact system paths: a game's own copy of a library (in its bundle) is loaded as a Mach-O.
+// / sqlite shims. Only these exact system paths: a game's own copy of a library (in its bundle) is loaded as a Mach-O.
 bool is_system_libc_dylib(const char* path) {
     static const char* const kNames[] = {
         "libc.dylib",       "libSystem.dylib",  "libSystem.B.dylib", "libm.dylib",        "libdl.dylib",
         "libpthread.dylib", "libobjc.dylib",    "libobjc.A.dylib",   "libc++.dylib",      "libc++.1.dylib",
-        "libc++abi.dylib",  "libiconv.dylib",   "libiconv.2.dylib",  "libz.dylib",        "libz.1.dylib"};
+        "libc++abi.dylib",  "libiconv.dylib",   "libiconv.2.dylib",  "libz.dylib",        "libz.1.dylib",
+        // SQLite (darwin_crt.cpp, libmlr_sqlite3.so). Magic The Gathering Arena: [DllImport("sqlite3")] tries "sqlite3",
+        // ... "libsqlite3.dylib", which dyld finds in /usr/lib on a Mac.
+        "libsqlite3.dylib", "libsqlite3.0.dylib"};
     constexpr const char kDir[] = "/usr/lib/";
     if (std::strncmp(path, kDir, sizeof(kDir) - 1) != 0) return false;
     const char* name = path + sizeof(kDir) - 1;

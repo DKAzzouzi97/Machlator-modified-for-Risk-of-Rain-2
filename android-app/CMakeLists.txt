@@ -231,6 +231,13 @@ target_include_directories(mlr_fsr4lite PRIVATE "${RUNTIME_DIR}/third_party/fsr4
 target_compile_options(mlr_fsr4lite PRIVATE -fvisibility=hidden -w -DNDEBUG)
 target_link_libraries(mlr_fsr4lite PRIVATE android dl log m)
 
+# SQLite (runtime/third_party/sqlite3/README.md): macOS's /usr/lib/libsqlite3.dylib for the games that use it. The
+# runtime opens it with dlopen and registers its functions (runtime/darwin/darwin_crt.cpp).
+add_library(mlr_sqlite3 SHARED "${RUNTIME_DIR}/third_party/sqlite3/sqlite3.c")
+set_target_properties(mlr_sqlite3 PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+target_compile_options(mlr_sqlite3 PRIVATE -w -DNDEBUG -include "${RUNTIME_DIR}/third_party/sqlite3/mlr_sqlite_config.h")
+target_link_libraries(mlr_sqlite3 PRIVATE dl log m)
+
 # The Steam host (SteamHostService.kt, process ":steam"): signs Valve's Android Steam client - downloaded by the player
 # from Valve's server, never in the APK - in with the launcher's session. Android side only: no runtime code, no game.
 add_library(mlr_steamhost SHARED "src/main/cpp/steam_host/steam_host.cpp")
