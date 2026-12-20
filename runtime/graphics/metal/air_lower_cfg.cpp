@@ -185,6 +185,23 @@ void AirLowering::struct_exec(const cfg::PlanItem& it) {
                         const int32_t di = iv < lp_inst_of_val.size() ? lp_inst_of_val[iv] : -1;
                         edge_local = di < 0 || mod.insts[static_cast<size_t>(di)].bb_idx == it.a;
                     }
+                    // A relocated plan only invalidates SSA values, never constants: when every access-chain
+                    // index of the incoming pointer is a constant (Cronos UE5: lookup-table rows picked by
+                    // if-else-if chains — constant row indices in a dominating block), the edge store is valid
+                    // in the emitted order no matter where the relocation moved the block.
+                    if (struct_spill && !edge_local && ii < phi.phi_incoming.size() && phi.phi_incoming[ii].first >= 0) {
+                        const uint32_t pv = static_cast<uint32_t>(phi.phi_incoming[ii].first);
+                        if (auto pp = local_paths.find(pv); pp != local_paths.end()) {
+                            bool all_const = true;
+                            for (uint32_t id : pp->second.idxs) {
+                                if (spv.result_type_of(id) != 0) {
+                                    all_const = false;
+                                    break;
+                                }
+                            }
+                            edge_local = all_const;
+                        }
+                    }
                     if (sp.roots.empty() || (struct_spill && !edge_local) || ii == phi.phi_incoming.size()) {
                         fail_reason = sp.roots.empty() ? "Phi of local pointers: unsupported incoming (structured CFG)"
                                       : struct_spill   ? "Phi of local pointers: relocated (spilled) structured CFG"

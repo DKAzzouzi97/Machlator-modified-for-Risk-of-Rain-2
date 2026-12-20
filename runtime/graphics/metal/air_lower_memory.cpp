@@ -685,9 +685,14 @@ uint32_t AirLowering::static_local_root(uint32_t vid, int depth) {
                 if (lr != ~0u) return finish(lr);
             }
         }
-        for (int k = 0; k < 2; ++k) {
-            if (static_local_root(di.args[k], depth + 1) != ~0u) r = ~1u;
-        }
+        // Both arms local pointers into the SAME root: transparent for root resolution — a phi incoming that
+        // selects one of several indices into one alloca (Cronos UE5 compute, 256 modules of the SM5 corpus:
+        // if-else-if chains picking lookup-table rows of one local array). Different roots stay unsupported:
+        // the phi machinery would need a run-time root selection on the edge, which it does not implement.
+        const uint32_t ra = static_local_root(di.args[0], depth + 1);
+        const uint32_t rb = static_local_root(di.args[1], depth + 1);
+        if (ra != ~0u && ra != ~1u && ra == rb) return finish(ra);
+        if (ra != ~0u || rb != ~0u) r = ~1u;
     }
     return finish(r);
 }
