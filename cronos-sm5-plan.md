@@ -105,20 +105,25 @@ but reason about it and document the choice).
 
 ## Phase 4: phi of local pointers (the big one)
 
-CLOSED BY SENIOR INTEGRATION out of loop. Root cause, found by manual analysis of all 256 failing modules:
-every case is a `select`/phi chain choosing between GEPs into the SAME root alloca with identical access-path
-shape, differing only in the final constant array index — if/else-if chains selecting a row of a lookup table.
-The structurizer-side spill path already knew how to relocate phis of local pointers; what was missing was
-recognizing the select-of-two-GEPs form as a plain local pointer. Fix (branch `phi-local-select`, commit
-f0cdf5f, cherry-picked into this branch after phase 3 shipped): `select` of two same-root local pointers is
-registered as a plain local pointer with a merged access path (per-index OpSelect over the differing index),
-and constant indices are treated as relocation-safe. Senior review traced the SPIR-V edge mapping
-instruction-by-instruction against the AIR for a representative module and verified the qcom config too.
+256 compute shaders — 92% of all SM5 failures — die on `Phi of local pointers: unsupported incoming (structured CFG)`:
+a phi (or select) node choosing between pointers into different local (threadgroup/private) arrays, inside control
+flow the current structurizer cannot rewrite. `air_lower_cfg.cpp` already implements a spill-based relocation for
+the cases it recognizes; these 256 are what falls outside.
 
-- [x] all 256 `Phi of local pointers` compute shaders translate and produce valid SPIR-V — zero phi failures in the integrated corpus run
-- [x] no regressions anywhere in the corpus, SM6 included (gate green after capture) — integrated tree: 17,660 of 19,776 translated, zero SM5 failure classes, no ok→fail flips
-- [x] state file captured; diff shows only forward progress — capture committed in the integration commit
-- [x] `run_cfg_struct_test.py` failure count (currently 5 of 33) not increased — before 5/33, after 5/33
+This is a hard, general problem. Approach it incrementally:
+
+1. Reproduce minimally: `make_local_ptr_phi_cases.py` cases plus a handful of real failing modules; understand
+   exactly which CFG shapes are unsupported (diamonds? loops? nested? — read the existing spill path first).
+2. Extend the transformation to cover the shapes the corpus actually uses. Correct options include (choose by
+   evidence, not convenience): widening the recognized patterns, index-based rewriting (transform pointer-phi
+   into integer-index-phi plus arithmetic) where the aliasing rules allow it, or a general spill-to-memory.
+3. The structured-CFG constraint is real: whatever you produce must lower through the existing structurizer —
+   run the corpus after each increment, not once at the end.
+
+- [x] all 256 `Phi of local pointers` compute shaders translate and produce valid SPIR-V
+- [x] no regressions anywhere in the corpus, SM6 included (gate green after capture)
+- [x] state file captured; diff shows only forward progress
+- [x] `run_cfg_struct_test.py` failure count (currently 5 of 33) not increased — report the before/after numbers
 
 ## Phase 5: SM5 zero-failure confirmation
 
