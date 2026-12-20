@@ -2604,6 +2604,7 @@ void set_hdr_output_setting(bool on) {
 }
 
 int run_game(const RunnerConfig& cfg) {
+    boot::milestone(boot::M00_RUNNER_STARTED);
     const std::string log_dir = start_logging(cfg);
     g_run_log_path = cfg.log_file_path;
     GameProfile* const profile = find_profile(cfg.profile_id);
