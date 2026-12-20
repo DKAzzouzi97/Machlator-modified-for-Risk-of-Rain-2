@@ -1805,6 +1805,12 @@ void configure_metal(const RunnerConfig& cfg, const MarkerSettings& m, GameProfi
     mdo.dump_all_fallback_air = cfg.shader_debug;
     mdo.swap_fullscreen_debug_vs = cfg.shader_debug;
     mdo.perf_diagnostics = cfg.perf_diagnostics;
+    if (const char* text = std::getenv("MACHLATOR_PERF_DIAG")) {
+        if (std::strcmp(text, "1") == 0) {
+            mdo.perf_diagnostics = true;
+            MLR_LOGI(kTag, "Performance diagnostics: on (MACHLATOR_PERF_DIAG)");
+        }
+    }
     apply_ab_switches(cfg, mdo);
 
     mdo.gpu_breadcrumbs = cfg.gpu_breadcrumbs;
@@ -1875,6 +1881,10 @@ void configure_metal(const RunnerConfig& cfg, const MarkerSettings& m, GameProfi
     if (!m.thermal_guard) {
         MLR_LOGW(kTag, "machlator_no_thermal_guard exists: the thermal guard is off whatever the game's settings say");
         gfx::metal::set_thermal_guard(false);
+    }
+    if (const char* v = std::getenv("MACHLATOR_THERMAL_GUARD"); v && (std::strcmp(v, "0") == 0 || std::strcmp(v, "1") == 0)) {
+        gfx::metal::set_thermal_guard(std::strcmp(v, "1") == 0);
+        MLR_LOGW(kTag, "Thermal guard: %s (MACHLATOR_THERMAL_GUARD)", std::strcmp(v, "1") == 0 ? "on" : "off");
     }
     if (cfg.ab_flags & RunnerConfig::kExpRtGpuFamily) gfx::metal::set_rt_gpu_family(true);
     MLR_LOGI("MLR_RUN", "MetalFX Frame Interpolation is reported as supported; the generator is a launcher / in-game "
@@ -2034,7 +2044,47 @@ gfx::vk::VkDriverConfig configure_driver(const RunnerConfig& cfg, const MarkerSe
 // there). The PSO compile run presents nothing. Without the player's Lossless.dll frame generation is unavailable in
 // the run (the launcher and the in-game panel say so).
 void configure_frame_generation(const RunnerConfig& cfg) {
-    gfx::framegen::set_live(cfg.frame_gen, cfg.fg_flow_percent, cfg.fg_performance);
+    uint32_t frame_gen = cfg.frame_gen;
+    uint32_t flow_percent = cfg.fg_flow_percent;
+    bool performance = cfg.fg_performance;
+    auto env_long = [](const char* name, long lo, long hi, long& out) {
+        const char* text = std::getenv(name);
+        if (!text || !*text) return false;
+        char* end = nullptr;
+        const long value = std::strtol(text, &end, 10);
+        if (end == text || *end != '\0' || value < lo || value > hi) {
+            MLR_LOGW(kTag, "%s='%s' not in %ld..%ld: ignored", name, text, lo, hi);
+            return false;
+        }
+        out = value;
+        return true;
+    };
+    long value = 0;
+    if (env_long("MACHLATOR_FRAMEGEN", 0, 3, value) && (value == 0 || value == 2 || value == 3)) {
+        frame_gen = static_cast<uint32_t>(value);
+        MLR_LOGI(kTag, "Frame generation: multiplier %u (MACHLATOR_FRAMEGEN)", frame_gen);
+    }
+    if (env_long("MACHLATOR_FG_FLOW", 25, 100, value)) {
+        flow_percent = static_cast<uint32_t>(value);
+        MLR_LOGI(kTag, "Frame generation: motion flow %u%% (MACHLATOR_FG_FLOW)", flow_percent);
+    }
+    if (env_long("MACHLATOR_FG_PERF", 0, 1, value)) {
+        performance = value != 0;
+        MLR_LOGI(kTag, "Frame generation: performance mode %s (MACHLATOR_FG_PERF)", performance ? "on" : "off");
+    }
+    if (env_long("MACHLATOR_FG_ENGINE", 0, 1, value)) {
+        gfx::metal::set_present_fg_engine(static_cast<uint32_t>(value));
+        MLR_LOGI(kTag, "Frame generation: engine %s (MACHLATOR_FG_ENGINE)", value == 1 ? "FSR 3.1" : "LSFG");
+    }
+    if (env_long("MACHLATOR_PRESENT_UNLOCKED", 0, 1, value)) {
+        gfx::metal::set_present_unlocked(value != 0);
+        MLR_LOGI(kTag, "Present mode: %s (MACHLATOR_PRESENT_UNLOCKED)", value ? "unlocked" : "locked");
+    }
+    if (env_long("MACHLATOR_FPS_LIMIT", 0, 240, value)) {
+        gfx::metal::set_fps_limit(static_cast<uint32_t>(value));
+        MLR_LOGI(kTag, "Frame rate limit: %ld fps (MACHLATOR_FPS_LIMIT)", value);
+    }
+    gfx::framegen::set_live(frame_gen, flow_percent, performance);
     gfx::framegen::Config fgc;
     if (!cfg.pso_warmup_only) fgc.dll_path = cfg.lsfg_dll;
     fgc.display_hz = cfg.display_hz;
