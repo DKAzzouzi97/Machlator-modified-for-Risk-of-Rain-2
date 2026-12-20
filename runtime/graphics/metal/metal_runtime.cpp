@@ -12,6 +12,7 @@
 #include "metal_runtime_particles.hpp"
 #include "metal_runtime_pso_wait.hpp"
 #include "metal_runtime_present_pacing.hpp"
+#include "metal_runtime_span_index.hpp"
 #include "metal_runtime_scene_rule.hpp"
 #include "open_cmdbufs.hpp"
 
