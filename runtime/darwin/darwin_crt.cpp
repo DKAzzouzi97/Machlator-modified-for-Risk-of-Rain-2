@@ -1165,6 +1165,14 @@ const char* g_sys_signame[32] = {
     "term", "urg", "stop", "tstp", "cont", "chld", "ttin", "ttou", "io", "xcpu", "xfsz", "vtalrm", "prof", "winch", "info",
     "usr1", "usr2"};
 
+// inet_pton / inet_ntop take the address family: Darwin's AF_INET6 is 30, bionic's is 10. Passed through, bionic
+// fails with EAFNOSUPPORT (Darwin errno 47) for every IPv6 address: Unity's curl logs "sa_addr inet_ntop() failed
+// with errno 47" and Mono's resolver ends in NameResolutionFailure (Magic The Gathering Arena, log of 2026-12-20).
+extern "C" int darwin_inet_pton(int af, const char* src, void* dst) { return inet_pton(af == 30 ? AF_INET6 : af, src, dst); }
+extern "C" const char* darwin_inet_ntop(int af, const void* src, char* dst, socklen_t size) {
+    return inet_ntop(af == 30 ? AF_INET6 : af, src, dst, size);
+}
+
 // nl_langinfo(item): Darwin's nl_item numbers (langinfo.h) differ from Bionic's, so the answer is Darwin's C locale
 // with a UTF-8 code set (what a Mac answers under LANG=*.UTF-8), item by item.
 const char* darwin_nl_langinfo(int item) {
@@ -2591,8 +2599,8 @@ void register_darwin_symbols(
     reg("_getaddrinfo", &getaddrinfo);  // EAI_* codes are returned (bionic uses the BSD numbers Darwin has)
     reg("_freeaddrinfo", &freeaddrinfo);
     reg("_gethostname", errno_synced<&gethostname, Fails::kMinusOne>);
-    reg("_inet_pton", errno_synced<&inet_pton, Fails::kMinusOne>);
-    reg("_inet_ntop", errno_synced<&inet_ntop, Fails::kNull>);
+    reg("_inet_pton", errno_synced<&darwin_inet_pton, Fails::kMinusOne>);
+    reg("_inet_ntop", errno_synced<&darwin_inet_ntop, Fails::kNull>);
     // Imports left unresolved in the Hollow Knight: Silksong log of 2026-12-13 (GOG Galaxy's libGalaxy.dylib, Mono's
     // libmono-native.dylib, UnityPlayer) that bionic has with the same arguments and meaning: an in_addr is four bytes
     // in a register on both sides, an interface index and a name buffer of IF_NAMESIZE (16) are the same, sync takes
