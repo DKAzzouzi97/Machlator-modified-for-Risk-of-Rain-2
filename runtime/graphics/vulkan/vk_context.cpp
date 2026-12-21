@@ -1572,13 +1572,30 @@ bool VkContext::create_swapchain(ANativeWindow* /*window*/, uint32_t width, uint
                  has_swapchain_colorspace_ ? "on" : "off", list.c_str());
     }
     VkSurfaceFormatKHR chosen = fmts[0];
+    bool has_srgb = false;
+    VkSurfaceFormatKHR srgb_fmt{};
     for (const auto& sf : fmts) {
         // SRGB_NONLINEAR only: with VK_EXT_swapchain_colorspace the same 8-bit formats are also listed with other
         // color spaces (Display P3, ...), which would change the picture.
-        if ((sf.format == VK_FORMAT_B8G8R8A8_UNORM || sf.format == VK_FORMAT_R8G8B8A8_UNORM) &&
+        if ((sf.format == VK_FORMAT_B8G8R8A8_SRGB || sf.format == VK_FORMAT_R8G8B8A8_SRGB) &&
             sf.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-            chosen = sf;
-            break;
+            if (!has_srgb) {
+                has_srgb = true;
+                srgb_fmt = sf;
+            }
+        }
+    }
+    srgb_surface_.store(has_srgb, std::memory_order_release);
+    const bool srgb_wanted = has_srgb && want_srgb_.load(std::memory_order_acquire);
+    if (srgb_wanted) {
+        chosen = srgb_fmt;
+    } else {
+        for (const auto& sf : fmts) {
+            if ((sf.format == VK_FORMAT_B8G8R8A8_UNORM || sf.format == VK_FORMAT_R8G8B8A8_UNORM) &&
+                sf.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+                chosen = sf;
+                break;
+            }
         }
     }
     // HDR output: HDR10 (A2B10G10R10 + SMPTE ST 2084 PQ, BT.2020). Android composes it as an HDR layer (dataspace
@@ -1591,6 +1608,7 @@ bool VkContext::create_swapchain(ANativeWindow* /*window*/, uint32_t width, uint
     hdr10_surface_.store(hdr10, std::memory_order_release);
     const bool hdr_out = hdr10 && want_hdr_.load(std::memory_order_acquire);
     if (hdr_out) chosen = {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT};
+    const bool srgb_out = !hdr_out && (chosen.format == VK_FORMAT_B8G8R8A8_SRGB || chosen.format == VK_FORMAT_R8G8B8A8_SRGB);
     swapchain_format_ = chosen.format;
 
     VkExtent2D extent = caps.currentExtent;
@@ -1721,6 +1739,7 @@ bool VkContext::create_swapchain(ANativeWindow* /*window*/, uint32_t width, uint
                  replacing ? ", the previous swapchain is gone too" : "",
                  hdr_out ? " (HDR10 swapchain: HDR output off, retrying SDR)" : "");
         hdr_active_.store(false, std::memory_order_release);
+        srgb_active_.store(false, std::memory_order_release);
         if (hdr_out && sc_res != VK_ERROR_SURFACE_LOST_KHR) {
             want_hdr_.store(false, std::memory_order_release);
             forced_extent_ = forced_req;  // cleared above: the retry would fall back to the surface's lagging size
@@ -1756,6 +1775,7 @@ bool VkContext::create_swapchain(ANativeWindow* /*window*/, uint32_t width, uint
     }
 #endif
     hdr_active_.store(hdr_out, std::memory_order_release);
+    srgb_active_.store(srgb_out, std::memory_order_release);
     MLR_LOGI(kTag, "Swapchain: %ux%u VkFormat %d, color space %d (%s), %u images requested (surface allows %u..%u), "
              "compositeAlpha %s (supported 0x%x), readable %d%s", extent.width, extent.height,
              static_cast<int>(chosen.format), static_cast<int>(chosen.colorSpace),
