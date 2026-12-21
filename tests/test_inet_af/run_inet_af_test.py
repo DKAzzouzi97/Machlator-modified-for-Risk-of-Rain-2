@@ -35,7 +35,8 @@ def main() -> int:
     if r.returncode != 0:
         print("FAIL build")
         return 1
-    cmd = [str(exe)] if sys.platform != "win32" else ["wsl", "-e", str(exe)]
+    p = str(exe)
+    cmd = [p] if sys.platform != "win32" else ["wsl", "-e", f"/mnt/{p[0].lower()}{p[2:]}".replace("\\", "/")]
     rc = subprocess.run(cmd).returncode
     print("Inet AF test:", "PASS" if rc == 0 else f"FAIL (exit code {rc})")
     return rc

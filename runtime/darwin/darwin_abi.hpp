@@ -299,6 +299,12 @@ const char* system_version_plist();
 // A shim is about to write or make this host path past the darwin_* file calls: the table of the game's folder
 // (darwin_errno_fs.cpp) must not answer for it from before.
 void note_host_path_changed(const std::string& host);
+// open(2) of a game's path for a host library that opens files itself (SQLite): the path mapped, the bundle's table and
+// a network game's overlay kept right. Host flags, host errno.
+int open_game_file(const char* path, int host_flags, int mode);
+// darwin_sqlite.cpp: registers libmlr_sqlite3.so (`lib`, functions found with `sym`) under the Darwin names through
+// `add`; how many functions there are.
+int register_sqlite(void* lib, void* (*sym)(void*, const char*), void (*add)(void*, const char*, void*), void* ctx);
 // A macOS install path of the game ("/Applications/<name>/") that the game opens by its full name: served from the
 // game folder (set_path_mappings' app_bundle_dir). Profiles name it; logged once.
 void add_game_path_alias(const std::string& macos_dir);

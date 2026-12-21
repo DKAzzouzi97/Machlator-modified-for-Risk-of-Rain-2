@@ -1,8 +1,7 @@
-// The functions of SQLite's C API that runtime/third_party/sqlite3 (libmlr_sqlite3.so) exports and the runtime
-// registers as macOS's /usr/lib/libsqlite3.dylib (darwin_crt.cpp). Every SQLITE_API function of sqlite3.h that the
-// build compiles, except the variadic ones (sqlite3_config, sqlite3_db_config, sqlite3_log, sqlite3_mprintf,
-// sqlite3_snprintf, sqlite3_str_appendf, sqlite3_test_control, sqlite3_vtab_config): Darwin passes "..." arguments on
-// the stack, bionic in registers, so they would read garbage. Generated from sqlite3.h and the build's symbol table.
+// The functions of SQLite's C API that runtime/third_party/sqlite3 (libmlr_sqlite3.so) exports and the runtime registers
+// as macOS's /usr/lib/libsqlite3.dylib as they are (darwin_sqlite.cpp): every SQLITE_API function of sqlite3.h that the
+// build compiles, except those with "..." or a va_list, which darwin_sqlite.cpp converts (sqlite3_test_control is left
+// out). Generated from sqlite3.h and the build's symbol table.
 MLR_SQLITE_FN(sqlite3_aggregate_context)
 MLR_SQLITE_FN(sqlite3_aggregate_count)
 MLR_SQLITE_FN(sqlite3_auto_extension)
@@ -216,7 +215,6 @@ MLR_SQLITE_FN(sqlite3_str_length)
 MLR_SQLITE_FN(sqlite3_str_new)
 MLR_SQLITE_FN(sqlite3_str_reset)
 MLR_SQLITE_FN(sqlite3_str_value)
-MLR_SQLITE_FN(sqlite3_str_vappendf)
 MLR_SQLITE_FN(sqlite3_strglob)
 MLR_SQLITE_FN(sqlite3_stricmp)
 MLR_SQLITE_FN(sqlite3_strlike)
@@ -260,8 +258,6 @@ MLR_SQLITE_FN(sqlite3_value_type)
 MLR_SQLITE_FN(sqlite3_vfs_find)
 MLR_SQLITE_FN(sqlite3_vfs_register)
 MLR_SQLITE_FN(sqlite3_vfs_unregister)
-MLR_SQLITE_FN(sqlite3_vmprintf)
-MLR_SQLITE_FN(sqlite3_vsnprintf)
 MLR_SQLITE_FN(sqlite3_vtab_collation)
 MLR_SQLITE_FN(sqlite3_vtab_distinct)
 MLR_SQLITE_FN(sqlite3_vtab_in)

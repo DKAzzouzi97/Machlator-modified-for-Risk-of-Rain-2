@@ -13,3 +13,5 @@
 #define SQLITE_ENABLE_UNLOCK_NOTIFY 1
 #define SQLITE_TEMP_STORE 2
 #define HAVE_USLEEP 1
+/* The runtime's file system calls (mlr_sqlite_glue.c). */
+#define SQLITE_EXTRA_INIT_MUTEXED mlr_sqlite_extra_init

@@ -1027,6 +1027,27 @@ void note_host_path_changed(const std::string& host) {
     bundle_changed(host);
 }
 
+int open_game_file(const char* path, int host_flags, int mode) {
+    std::string mapped = remap_darwin_path(path);
+    if (!(host_flags & O_CREAT) && known_absent_in_bundle(mapped)) {
+        errno = ENOENT;
+        return -1;
+    }
+    if ((host_flags & (O_CREAT | O_TRUNC)) || (host_flags & O_ACCMODE) != O_RDONLY) bundle_changed(mapped);
+    struct stat st{};
+    if (vfs::active() && !(::stat(mapped.c_str(), &st) == 0 && S_ISDIR(st.st_mode))) {
+        // The library reads past the darwin layer: a PC file is fetched whole first; writes go to the overlay.
+        const vfs::OpenPlan plan = vfs::plan_open(mapped, host_flags, false);
+        if (plan.err != 0) {
+            errno = plan.err;
+            return -1;
+        }
+        mapped = plan.path;
+    }
+    if (host_flags & O_CREAT) ensure_user_parent_dirs(mapped);
+    return ::open(mapped.c_str(), host_flags, mode);
+}
+
 extern "C" void darwin_note_opened_file(FILE* f, const char* host_path, const char* mode);  // darwin_crt.cpp
 extern "C" void darwin_note_opened_fd(int fd, const char* host_path, bool writing);           // darwin_crt.cpp
 extern "C" void darwin_note_fd_written(int fd, const void* data, size_t n);                  // darwin_crt.cpp

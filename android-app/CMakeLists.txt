@@ -42,6 +42,7 @@ add_library(machlator SHARED
     "${RUNTIME_DIR}/darwin/playfab_party_stub.cpp"
     "${RUNTIME_DIR}/darwin/darwin_signals.cpp"
     "${RUNTIME_DIR}/darwin/darwin_crt.cpp"
+    "${RUNTIME_DIR}/darwin/darwin_sqlite.cpp"
     "${RUNTIME_DIR}/darwin/darwin_tsd.cpp"
     "${RUNTIME_DIR}/darwin/freed_memory.cpp"
     "${RUNTIME_DIR}/darwin/darwin_mach_host.cpp"
@@ -233,8 +234,11 @@ target_compile_options(mlr_fsr4lite PRIVATE -fvisibility=hidden -w -DNDEBUG)
 target_link_libraries(mlr_fsr4lite PRIVATE android dl log m)
 
 # SQLite (runtime/third_party/sqlite3/README.md): macOS's /usr/lib/libsqlite3.dylib for the games that use it. The
-# runtime opens it with dlopen and registers its functions (runtime/darwin/darwin_crt.cpp).
-add_library(mlr_sqlite3 SHARED "${RUNTIME_DIR}/third_party/sqlite3/sqlite3.c")
+# runtime opens it with dlopen and registers its functions (runtime/darwin/darwin_sqlite.cpp).
+add_library(mlr_sqlite3 SHARED
+    "${RUNTIME_DIR}/third_party/sqlite3/sqlite3.c"
+    "${RUNTIME_DIR}/third_party/sqlite3/mlr_sqlite_glue.c"
+)
 set_target_properties(mlr_sqlite3 PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_compile_options(mlr_sqlite3 PRIVATE -w -DNDEBUG -include "${RUNTIME_DIR}/third_party/sqlite3/mlr_sqlite_config.h")
 target_link_libraries(mlr_sqlite3 PRIVATE dl log m)
