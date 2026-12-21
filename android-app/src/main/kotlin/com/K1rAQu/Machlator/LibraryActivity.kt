@@ -142,10 +142,10 @@ class LibraryActivity : Activity() {
                 FrameLayout.LayoutParams.MATCH_PARENT))
         }
         val (nav, mark) = ui.bottomNav(listOf(
-            Icon.GAMES to tr("Games", "Игры", "Ігри"),
-            Icon.STORE to tr("Store", "Магазины", "Магазини"),
-            Icon.COMPONENTS to tr("Components", "Компоненты", "Компоненти"),
-            Icon.SETTINGS to tr("Settings", "Настройки", "Налаштування"),
+            Icon.GAMES to tr("Games", "Игры", "Ігри", pt = "Jogos", es = "Juegos"),
+            Icon.STORE to tr("Store", "Магазины", "Магазини", pt = "Loja", es = "Tienda"),
+            Icon.COMPONENTS to tr("Components", "Компоненты", "Компоненти", pt = "Componentes", es = "Componentes"),
+            Icon.SETTINGS to tr("Settings", "Настройки", "Налаштування", pt = "Configurações", es = "Configuración"),
         ), vertical = wide) { selectTab(it) }
         markTab = mark
         if (wide) {
@@ -347,12 +347,12 @@ class LibraryActivity : Activity() {
     private fun pendingStatus(p: Pending): String {
         p.removal?.let { j ->
             val pct = (j.share * 100).toInt()
-            return tr("Deleting · ", "Удаление · ", "Видалення · ") +
+            return tr("Deleting · ", "Удаление · ", "Видалення · ", pt = "Excluindo ·", es = "Eliminando · ") +
                 if (j.total > 0) "${sizeText(j.done)} / ${sizeText(j.total)} · $pct%" else "$pct%"
         }
         p.dmg?.let { return dmgUi.status(it) }
         p.cleanup?.let { c ->
-            return tr("Deleting the downloaded files", "Удаление загруженных файлов", "Видалення завантажених файлів") +
+            return tr("Deleting the downloaded files", "Удаление загруженных файлов", "Видалення завантажених файлів", pt = "Excluindo os arquivos baixados", es = "Eliminar los archivos descargados") +
                 if (c.total > 0) " · ${(c.share * 100).toInt()}%" else "…"
         }
         return p.job?.let { downloads.shortStatus(it) } ?: ""
@@ -434,14 +434,14 @@ class LibraryActivity : Activity() {
             if (d.removing) return null
             return ui.iconButton(Icon.CLOSE, Ui.TEXT) { dmgUi.cancel(d) }.apply {
                 background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.LINE, dp(1).toFloat(), dp(22).toFloat())
-                contentDescription = tr("Cancel the installation", "Отменить установку", "Скасувати встановлення")
+                contentDescription = tr("Cancel the installation", "Отменить установку", "Скасувати встановлення", pt = "Cancelar a instalação", es = "Cancelar la instalación")
             }
         }
         val job = p.job ?: return null
         if (job.discarding) return null  // cancelled already
         return ui.iconButton(Icon.CLOSE, Ui.TEXT) { downloads.cancel(job) }.apply {
             background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.LINE, dp(1).toFloat(), dp(22).toFloat())
-            contentDescription = tr("Cancel the installation", "Отменить установку", "Скасувати встановлення")
+            contentDescription = tr("Cancel the installation", "Отменить установку", "Скасувати встановлення", pt = "Cancelar a instalação", es = "Cancelar la instalación")
         }
     }
 
@@ -458,7 +458,7 @@ class LibraryActivity : Activity() {
         p.dmg?.let { dmgUi.tapped(it); return }
         val job = p.job
         if (job == null) {
-            Toast.makeText(this, tr("${p.name} is being deleted.", "${p.name} удаляется.", "${p.name} видаляється."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("${p.name} is being deleted.", "${p.name} удаляется.", "${p.name} видаляється.", pt = "${p.name} está sendo excluído.", es = "${p.name} se está eliminando."), Toast.LENGTH_SHORT).show()
             return
         }
         downloads.toggle(job)
@@ -716,18 +716,18 @@ class LibraryActivity : Activity() {
         })
         col.addView(ui.body(tr("Mac games built for Apple Silicon, running on your phone without CPU emulation.",
             "Mac-игры для Apple Silicon на вашем телефоне, без эмуляции процессора.",
-            "Mac-ігри для Apple Silicon на вашому телефоні, без емуляції процесора."), Ui.MUTED, 15f))
+            "Mac-ігри для Apple Silicon на вашому телефоні, без емуляції процесора.", pt = "Jogos para Mac desenvolvidos para Apple Silicon, rodando em seu telefone sem emulação de CPU.", es = "Juegos de Mac creados para Apple Silicon que se ejecutan en tu teléfono sin emulación de CPU."), Ui.MUTED, 15f))
         col.addView(spacer(22))
         for ((icon, text) in listOf(
             Icon.FOLDER to tr("Point at a folder: the game, its name and icon are found for you",
                 "Укажите папку — игра, её название и иконка найдутся сами",
-                "Вкажіть папку — гра, її назва та іконка знайдуться самі"),
+                "Вкажіть папку — гра, її назва та іконка знайдуться самі", pt = "Aponte para uma pasta: o jogo, seu nome e ícone são encontrados para você", es = "Apunta a una carpeta: el juego, su nombre y su ícono se encuentran por ti"),
             Icon.COMPONENTS to tr("Drivers and other components in one place, shared by all games",
                 "Драйверы и другие компоненты в одном месте, общие для всех игр",
-                "Драйвери та інші компоненти в одному місці, спільні для всіх ігор"),
+                "Драйвери та інші компоненти в одному місці, спільні для всіх ігор", pt = "Drivers e outros componentes em um só lugar, compartilhados por todos os jogos", es = "Controladores y otros componentes en un solo lugar, compartidos por todos los juegos."),
             Icon.SETTINGS to tr("Every game keeps its own settings and shader cache",
                 "У каждой игры свои настройки и свой кэш шейдеров",
-                "У кожної гри свої налаштування і свій кеш шейдерів"),
+                "У кожної гри свої налаштування і свій кеш шейдерів", pt = "Cada jogo mantém suas próprias configurações e cache de shader", es = "Cada juego mantiene su propia configuración y caché de sombreado."),
         )) {
             col.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -752,10 +752,10 @@ class LibraryActivity : Activity() {
             "Machlator нужен доступ ко всем файлам, чтобы читать добавленные игры и писать логи рядом с ними. " +
                 "Файлы игр только читаются.",
             "Machlator потрібен доступ до всіх файлів, щоб читати додані ігри й писати логи поруч із ними. Файли ігор лише " +
-            "читаються."), Ui.MUTED, 13f))
-        ask.addView(ui.primary(tr("Grant file access", "Выдать доступ к файлам", "Надати доступ до файлів")) { requestAccess() }, ui.full(View(this), 16))
+            "читаються.", pt = "Machlator precisa de acesso a todos os arquivos para ler os jogos que você adiciona e para gravar os próximos logs ", es = "Machlator necesita acceso a todos los archivos para leer los juegos que agregas y escribir registros a continuación. "), Ui.MUTED, 13f))
+        ask.addView(ui.primary(tr("Grant file access", "Выдать доступ к файлам", "Надати доступ до файлів", pt = "Conceder acesso ao arquivo", es = "Conceder acceso a archivos")) { requestAccess() }, ui.full(View(this), 16))
         ask.addView(TextView(this).apply {
-            text = tr("Not now", "Позже", "Пізніше")
+            text = tr("Not now", "Позже", "Пізніше", pt = "Agora não", es = "Ahora no")
             setTextColor(Ui.MUTED)
             textSize = 14.5f
             typeface = Ui.MEDIUM
@@ -794,12 +794,12 @@ class LibraryActivity : Activity() {
     // ---------------------------------------------------------------- games
 
     private fun verdictText(e: GameEntry): Pair<String, Int> = when (e.verdict()) {
-        GameEntry.Verdict.SUPPORTED -> tr("Supported", "Поддерживается", "Підтримується") to Ui.OK
-        GameEntry.Verdict.TRY -> tr("Experimental", "Экспериментально", "Експериментально") to Ui.WARN
-        GameEntry.Verdict.BROKEN -> tr("Will not run", "Не запустится", "Не запуститься") to Ui.DANGER
+        GameEntry.Verdict.SUPPORTED -> tr("Supported", "Поддерживается", "Підтримується", pt = "Compatível", es = "Apoyado") to Ui.OK
+        GameEntry.Verdict.TRY -> tr("Experimental", "Экспериментально", "Експериментально", pt = "Experimental", es = "Experimental") to Ui.WARN
+        GameEntry.Verdict.BROKEN -> tr("Will not run", "Не запустится", "Не запуститься", pt = "Não será executado", es = "no correrá") to Ui.DANGER
         // A game on a USB drive or a memory card that is not plugged in is not lost: it is back with the drive.
-        GameEntry.Verdict.MISSING -> if (driveAway(e)) tr("Drive not connected", "Накопитель не подключён", "Накопичувач не підключено") to Ui.WARN
-            else tr("Folder not found", "Папка не найдена", "Папку не знайдено") to Ui.DANGER
+        GameEntry.Verdict.MISSING -> if (driveAway(e)) tr("Drive not connected", "Накопитель не подключён", "Накопичувач не підключено", pt = "Unidade não conectada", es = "Unidad no conectada") to Ui.WARN
+            else tr("Folder not found", "Папка не найдена", "Папку не знайдено", pt = "Pasta não encontrada", es = "Carpeta no encontrada") to Ui.DANGER
     }
 
     /** The game lies on a drive that can be taken out and is not there now (a USB drive, a memory card). */
@@ -808,18 +808,18 @@ class LibraryActivity : Activity() {
     private fun verdictLong(e: GameEntry): String = when (e.verdict()) {
         GameEntry.Verdict.SUPPORTED -> tr("Supported: the game was checked and plays on a phone",
             "Поддерживается: игра проверена и играется на телефоне",
-            "Підтримується: гру перевірено, і в неї грають на телефоні") +
+            "Підтримується: гру перевірено, і в неї грають на телефоні", pt = "Compatível: o jogo foi verificado e funciona no telefone", es = "Compatible: el juego fue verificado y se reproduce en un teléfono") +
             (if (GameLibrary.isNativeGpu(e)) tr(". CPU + GPU native: its Vulkan goes straight to the phone's driver, with no Metal in between",
                 ". CPU + GPU нативно: её Vulkan идёт прямо в драйвер телефона, без Metal посередине",
-                ". CPU + GPU нативно: її Vulkan іде прямо в драйвер телефона, без Metal посередині") else "")
+                ". CPU + GPU нативно: її Vulkan іде прямо в драйвер телефона, без Metal посередині", pt = ". CPU + GPU nativo: seu Vulkan vai direto para o driver do telefone, sem metal entre eles", es = ". CPU + GPU nativa: su Vulkan va directo al driver del teléfono, sin Metal de por medio") else "")
         GameEntry.Verdict.TRY -> tr("Experimental: the game is not checked yet, it may not start or show errors",
             "Экспериментально: игра ещё не проверена, она может не запуститься или работать с ошибками",
-            "Експериментально: гру ще не перевірено, вона може не запуститися або працювати з помилками")
-        GameEntry.Verdict.BROKEN -> tr("Will not run", "Не запустится", "Не запуститься")
+            "Експериментально: гру ще не перевірено, вона може не запуститися або працювати з помилками", pt = "Experimental: o jogo ainda não foi verificado, pode não iniciar ou apresentar erros", es = "Experimental: el juego aún no está comprobado, es posible que no se inicie o muestre errores")
+        GameEntry.Verdict.BROKEN -> tr("Will not run", "Не запустится", "Не запуститься", pt = "Não será executado", es = "no correrá")
         GameEntry.Verdict.MISSING -> if (driveAway(e)) tr("The drive with this game is not connected: plug it in and the game is back",
             "Накопитель с этой игрой не подключён: подключите его, и игра вернётся",
-            "Накопичувач із цією грою не підключено: підключіть його, і гра повернеться")
-            else tr("The game's folder is not there", "Папки игры нет на месте", "Папки гри немає на місці")
+            "Накопичувач із цією грою не підключено: підключіть його, і гра повернеться", pt = "A unidade com este jogo está desconectada. Conecte-a para recuperar o jogo", es = "El disco con este juego no está conectado: conéctelo y el juego volverá")
+            else tr("The game's folder is not there", "Папки игры нет на месте", "Папки гри немає на місці", pt = "A pasta do jogo não está lá", es = "La carpeta del juego no esta")
     }
 
     private fun showGames() {
@@ -831,12 +831,12 @@ class LibraryActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val subtitle = when {
-            count == 0 -> tr("Mac games for Apple Silicon", "Mac-игры для Apple Silicon", "Mac-ігри для Apple Silicon")
-            else -> countText(count, "game", "games", "игра", "игры", "игр", "гра", "гри", "ігор")
+            count == 0 -> tr("Mac games for Apple Silicon", "Mac-игры для Apple Silicon", "Mac-ігри для Apple Silicon", pt = "Jogos Mac para Apple Silicon", es = "Juegos de Mac para Apple Silicon")
+            else -> countText(count, "game", "games", "игра", "игры", "игр", "гра", "гри", "ігор", "jogo", "jogos", "juego", "juegos")
         }
         val wide = ui.landscape
         val asList = prefs().getBoolean(KEY_LIBRARY_LIST, false)
-        head.addView(ui.screenTitle(tr("Library", "Библиотека", "Бібліотека"), subtitle, compact = wide),
+        head.addView(ui.screenTitle(tr("Library", "Библиотека", "Бібліотека", pt = "Biblioteca", es = "Biblioteca"), subtitle, compact = wide),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         if (count > 0) {
             // Cards or a list: the button shows the view a tap switches to.
@@ -844,15 +844,15 @@ class LibraryActivity : Activity() {
                 prefs().edit().putBoolean(KEY_LIBRARY_LIST, !asList).apply()
                 showGames()
             }.apply {
-                contentDescription = if (asList) tr("Show as cards", "Показать карточками", "Показати картками") else tr("Show as a list", "Показать списком",
-                    "Показати списком")
+                contentDescription = if (asList) tr("Show as cards", "Показать карточками", "Показати картками", pt = "Mostrar como cartões", es = "Mostrar como tarjetas") else tr("Show as a list", "Показать списком",
+                    "Показати списком", pt = "Mostrar como lista", es = "Mostrar como una lista")
                 (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(10)
             })
             head.addView(ImageView(this).apply {
                 setImageDrawable(IconDrawable(Icon.PLUS, Ui.ON_ACCENT))
                 setPadding(dp(11), dp(11), dp(11), dp(11))
                 background = RoundDrawable(Ui.ACCENT, 0, 0f, dp(24).toFloat())
-                contentDescription = tr("Add game", "Добавить игру", "Додати гру")
+                contentDescription = tr("Add game", "Добавить игру", "Додати гру", pt = "Adicionar jogo", es = "Agregar juego")
                 ui.once(this) { addGame() }
             }, if (wide) LinearLayout.LayoutParams(dp(44), dp(44)) else LinearLayout.LayoutParams(dp(48), dp(48)))
         }
@@ -871,15 +871,15 @@ class LibraryActivity : Activity() {
                 background = RoundDrawable(Ui.DANGER_SOFT, 0, 0f, dp(22).toFloat())
                 setPadding(dp(18), dp(16), dp(18), dp(18))
                 addView(TextView(this@LibraryActivity).apply {
-                    text = tr("No access to files", "Нет доступа к файлам", "Немає доступу до файлів")
+                    text = tr("No access to files", "Нет доступа к файлам", "Немає доступу до файлів", pt = "Sem acesso aos arquivos", es = "Sin acceso a archivos")
                     setTextColor(Ui.TEXT)
                     textSize = 16f
                     typeface = Ui.BOLD
                 })
                 addView(ui.body(tr("Without it Machlator cannot find games, read them or write logs.",
                     "Без него Machlator не может находить игры, читать их и писать логи.",
-                    "Без нього Machlator не може знаходити ігри, читати їх і писати логи."), Ui.TEXT, 13f))
-                addView(ui.primary(tr("Grant file access", "Выдать доступ к файлам", "Надати доступ до файлів"), Ui.DANGER) { requestAccess() },
+                    "Без нього Machlator не може знаходити ігри, читати їх і писати логи.", pt = "Sem isso, o Machlator não encontra nem lê jogos e não grava registros.", es = "Sin él, Machlator no puede encontrar juegos, leerlos ni escribir registros."), Ui.TEXT, 13f))
+                addView(ui.primary(tr("Grant file access", "Выдать доступ к файлам", "Надати доступ до файлів", pt = "Conceder acesso ao arquivo", es = "Conceder acceso a archivos"), Ui.DANGER) { requestAccess() },
                     ui.full(View(this@LibraryActivity), 14))
             }, ui.panelLp())
         }
@@ -896,7 +896,7 @@ class LibraryActivity : Activity() {
                     background = RoundDrawable(Ui.ACCENT_SOFT, 0, 0f, dp(36).toFloat())
                 }, LinearLayout.LayoutParams(dp(72), dp(72)))
                 addView(TextView(this@LibraryActivity).apply {
-                    text = tr("Add your first game", "Добавьте первую игру", "Додайте першу гру")
+                    text = tr("Add your first game", "Добавьте первую игру", "Додайте першу гру", pt = "Adicione seu primeiro jogo", es = "Añade tu primer juego")
                     setTextColor(Ui.TEXT)
                     textSize = 20f
                     typeface = Ui.BOLD
@@ -908,8 +908,8 @@ class LibraryActivity : Activity() {
                     "Выберите папку, где лежит Mac-игра: саму .app, папку над ней или папку с несколькими играми. " +
                         "Файлы игры только читаются.",
                     "Виберіть папку, де лежить Mac-гра: саму .app, папку над нею або папку з кількома іграми. Файли гри " +
-                    "лише читаються."), Ui.MUTED, 13.5f).apply { gravity = Gravity.CENTER })
-                addView(ui.primary(tr("Add game", "Добавить игру", "Додати гру")) { addGame() }, ui.full(View(this@LibraryActivity), 22))
+                    "лише читаються.", pt = "Escolha a pasta onde está o jogo para Mac: o próprio .app, a pasta acima dele ou um ", es = "Elija la carpeta donde se encuentra un juego de Mac: el .app en sí, la carpeta que está encima o un "), Ui.MUTED, 13.5f).apply { gravity = Gravity.CENTER })
+                addView(ui.primary(tr("Add game", "Добавить игру", "Додати гру", pt = "Adicionar jogo", es = "Agregar juego")) { addGame() }, ui.full(View(this@LibraryActivity), 22))
             })
             addLeftovers(col)
             return
@@ -932,7 +932,7 @@ class LibraryActivity : Activity() {
         }
         col.addView(ui.body(tr("Hold a game for details or to remove it.",
             "Удерживайте игру, чтобы посмотреть сведения или удалить её.",
-            "Утримуйте гру, щоб переглянути відомості або видалити її."), Ui.DIM, 12f).apply {
+            "Утримуйте гру, щоб переглянути відомості або видалити її.", pt = "Segure um jogo para obter detalhes ou para removê-lo.", es = "Mantenga un juego para obtener más detalles o para eliminarlo."), Ui.DIM, 12f).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(10), 0, 0)
         })
@@ -946,7 +946,7 @@ class LibraryActivity : Activity() {
     private fun addLeftovers(col: LinearLayout) {
         if (leftovers.isEmpty()) return
         col.addView(TextView(this).apply {
-            text = tr("Not in library", "Нет в библиотеке", "Немає в бібліотеці")
+            text = tr("Not in library", "Нет в библиотеке", "Немає в бібліотеці", pt = "Não na biblioteca", es = "no en la biblioteca")
             setTextColor(Ui.TEXT)
             textSize = 17f
             typeface = Ui.BOLD
@@ -954,7 +954,7 @@ class LibraryActivity : Activity() {
         })
         col.addView(ui.body(tr("Games found in the games folder that are not in your library. Their files take room on the phone.",
             "Игры в папке игр, которых нет в библиотеке. Их файлы занимают место на телефоне.",
-            "Ігри в папці ігор, яких немає в бібліотеці. Їхні файли займають місце на телефоні."), Ui.MUTED, 12.5f).apply {
+            "Ігри в папці ігор, яких немає в бібліотеці. Їхні файли займають місце на телефоні.", pt = "Jogos encontrados na pasta de jogos que não estão na sua biblioteca. Seus arquivos ocupam espaço no telefone.", es = "Juegos encontrados en la carpeta de juegos que no están en tu biblioteca. Sus archivos ocupan espacio en el teléfono."), Ui.MUTED, 12.5f).apply {
             setPadding(dp(4), dp(2), 0, dp(10))
         })
         for (l in leftovers) {
@@ -975,14 +975,14 @@ class LibraryActivity : Activity() {
                 })
                 addView(LinearLayout(this@LibraryActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    addView(ui.ghost(tr("Add to library", "Добавить в библиотеку", "Додати до бібліотеки")) {
+                    addView(ui.ghost(tr("Add to library", "Добавить в библиотеку", "Додати до бібліотеки", pt = "Adicionar à biblioteca", es = "Agregar a la biblioteca")) {
                         for (b in l.bundles) GameLibrary.add(applicationContext, b, beside = l.bundles.map { it.appDir })
                         Toast.makeText(this@LibraryActivity, tr("${l.name} is back in the library.", "${l.name} снова в библиотеке.",
-                            "${l.name} знову в бібліотеці."),
+                            "${l.name} знову в бібліотеці.", pt = "${l.name} está de volta à biblioteca.", es = "${l.name} está de vuelta en la biblioteca."),
                             Toast.LENGTH_SHORT).show()
                         libraryChanged()
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(ui.ghost(tr("Delete files", "Удалить файлы", "Видалити файли"), Ui.DANGER) {
+                    addView(ui.ghost(tr("Delete files", "Удалить файлы", "Видалити файли", pt = "Excluir arquivos", es = "Eliminar archivos"), Ui.DANGER) {
                         RemoveDialog(this@LibraryActivity, ui) { libraryChanged() }.show(l)
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
                 }, ui.full(View(this@LibraryActivity), 10))
@@ -1042,7 +1042,7 @@ class LibraryActivity : Activity() {
                 addView(View(this@LibraryActivity).apply { background = RoundDrawable(color, 0, 0f, dp(4).toFloat()) },
                     LinearLayout.LayoutParams(dp(8), dp(8)))
                 addView(TextView(this@LibraryActivity).apply {
-                    text = verdict + if (e.updated) tr(" · updated", " · обновлена", " · оновлено") else ""
+                    text = verdict + if (e.updated) tr(" · updated", " · обновлена", " · оновлено", pt = "· atualizado", es = " · actualizado") else ""
                     setTextColor(color)
                     textSize = 12f
                     typeface = Ui.MEDIUM
@@ -1092,7 +1092,7 @@ class LibraryActivity : Activity() {
                     addView(View(this@LibraryActivity).apply { background = RoundDrawable(color, 0, 0f, dp(4).toFloat()) },
                         LinearLayout.LayoutParams(dp(8), dp(8)))
                     addView(TextView(this@LibraryActivity).apply {
-                        text = verdict + if (e.updated) tr(" · updated", " · обновлена", " · оновлено") else ""
+                        text = verdict + if (e.updated) tr(" · updated", " · обновлена", " · оновлено", pt = "· atualizado", es = " · actualizado") else ""
                         setTextColor(color)
                         textSize = 12f
                         typeface = Ui.MEDIUM
@@ -1138,7 +1138,7 @@ class LibraryActivity : Activity() {
                 val pad = if (small) dp(2) else dp(5)
                 setPadding(pad, pad, pad, pad)
                 background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), 0, 0f, dp(if (small) 8 else 12).toFloat())
-                contentDescription = tr("Runs from a PC", "Запускается с ПК", "Запускається з ПК")
+                contentDescription = tr("Runs from a PC", "Запускается с ПК", "Запускається з ПК", pt = "Executa a partir de um PC", es = "Se ejecuta desde una PC")
             }, FrameLayout.LayoutParams(dp(if (small) 18 else 28), dp(if (small) 18 else 28), Gravity.TOP or Gravity.START).apply {
                 val m = if (small) dp(2) else dp(6)
                 setMargins(m, m, 0, 0)
@@ -1151,7 +1151,7 @@ class LibraryActivity : Activity() {
         PlayConfirm(this, ui) { game, start -> showLaunchSplash(game, start) }.show(e)
     }.apply {
         background = RoundDrawable(Ui.ACCENT, 0, 0f, dp(22).toFloat())
-        contentDescription = tr("Play", "Играть", "Грати")
+        contentDescription = tr("Play", "Играть", "Грати", pt = "Jogar", es = "Jugar")
     }
 
     private fun openGame(e: GameEntry) {
@@ -1159,7 +1159,7 @@ class LibraryActivity : Activity() {
     }
 
     private fun cardMenu(e: GameEntry) {
-        val items = arrayOf(tr("Open", "Открыть", "Відкрити"), tr("Details", "Сведения", "Відомості"), tr("Remove…", "Удалить…", "Видалити…"))
+        val items = arrayOf(tr("Open", "Открыть", "Відкрити", pt = "Abrir", es = "Abierto"), tr("Details", "Сведения", "Відомості", pt = "Detalhes", es = "Detalles"), tr("Remove…", "Удалить…", "Видалити…", pt = "Remover…", es = "Quitar…"))
         AlertDialog.Builder(this)
             .setTitle(e.name)
             .setItems(items) { _, which ->
@@ -1180,31 +1180,31 @@ class LibraryActivity : Activity() {
             .map { GameLibrary.bundleLabel(it.appDir, it.installDir).ifEmpty { it.name } }.sorted()
         val partsShown = GameLibrary.showsParts(this, e.id)
         fun text(cache: String): String = listOf(
-            tr("Status", "Статус", "Статус") to (verdictLong(e) + if (e.problem.isNotEmpty()) "\n${e.shownProblem()}" else ""),
-            tr("Profile", "Профиль", "Профіль") to e.profileId.ifEmpty { tr("none", "нет", "немає") },
+            tr("Status", "Статус", "Статус", pt = "Status", es = "Estado") to (verdictLong(e) + if (e.problem.isNotEmpty()) "\n${e.shownProblem()}" else ""),
+            tr("Profile", "Профиль", "Профіль", pt = "Perfil", es = "Perfil") to e.profileId.ifEmpty { tr("none", "нет", "немає", pt = "nenhum", es = "ninguno") },
             "Bundle id" to e.bundleId,
-            tr("Version", "Версия", "Версія") to e.version.ifEmpty { "?" },
-            tr("Engine", "Движок", "Рушій") to e.engine.ifEmpty { tr("not recognised", "не определён", "не визначено") },
-            tr("Store", "Магазин", "Магазин") to e.store.ifEmpty { tr("not recognised", "не определён", "не визначено") },
-            tr("Architecture", "Архитектура", "Архітектура") to e.arch,
-            tr("Executable", "Исполняемый файл", "Виконуваний файл") to "${File(e.exePath).name} (${sizeText(e.exeSize)})",
+            tr("Version", "Версия", "Версія", pt = "Versão", es = "Versión") to e.version.ifEmpty { "?" },
+            tr("Engine", "Движок", "Рушій", pt = "Motor", es = "motor") to e.engine.ifEmpty { tr("not recognised", "не определён", "не визначено", pt = "não reconhecido", es = "no reconocido") },
+            tr("Store", "Магазин", "Магазин", pt = "Loja", es = "Tienda") to e.store.ifEmpty { tr("not recognised", "не определён", "не визначено", pt = "não reconhecido", es = "no reconocido") },
+            tr("Architecture", "Архитектура", "Архітектура", pt = "Arquitetura", es = "Arquitectura") to e.arch,
+            tr("Executable", "Исполняемый файл", "Виконуваний файл", pt = "Executável", es = "ejecutable") to "${File(e.exePath).name} (${sizeText(e.exeSize)})",
             ".app" to e.appDir,
-            tr("Game folder", "Папка игры", "Папка гри") to e.dataRoot,
-        ).plus(if (e.isNet) listOf(tr("Runs from a PC", "Запускается с ПК", "Запускається з ПК") to
+            tr("Game folder", "Папка игры", "Папка гри", pt = "Pasta do jogo", es = "Carpeta de juego") to e.dataRoot,
+        ).plus(if (e.isNet) listOf(tr("Runs from a PC", "Запускается с ПК", "Запускається з ПК", pt = "Executa a partir de um PC", es = "Se ejecuta desde una PC") to
             ((NetHosts.find(this, e.netHost)?.let { "${it.name} (${it.addr})" } ?: e.netHost) +
                 "\n" + e.netRoot + (if (e.netBase.isEmpty()) "" else "/" + e.netBase))) else emptyList())
             .plus(if (partNames.isEmpty()) emptyList() else listOf(
-                tr("Other programs of this game", "Другие программы этой игры", "Інші програми цієї гри") to
+                tr("Other programs of this game", "Другие программы этой игры", "Інші програми цієї гри", pt = "Outros programas deste jogo", es = "Otros programas de este juego") to
                     (partNames.joinToString(", ") + "\n" + if (partsShown) tr("Each has a tile of its own in the library.",
-                        "У каждой своя плитка в библиотеке.", "Кожна має власну плитку в бібліотеці.")
+                        "У каждой своя плитка в библиотеке.", "Кожна має власну плитку в бібліотеці.", pt = "Cada um tem seu próprio bloco na biblioteca.", es = "Cada uno tiene su propia ficha en la biblioteca.")
                     else tr("The game starts them from its own menu, so they have no tiles in the library.",
                         "Игра запускает их из своего меню, поэтому отдельных плиток в библиотеке у них нет.",
-                        "Гра запускає їх зі свого меню, тому окремих плиток у бібліотеці вони не мають."))))
-            .plus(tr("Machlator's data for this game", "Данные Machlator для этой игры", "Дані Machlator для цієї гри") to cache)
+                        "Гра запускає їх зі свого меню, тому окремих плиток у бібліотеці вони не мають.", pt = "O jogo os inicia pelo próprio menu, por isso não há blocos na biblioteca.", es = "El juego los inicia desde su propio menú, por lo que no tienen fichas en la biblioteca."))))
+            .plus(tr("Machlator's data for this game", "Данные Machlator для этой игры", "Дані Machlator для цієї гри", pt = "Dados do Machlator para este jogo", es = "Datos de Machlator para este juego.") to cache)
             .joinToString("\n\n") { (k, v) -> "$k\n$v" }
 
         val body = TextView(this).apply {
-            text = text(tr("counting…", "считаю…", "рахую…"))
+            text = text(tr("counting…", "считаю…", "рахую…", pt = "contando…", es = "contando…"))
             textSize = 13f
             setLineSpacing(0f, 1.1f)
             setTextIsSelectable(true)
@@ -1216,8 +1216,8 @@ class LibraryActivity : Activity() {
             .setPositiveButton("OK", null)
             .apply {
                 if (partNames.isNotEmpty()) {
-                    setNeutralButton(if (partsShown) tr("Hide their tiles", "Скрыть их плитки", "Сховати їхні плитки")
-                        else tr("Show their tiles", "Показать их плитки", "Показати їхні плитки")) { _, _ ->
+                    setNeutralButton(if (partsShown) tr("Hide their tiles", "Скрыть их плитки", "Сховати їхні плитки", pt = "Esconda suas peças", es = "Ocultar sus mosaicos")
+                        else tr("Show their tiles", "Показать их плитки", "Показати їхні плитки", pt = "Mostrar seus blocos", es = "Mostrar sus mosaicos")) { _, _ ->
                         GameLibrary.setShowsParts(this@LibraryActivity, e.id, !partsShown)
                         libraryChanged()
                     }
@@ -1244,17 +1244,17 @@ class LibraryActivity : Activity() {
     /** "+": a folder that already holds the game, or a disk image to unpack. */
     private fun addGame() {
         if (!hasAccess()) {
-            Toast.makeText(this, tr("Grant file access first", "Сначала выдайте доступ к файлам", "Спочатку надайте доступ до файлів"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Grant file access first", "Сначала выдайте доступ к файлам", "Спочатку надайте доступ до файлів", pt = "Conceda acesso ao arquivo primeiro", es = "Conceder acceso al archivo primero"), Toast.LENGTH_LONG).show()
             requestAccess()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle(tr("Add game", "Добавить игру", "Додати гру"))
+            .setTitle(tr("Add game", "Добавить игру", "Додати гру", pt = "Adicionar jogo", es = "Agregar juego"))
             .setItems(arrayOf(
-                tr("Folder with a game (.app)", "Папка с игрой (.app)", "Папка з грою (.app)"),
+                tr("Folder with a game (.app)", "Папка с игрой (.app)", "Папка з грою (.app)", pt = "Pasta com um jogo (.app)", es = "Carpeta con un juego (.app)"),
                 tr("Disk image (.dmg): unpack and install", "Образ диска (.dmg): распаковать и установить",
-                    "Образ диска (.dmg): розпакувати і встановити"),
-                tr("From a PC over the local network", "С ПК по локальной сети", "З ПК локальною мережею"),
+                    "Образ диска (.dmg): розпакувати і встановити", pt = "Imagem de disco (.dmg): descompacte e instale", es = "Imagen de disco (.dmg): descomprimir e instalar"),
+                tr("From a PC over the local network", "С ПК по локальной сети", "З ПК локальною мережею", pt = "De um PC pela rede local", es = "Desde una PC a través de la red local"),
             )) { _, which ->
                 if (which == 0) pickFolder()
                 else if (which == 2) NetAddUi(this, ui) { libraryChanged() }.show()
@@ -1268,7 +1268,7 @@ class LibraryActivity : Activity() {
 
     private fun pickFolder() {
         if (!hasAccess()) {
-            Toast.makeText(this, tr("Grant file access first", "Сначала выдайте доступ к файлам", "Спочатку надайте доступ до файлів"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Grant file access first", "Сначала выдайте доступ к файлам", "Спочатку надайте доступ до файлів", pt = "Conceda acesso ao arquivo primeiro", es = "Conceder acceso al archivo primero"), Toast.LENGTH_LONG).show()
             requestAccess()
             return
         }
@@ -1300,7 +1300,7 @@ class LibraryActivity : Activity() {
                 val f = path?.let { File(it) }
                 if (f == null || !f.isFile) {
                     AlertDialog.Builder(this)
-                        .setTitle(tr("This file cannot be used", "Этот файл использовать нельзя", "Цей файл використати не можна"))
+                        .setTitle(tr("This file cannot be used", "Этот файл использовать нельзя", "Цей файл використати не можна", pt = "Este arquivo não pode ser usado", es = "Este archivo no se puede utilizar"))
                         .setMessage(tr("The image must be an ordinary file in the phone's storage or on a memory card (it is " +
                             "cut while it is unpacked). In the picker open the phone's storage itself, not \"Downloads\" or " +
                             "\"Recent\", and choose the file there.\n\n$uri",
@@ -1309,7 +1309,7 @@ class LibraryActivity : Activity() {
                                 "выберите файл там.\n\n$uri",
                             "Образ має бути звичайним файлом у пам'яті телефона або на карті пам'яті (він вкорочується в " +
                             "міру розпакування). У вікні вибору відкрийте саму пам'ять телефона, а не «Завантаження» чи " +
-                            "«Нещодавні», і виберіть файл там.\n\n$uri"))
+                            "«Нещодавні», і виберіть файл там.\n\n$uri", pt = "A imagem deve ser um arquivo comum no armazenamento do telefone ou em um cartão de memória (é ", es = "La imagen debe ser un archivo normal almacenado en el teléfono o en una tarjeta de memoria (es "))
                         .setPositiveButton("OK", null)
                         .show()
                 } else {
@@ -1335,13 +1335,13 @@ class LibraryActivity : Activity() {
     /** [tried]: the places looked at and what the system answered, for a report from the player. */
     private fun folderWithoutPath(uri: Uri, tried: String) {
         AlertDialog.Builder(this)
-            .setTitle(tr("This folder cannot be used", "Эту папку использовать нельзя", "Цю папку використати не можна"))
+            .setTitle(tr("This folder cannot be used", "Эту папку использовать нельзя", "Цю папку використати не можна", pt = "Esta pasta não pode ser usada", es = "Esta carpeta no se puede utilizar"))
             .setMessage(tr("The phone does not let the app open this place as ordinary files. Choose a folder in the phone's " +
                 "storage, on a memory card or on a USB drive.",
                 "Телефон не даёт приложению открыть это место как обычные файлы. Выберите папку в памяти телефона, на карте " +
                     "памяти или на USB-накопителе.",
                 "Телефон не дає застосунку відкрити це місце як звичайні файли. Виберіть папку в пам'яті телефона, на карті " +
-                    "пам'яті або на USB-накопичувачі.") + "\n\n" + tried.ifEmpty { uri.toString() })
+                    "пам'яті або на USB-накопичувачі.", pt = "O telefone não permite que o aplicativo abra este local como arquivos comuns. Escolha uma pasta no telefone ", es = "El teléfono no permite que la aplicación abra este lugar como archivos normales. Elija una carpeta en el teléfono ") + "\n\n" + tried.ifEmpty { uri.toString() })
             .setPositiveButton("OK", null)
             .show()
     }
@@ -1349,11 +1349,11 @@ class LibraryActivity : Activity() {
     private fun scanFolder(folder: File) {
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val progress = AlertDialog.Builder(this)
-            .setTitle(tr("Looking for games", "Ищу игры", "Шукаю ігри"))
+            .setTitle(tr("Looking for games", "Ищу игры", "Шукаю ігри", pt = "Procurando por jogos", es = "buscando juegos"))
             .setMessage(tr("${folder.absolutePath}\n.app bundles, ${MacBundles.MAX_DEPTH} levels deep…",
                 "${folder.absolutePath}\nБандлы .app, на ${MacBundles.MAX_DEPTH} уровня вглубь…",
-                "${folder.absolutePath}\nБандли .app, на ${MacBundles.MAX_DEPTH} рівні вглиб…"))
-            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати")) { _, _ -> cancelled.set(true) }
+                "${folder.absolutePath}\nБандли .app, на ${MacBundles.MAX_DEPTH} рівні вглиб…", pt = "Pacotes ${folder.absolutePath}\n.app, níveis ${MacBundles.MAX_DEPTH} profundos…", es = "Paquetes ${folder.absolutePath}\n.app, niveles ${MacBundles.MAX_DEPTH} profundos…"))
+            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar")) { _, _ -> cancelled.set(true) }
             .setOnCancelListener { cancelled.set(true) }
             .show()
         Thread {
@@ -1374,20 +1374,20 @@ class LibraryActivity : Activity() {
             }.getOrDefault(emptyList())
             if (images.isNotEmpty()) {
                 AlertDialog.Builder(this)
-                    .setTitle(tr("A disk image is here", "Здесь лежит образ диска", "Тут лежить образ диска"))
+                    .setTitle(tr("A disk image is here", "Здесь лежит образ диска", "Тут лежить образ диска", pt = "Uma imagem de disco está aqui", es = "Una imagen de disco está aquí."))
                     .setItems(images.map { "${it.name} · ${sizeText(it.length())}" }.toTypedArray()) { _, i -> dmgUi.offer(images[i]) }
-                    .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
+                    .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
                     .show()
                 return
             }
             AlertDialog.Builder(this)
-                .setTitle(tr("No games found", "Игры не найдены", "Ігор не знайдено"))
+                .setTitle(tr("No games found", "Игры не найдены", "Ігор не знайдено", pt = "Nenhum jogo encontrado", es = "No se encontraron juegos"))
                 .setMessage(tr("${folder.absolutePath} has no .app folder with Contents/Info.plist within " +
                     "${MacBundles.MAX_DEPTH} levels. Choose the folder that holds the game's .app.",
                     "В ${folder.absolutePath} нет папки .app с Contents/Info.plist на глубине до " +
                         "${MacBundles.MAX_DEPTH} уровней. Выберите папку, в которой лежит .app игры.",
                     "У ${folder.absolutePath} немає папки .app із Contents/Info.plist на глибині до ${MacBundles.MAX_DEPTH} " +
-                    "рівнів. Виберіть папку, в якій лежить .app гри."))
+                    "рівнів. Виберіть папку, в якій лежить .app гри.", pt = "${folder.absolutePath} não possui pasta .app com Contents/Info.plist dentro ", es = "${folder.absolutePath} no tiene una carpeta .app con Contenido/Info.plist dentro "))
                 .setPositiveButton("OK", null)
                 .show()
             return
@@ -1402,13 +1402,13 @@ class LibraryActivity : Activity() {
         val checked = BooleanArray(bundles.size) { true }
         val labels = bundles.map { b ->
             "${b.name}${if (b.version.isNotEmpty()) " " + b.version else ""}\n${b.appDir.absolutePath}" +
-                ((when { L10n.russian -> b.problemRu; L10n.ukrainian -> b.problemUk; else -> null } ?: b.problem)?.let { "\n$it" } ?: "")
+                (b.problem?.let { "\n" + localizedProblem(it, b.problemRu.orEmpty(), b.problemUk.orEmpty()) } ?: "")
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle(tr("Found ${bundles.size} games", "Найдено игр: ${bundles.size}", "Знайдено ігор: ${bundles.size}"))
+            .setTitle(tr("Found ${bundles.size} games", "Найдено игр: ${bundles.size}", "Знайдено ігор: ${bundles.size}", pt = "Jogos ${bundles.size} encontrados", es = "Juegos ${bundles.size} encontrados"))
             .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
-            .setPositiveButton(tr("Add", "Добавить", "Додати")) { _, _ -> addBundles(bundles.filterIndexed { i, _ -> checked[i] }, bundles) }
-            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
+            .setPositiveButton(tr("Add", "Добавить", "Додати", pt = "Adicionar", es = "Añadir")) { _, _ -> addBundles(bundles.filterIndexed { i, _ -> checked[i] }, bundles) }
+            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
             .show()
     }
 
@@ -1427,12 +1427,12 @@ class LibraryActivity : Activity() {
                     val e = added[0]
                     if (e.problem.isNotEmpty()) tr("${e.name} added, but it will not run: ${e.shownProblem()}",
                         "${e.name} добавлена, но не запустится: ${e.shownProblem()}",
-                        "${e.name} додано, але вона не запуститься: ${e.shownProblem()}")
-                    else tr("${e.name} added", "${e.name} добавлена", "${e.name} додано")
+                        "${e.name} додано, але вона не запуститься: ${e.shownProblem()}", pt = "${e.name} adicionado, mas não será executado: ${e.shownProblem()}", es = "${e.name} agregado, pero no se ejecutará: ${e.shownProblem()}")
+                    else tr("${e.name} added", "${e.name} добавлена", "${e.name} додано", pt = "${e.name} adicionado", es = "${e.name} añadido")
                 } else {
-                    tr("Added ${added.size} games", "Добавлено игр: ${added.size}", "Додано ігор: ${added.size}") +
+                    tr("Added ${added.size} games", "Добавлено игр: ${added.size}", "Додано ігор: ${added.size}", pt = "Adicionados jogos ${added.size}", es = "Se agregaron juegos ${added.size}.") +
                         if (broken.isNotEmpty()) tr(" (${broken.size} will not run)", " (не запустятся: ${broken.size})",
-                            " (не запустяться: ${broken.size})") else ""
+                            " (не запустяться: ${broken.size})", pt = "(${broken.size} não será executado)", es = " (${broken.size} no se ejecutará)") else ""
                 }
                 Toast.makeText(this, text, Toast.LENGTH_LONG).show()
             }
@@ -1445,27 +1445,27 @@ class LibraryActivity : Activity() {
         componentsStale = false
         val col = componentsBody
         col.removeAllViews()
-        col.addView(ui.screenTitle(tr("Components", "Компоненты", "Компоненти"), tr("Shared by all games", "Общие для всех игр", "Спільні для всіх ігор"), compact = ui.landscape))
+        col.addView(ui.screenTitle(tr("Components", "Компоненты", "Компоненти", pt = "Componentes", es = "Componentes"), tr("Shared by all games", "Общие для всех игр", "Спільні для всіх ігор", pt = "Compartilhado por todos os jogos", es = "Compartido por todos los juegos."), compact = ui.landscape))
         col.addView(spacer(if (ui.landscape) 10 else 18))
 
         val drv = ui.panel()
-        drv.addView(ui.header("", tr("Vulkan drivers", "Драйверы Vulkan", "Драйвери Vulkan"), "adrenotools"))
+        drv.addView(ui.header("", tr("Vulkan drivers", "Драйверы Vulkan", "Драйвери Vulkan", pt = "Drivers Vulkan", es = "conductores vulcanos"), "adrenotools"))
         // The phone's own driver is not listed (the player's remark: it is there anyway); only what was installed here.
         val drivers = DriverStore.list(this)
         if (drivers.isEmpty()) drv.addView(ui.body(tr("No drivers installed yet: games use the phone's own driver.",
             "Драйверы пока не установлены: игры работают на драйвере телефона.",
-            "Драйвери поки не встановлено: ігри працюють на драйвері телефона."), Ui.MUTED, 13.5f))
+            "Драйвери поки не встановлено: ігри працюють на драйвері телефона.", pt = "Nenhum driver instalado ainda: os jogos usam o driver do próprio telefone.", es = "Aún no hay controladores instalados: los juegos usan el controlador propio del teléfono."), Ui.MUTED, 13.5f))
         for ((n, d) in drivers.withIndex()) {
             val meta = listOf(d.vendor, d.driverVersion, sizeText(d.sizeBytes)).filter { it.isNotBlank() }
                 .joinToString(" · ")
             val warn = if (d.minApi > Build.VERSION.SDK_INT) tr("Needs Android API ${d.minApi}+", "Требует Android API ${d.minApi}+",
-                "Потребує Android API ${d.minApi}+") else null
+                "Потребує Android API ${d.minApi}+", pt = "Precisa da API Android ${d.minApi}+", es = "Necesita la API de Android ${d.minApi}+") else null
             if (n > 0) drv.addView(ui.divider())
             drv.addView(componentRow(d.name, meta, warn) {
                 Components.confirmDeleteDriver(this, d) { showComponents() }
             })
         }
-        drv.addView(ui.ghost(tr("Install from a .zip file", "Установить из файла .zip", "Встановити з файлу .zip")) {
+        drv.addView(ui.ghost(tr("Install from a .zip file", "Установить из файла .zip", "Встановити з файлу .zip", pt = "Instalar a partir de um arquivo .zip", es = "Instalar desde un archivo .zip")) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
@@ -1480,19 +1480,19 @@ class LibraryActivity : Activity() {
                 "будет в логе.",
             "Пакети adrenotools (.zip із meta.json): Mesa Turnip, Qualcomm. Який драйвер використовує гра, вибирається на " +
             "сторінці «Графіка» цієї гри. Якщо драйвер не завантажиться, гра запуститься на системному — причина буде в " +
-            "лозі."), Ui.DIM, 12f))
+            "лозі.", pt = "Pacotes adrenotools (.zip com meta.json): Mesa Turnip, Qualcomm. Qual driver um jogo ", es = "Paquetes de adrenotools (.zip con meta.json): Mesa Turnip, Qualcomm. ¿Qué conductor es un juego? "), Ui.DIM, 12f))
         col.addView(drv, ui.panelLp())
 
         val fg = ui.panel()
-        fg.addView(ui.header("", tr("Frame generation", "Генерация кадров", "Генерація кадрів"), "LSFG"))
+        fg.addView(ui.header("", tr("Frame generation", "Генерация кадров", "Генерація кадрів", pt = "Geração de quadros", es = "Generación de cuadros"), "LSFG"))
         val dll = Components.lsfgDll(this)
         fg.addView(componentRow("Lossless.dll",
-            if (dll.exists()) tr("Installed · ", "Установлен · ", "Встановлено · ") + sizeText(dll.length())
+            if (dll.exists()) tr("Installed · ", "Установлен · ", "Встановлено · ", pt = "Instalado ·", es = "Instalado · ") + sizeText(dll.length())
             else tr("Not installed: LSFG frame generation is unavailable", "Не установлен — генерация кадров LSFG недоступна",
-                "Не встановлено — генерація кадрів LSFG недоступна"),
+                "Не встановлено — генерація кадрів LSFG недоступна", pt = "Não instalado: a geração de quadros LSFG não está disponível", es = "No instalado: la generación de cuadros LSFG no está disponible"),
             null,
             onDelete = if (dll.exists()) ({ Components.confirmDeleteLsfg(this) { showComponents() } }) else null))
-        fg.addView(ui.ghost(tr("Choose Lossless.dll", "Выбрать Lossless.dll", "Вибрати Lossless.dll")) {
+        fg.addView(ui.ghost(tr("Choose Lossless.dll", "Выбрать Lossless.dll", "Вибрати Lossless.dll", pt = "Escolha Lossless.dll", es = "Elija Lossless.dll")) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
@@ -1504,23 +1504,23 @@ class LibraryActivity : Activity() {
             "LSFG (Lossless Scaling 3.1) вставляет кадры между кадрами игры. Шейдеры берутся из вашего файла " +
                 "Lossless.dll из папки программы Lossless Scaling, установленной в Steam; в приложение он не входит.",
             "LSFG (Lossless Scaling 3.1) вставляє кадри між кадрами гри. Шейдери беруться з вашого файлу Lossless.dll із " +
-            "папки програми Lossless Scaling, встановленої в Steam; до застосунку він не входить."),
+            "папки програми Lossless Scaling, встановленої в Steam; до застосунку він не входить.", pt = "LSFG (Lossless Scaling 3.1) insere frames entre os frames do jogo. Seus shaders vêm ", es = "LSFG (Lossless Scaling 3.1) inserta fotogramas entre los fotogramas del juego. Sus sombreadores vienen "),
             Ui.DIM, 12f))
         col.addView(fg, ui.panelLp())
 
         val npu = ui.panel()
-        npu.addView(ui.header("", tr("NPU for FSR 4 Lite", "NPU для FSR 4 Lite", "NPU для FSR 4 Lite"), "QNN"))
+        npu.addView(ui.header("", tr("NPU for FSR 4 Lite", "NPU для FSR 4 Lite", "NPU для FSR 4 Lite", pt = "NPU para FSR 4 Lite", es = "NPU para FSR 4 Lite"), "QNN"))
         val npuArch = Components.npuArch()
         val packs = Components.npuPacks(this)
         val inUse = Components.npuPack(this)?.id
         if (packs.isEmpty()) npu.addView(ui.body(
-            if (!Components.npuPossible()) tr("Not for this phone: ", "Не для этого телефона: ", "Не для цього телефона: ") + SocNames.display()
+            if (!Components.npuPossible()) tr("Not for this phone: ", "Не для этого телефона: ", "Не для цього телефона: ", pt = "Não é para este telefone: ", es = "No para este teléfono: ") + SocNames.display()
             else tr("Not installed: FSR 4 Lite runs on the GPU.", "Не установлены: FSR 4 Lite работает на видеоядре.",
-                "Не встановлено: FSR 4 Lite працює на відеоядрі."), Ui.MUTED, 13.5f))
+                "Не встановлено: FSR 4 Lite працює на відеоядрі.", pt = "Não instalado: FSR 4 Lite roda na GPU.", es = "No instalado: FSR 4 Lite se ejecuta en la GPU."), Ui.MUTED, 13.5f))
         for ((n, p) in packs.withIndex()) {
             if (n > 0) npu.addView(ui.divider())
             val meta = listOf(
-                if (p.id == inUse) tr("In use", "Используется", "Використовується") else "",
+                if (p.id == inUse) tr("In use", "Используется", "Використовується", pt = "Em uso", es = "En uso") else "",
                 if (p.downloaded) "Maven Central" else p.source,
                 sizeText(p.size)).filter { it.isNotEmpty() }.joinToString(" · ")
             npu.addView(componentRow(p.title, meta, Components.npuWarning(p.arch),
@@ -1529,14 +1529,14 @@ class LibraryActivity : Activity() {
             })
         }
         if (npuArch != null && packs.none { it.downloaded && it.arch == npuArch }) npu.addView(ui.ghost(
-            tr("Download", "Скачать", "Завантажити") + " · V$npuArch · " + sizeText(NpuFiles.downloadBytes(npuArch))) {
+            tr("Download", "Скачать", "Завантажити", pt = "Download", es = "Descargar") + " · V$npuArch · " + sizeText(NpuFiles.downloadBytes(npuArch))) {
             Components.downloadNpu(this, npuArch) { showComponents() }
         }, ui.full(View(this), 14))
         if (Components.npuPossible()) {
-            npu.addView(ui.ghost(tr("Download for another version of the NPU", "Скачать для другой версии NPU", "Завантажити для іншої версії NPU")) {
+            npu.addView(ui.ghost(tr("Download for another version of the NPU", "Скачать для другой версии NPU", "Завантажити для іншої версії NPU", pt = "Baixar para outra versão da NPU", es = "Descargar para otra versión de la NPU")) {
                 Components.chooseNpuArch(this) { showComponents() }
             }, ui.full(View(this), 8))
-            npu.addView(ui.ghost(tr("Install from a file", "Установить из файла", "Встановити з файлу")) {
+            npu.addView(ui.ghost(tr("Install from a file", "Установить из файла", "Встановити з файлу", pt = "Instalar a partir de um arquivo", es = "Instalar desde un archivo")) {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -1557,7 +1557,7 @@ class LibraryActivity : Activity() {
                 "відеоядрі; вмикається на сторінці «Графіка» гри або в самій грі. Файли належать Qualcomm, до застосунку вони не " +
                 "входять. Можна встановити кілька версій, використовується одна. З файлу: архів із бібліотеками QNN (.tzst, .tar, " +
                 ".zip, .aar) під версію NPU вашого процесора; беріть його лише з джерела, якому довіряєте, його код працює " +
-                "всередині застосунку."), Ui.DIM, 12f))
+                "всередині застосунку.", pt = "FSR 4 Lite é um upscaler para jogos que usam MetalFX. Com esses arquivos, sua rede neural é executada ", es = "FSR 4 Lite es un escalador para juegos que usan MetalFX. Con estos archivos se ejecuta su red neuronal. "), Ui.DIM, 12f))
         col.addView(npu, ui.panelLp())
 
         if (ui.landscape) ui.twoColumns(col, 2, contentWidth())
@@ -1590,7 +1590,7 @@ class LibraryActivity : Activity() {
                     setPadding(0, dp(2), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (onUse != null) addView(ui.ghost(tr("Use", "Выбрать", "Вибрати")) { onUse() },
+            if (onUse != null) addView(ui.ghost(tr("Use", "Выбрать", "Вибрати", pt = "Usar", es = "uso")) { onUse() },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
             if (onDelete != null) addView(ui.iconButton(Icon.TRASH, Ui.DANGER) { onDelete() })
         }
@@ -1622,11 +1622,11 @@ class LibraryActivity : Activity() {
         // The installed version and what is known about it.
         val (mark, markColor) = when {
             !supported -> null to Ui.MUTED
-            u.state == AppUpdate.State.CHECKING -> tr("Checking…", "Проверка…", "Перевірка…") to Ui.MUTED
-            fresh -> tr("Update available", "Есть обновление", "Є оновлення") to Ui.ACCENT
-            error != null && latest == null -> tr("Not checked", "Не проверено", "Не перевірено") to Ui.WARN
+            u.state == AppUpdate.State.CHECKING -> tr("Checking…", "Проверка…", "Перевірка…", pt = "Verificando…", es = "Comprobando…") to Ui.MUTED
+            fresh -> tr("Update available", "Есть обновление", "Є оновлення", pt = "Atualização disponível", es = "Actualización disponible") to Ui.ACCENT
+            error != null && latest == null -> tr("Not checked", "Не проверено", "Не перевірено", pt = "Não verificado", es = "No comprobado") to Ui.WARN
             latest == null -> null to Ui.MUTED
-            else -> tr("Up to date", "Актуальная", "Актуальна") to Ui.OK
+            else -> tr("Up to date", "Актуальная", "Актуальна", pt = "Atualizado", es = "actualizado") to Ui.OK
         }
         box.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1640,7 +1640,7 @@ class LibraryActivity : Activity() {
                     typeface = Ui.BOLD
                 })
                 addView(TextView(this@LibraryActivity).apply {
-                    text = tr("Installed version", "Установленная версия", "Встановлена версія")
+                    text = tr("Installed version", "Установленная версия", "Встановлена версія", pt = "Versão instalada", es = "Versión instalada")
                     setTextColor(Ui.MUTED)
                     textSize = 12.5f
                 })
@@ -1650,34 +1650,34 @@ class LibraryActivity : Activity() {
         if (!supported) {
             box.addView(ui.body(tr("This copy is built under another app name; releases cannot update it.",
                 "Эта копия собрана под другим именем приложения, релизы её не обновляют.",
-                "Цю копію зібрано під іншим ім'ям застосунку, релізи її не оновлюють."), Ui.MUTED, 12.5f))
+                "Цю копію зібрано під іншим ім'ям застосунку, релізи її не оновлюють.", pt = "Esta cópia foi compilada com outro nome de app. As versões publicadas não podem atualizá-la.", es = "Esta copia está creada con otro nombre de aplicación; Las versiones no pueden actualizarlo."), Ui.MUTED, 12.5f))
             return
         }
 
         if (latest != null && fresh) box.addView(updateCard(latest, busy), ui.full(View(this), 14))
         else if (u.state == AppUpdate.State.CHECKING) {
-            box.addView(ui.body(tr("Asking GitHub…", "Спрашиваю GitHub…", "Питаю GitHub…"), Ui.MUTED, 12.5f), ui.full(View(this), 10))
+            box.addView(ui.body(tr("Asking GitHub…", "Спрашиваю GitHub…", "Питаю GitHub…", pt = "Perguntando ao GitHub…", es = "Preguntando a GitHub…"), Ui.MUTED, 12.5f), ui.full(View(this), 10))
         } else if (latest != null) {
             val line = when {
                 AppRelease.newer(installed, latest.version) && !tests -> tr(
                     "This copy is a test build, newer than the latest release ${latest.version}. Turn on test builds below to get the next ones.",
                     "Это тестовая сборка, новее последнего релиза ${latest.version}. Чтобы получать следующие, включите тестовые сборки ниже.",
-                    "Це тестова збірка, новіша за останній реліз ${latest.version}. Щоб отримувати наступні, увімкніть тестові збірки нижче.")
+                    "Це тестова збірка, новіша за останній реліз ${latest.version}. Щоб отримувати наступні, увімкніть тестові збірки нижче.", pt = "Esta cópia é uma versão de teste, mais recente que a última versão publicada ${latest.version}. Ative as versões de teste abaixo para receber as próximas.", es = "Esta copia es una versión de prueba, más reciente que la última versión ${latest.version}. Active las compilaciones de prueba a continuación para obtener las siguientes.")
                 tests -> tr("No newer release or test build than this one.", "Новее этой версии нет ни релиза, ни тестовой сборки.",
-                    "Новішої за цю версію немає ні релізу, ні тестової збірки.")
-                else -> tr("No newer release than this one.", "Новее этой версии релизов нет.", "Новіших за цю версію релізів немає.")
+                    "Новішої за цю версію немає ні релізу, ні тестової збірки.", pt = "Nenhuma versão ou compilação de teste mais recente do que esta.", es = "No hay ninguna versión o versión de prueba más nueva que esta.")
+                else -> tr("No newer release than this one.", "Новее этой версии релизов нет.", "Новіших за цю версію релізів немає.", pt = "Nenhum lançamento mais recente que este.", es = "No hay versión más nueva que esta.")
             }
             box.addView(ui.body(line + checkedText(), Ui.MUTED, 12.5f), ui.full(View(this), 10))
         }
-        if (error != null) box.addView(ui.body(tr("Did not work: ", "Не получилось: ", "Не вийшло: ") + error, Ui.WARN, 12.5f), ui.full(View(this), 8))
+        if (error != null) box.addView(ui.body(tr("Did not work: ", "Не получилось: ", "Не вийшло: ", pt = "Não funcionou:", es = "No funcionó: ") + error, Ui.WARN, 12.5f), ui.full(View(this), 8))
 
         // The channel.
-        box.addView(ui.label(tr("What to offer", "Что предлагать", "Що пропонувати"), top = 16))
-        box.addView(ui.segmented(listOf(tr("Releases", "Релизы", "Релізи"), tr("Test builds too", "И тестовые сборки", "І тестові збірки")),
+        box.addView(ui.label(tr("What to offer", "Что предлагать", "Що пропонувати", pt = "O que oferecer", es = "que ofrecer"), top = 16))
+        box.addView(ui.segmented(listOf(tr("Releases", "Релизы", "Релізи", pt = "Versões", es = "Lanzamientos"), tr("Test builds too", "И тестовые сборки", "І тестові збірки", pt = "Versões de teste também", es = "Construcciones de prueba también")),
             if (tests) 1 else 0) { i ->
             if (!u.setTestBuilds(this, i == 1)) {
                 Toast.makeText(this, tr("Wait until the update in progress is done.", "Дождитесь конца текущего обновления.",
-                    "Дочекайтеся кінця поточного оновлення."), Toast.LENGTH_SHORT).show()
+                    "Дочекайтеся кінця поточного оновлення.", pt = "Aguarde a atualização em andamento terminar.", es = "Espere hasta que finalice la actualización en curso."), Toast.LENGTH_SHORT).show()
             }
             showUpdate()
         }.first)
@@ -1687,14 +1687,14 @@ class LibraryActivity : Activity() {
             "Тестовые сборки (pre-release на GitHub) приносят исправления раньше, но на телефоне их ещё никто не проверял. Если сборка " +
                 "что-то сломает, вернитесь к релизам: следующий релиз обновит эту копию как обычно.",
             "Тестові збірки (pre-release на GitHub) приносять виправлення раніше, але на телефоні їх ще ніхто не перевіряв. Якщо збірка " +
-                "щось зламає, поверніться до релізів: наступний реліз оновить цю копію як зазвичай.")
+                "щось зламає, поверніться до релізів: наступний реліз оновить цю копію як зазвичай.", pt = "As compilações de teste (pré-lançamentos do GitHub) trazem correções anteriores, mas ninguém as testou em um telefone ainda. Se alguém quebrar um jogo, ", es = "Las versiones de prueba (prelanzamientos de GitHub) traen correcciones antes, pero nadie las ha probado en un teléfono todavía. Si uno rompe un juego, ")
         else tr("Only releases: versions that were tried before they came out.",
             "Только релизы: версии, проверенные перед выходом.",
-            "Лише релізи: версії, перевірені перед виходом."), Ui.DIM, 12f))
+            "Лише релізи: версії, перевірені перед виходом.", pt = "Apenas lançamentos: versões que foram testadas antes de serem lançadas.", es = "Sólo lanzamientos: versiones que se probaron antes de que salieran."), Ui.DIM, 12f))
 
         box.addView(ui.row(
-            ui.ghost(tr("Check now", "Проверить", "Перевірити")) { u.check(this) }.apply { isEnabled = !busy },
-            ui.ghost(tr("All versions", "Все версии", "Усі версії")) { openLink(AppUpdate.RELEASES_PAGE) },
+            ui.ghost(tr("Check now", "Проверить", "Перевірити", pt = "Verifique agora", es = "Compruébalo ahora")) { u.check(this) }.apply { isEnabled = !busy },
+            ui.ghost(tr("All versions", "Все версии", "Усі версії", pt = "Todas as versões", es = "Todas las versiones")) { openLink(AppUpdate.RELEASES_PAGE) },
         ), ui.full(View(this), 6))
     }
 
@@ -1703,7 +1703,7 @@ class LibraryActivity : Activity() {
         val t = AppUpdate.checkedWall
         if (t == 0L) return ""
         val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(t))
-        return tr(" Checked at $time.", " Проверено в $time.", " Перевірено о $time.")
+        return tr(" Checked at $time.", " Проверено в $time.", " Перевірено о $time.", pt = "Verificado em ${time}.", es = " Comprobado en $time.")
     }
 
     /** "11 Dec 2026" in the launcher's language, from GitHub's "published_at"; empty when there is none. */
@@ -1730,12 +1730,12 @@ class LibraryActivity : Activity() {
                 textSize = 16f
                 typeface = Ui.BOLD
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (r.prerelease) addView(ui.pill(tr("Test build", "Тестовая сборка", "Тестова збірка"), Ui.WARN))
+            if (r.prerelease) addView(ui.pill(tr("Test build", "Тестовая сборка", "Тестова збірка", pt = "Versão de teste", es = "Construcción de prueba"), Ui.WARN))
         })
         card.addView(ui.body(listOf(sizeText(r.size), releaseDate(r.published)).filter { it.isNotEmpty() }.joinToString(" · "), Ui.MUTED, 12.5f))
         if (r.notes.isNotEmpty()) card.addView(ui.body(r.notes, Ui.TEXT, 13f).apply { setPadding(0, dp(8), 0, 0) })
         card.addView(TextView(this).apply {
-            text = tr("All changes on GitHub ›", "Все изменения на GitHub ›", "Усі зміни на GitHub ›")
+            text = tr("All changes on GitHub ›", "Все изменения на GitHub ›", "Усі зміни на GitHub ›", pt = "Todas as mudanças no GitHub ›", es = "Todos los cambios en GitHub ›")
             setTextColor(Ui.ACCENT2)
             textSize = 12.5f
             typeface = Ui.MEDIUM
@@ -1744,10 +1744,10 @@ class LibraryActivity : Activity() {
         })
 
         val step = when (u.state) {
-            AppUpdate.State.DOWNLOADING -> tr("Downloading", "Загрузка", "Завантаження") +
+            AppUpdate.State.DOWNLOADING -> tr("Downloading", "Загрузка", "Завантаження", pt = "Baixando", es = "Descargando") +
                 " · ${(u.share * 100).toInt()}% · ${sizeText((u.share * r.size).toLong())} / ${sizeText(r.size)}"
-            AppUpdate.State.VERIFYING -> tr("Checking the file…", "Проверяю файл…", "Перевіряю файл…")
-            AppUpdate.State.INSTALLING -> tr("Handing it to Android…", "Передаю в Android…", "Передаю в Android…")
+            AppUpdate.State.VERIFYING -> tr("Checking the file…", "Проверяю файл…", "Перевіряю файл…", pt = "Verificando o arquivo…", es = "Comprobando el archivo…")
+            AppUpdate.State.INSTALLING -> tr("Handing it to Android…", "Передаю в Android…", "Передаю в Android…", pt = "Entregando para Android…", es = "Entregándolo a Android...")
             else -> null
         }
         if (busy && step != null) {
@@ -1755,15 +1755,15 @@ class LibraryActivity : Activity() {
             card.addView(ui.body(step, Ui.MUTED, 12.5f))
         } else if (!busy) {
             card.addView(ui.primary(
-                if (u.ready) tr("Install ${r.version}", "Установить ${r.version}", "Встановити ${r.version}")
-                else tr("Download and install", "Скачать и установить", "Завантажити й встановити")) {
+                if (u.ready) tr("Install ${r.version}", "Установить ${r.version}", "Встановити ${r.version}", pt = "Instale ${r.version}", es = "Instalar ${r.version}")
+                else tr("Download and install", "Скачать и установить", "Завантажити й встановити", pt = "Baixe e instale", es = "Descargar e instalar")) {
                 if (u.ready) installUpdate() else u.download(this) {
                     // Android's question can only be shown over a visible launcher: otherwise "Install" waits here.
                     runOnUiThread { if (AppUpdate.onChange != null && !isFinishing && !isDestroyed) installUpdate() }
                 }
             }, ui.full(View(this), 12))
             card.addView(ui.body(tr("Games, saves and settings stay.", "Игры, сохранения и настройки останутся.",
-                "Ігри, збереження та налаштування залишаться."), Ui.DIM, 12f).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                "Ігри, збереження та налаштування залишаться.", pt = "Jogos, salvamentos e configurações permanecem.", es = "Los juegos, guardados y configuraciones permanecen."), Ui.DIM, 12f).apply { gravity = Gravity.CENTER_HORIZONTAL })
         }
         return card
     }
@@ -1783,11 +1783,11 @@ class LibraryActivity : Activity() {
     /** The installation closes the whole app: not under a running game or files being written. */
     private fun installUpdate() {
         val why = when {
-            gameRunning() -> tr("A game is running. Close it first.", "Запущена игра. Сначала закройте её.", "Запущено гру. Спочатку закрийте її.")
+            gameRunning() -> tr("A game is running. Close it first.", "Запущена игра. Сначала закройте её.", "Запущено гру. Спочатку закрийте її.", pt = "Um jogo está sendo executado. Feche primeiro.", es = "Se está ejecutando un juego. Ciérralo primero.")
             DmgInstallJob.running || StoreJob.active != null || GameRemoval.jobs.isNotEmpty() ->
                 tr("A game is being downloaded, installed or deleted. Wait for it or pause it, then install the update.",
                     "Игра скачивается, устанавливается или удаляется. Дождитесь конца или поставьте на паузу, затем установите обновление.",
-                    "Гра завантажується, встановлюється або видаляється. Дочекайтеся кінця або поставте на паузу, потім встановіть оновлення.")
+                    "Гра завантажується, встановлюється або видаляється. Дочекайтеся кінця або поставте на паузу, потім встановіть оновлення.", pt = "Um jogo está sendo baixado, instalado ou excluído. Aguarde ou pause e instale a atualização.", es = "Se está descargando, instalando o eliminando un juego. Espere o pausa, luego instale la actualización.")
             else -> null
         }
         if (why != null) {
@@ -1800,24 +1800,24 @@ class LibraryActivity : Activity() {
         settingsStale = false
         val col = settingsBody
         col.removeAllViews()
-        col.addView(ui.screenTitle(tr("Settings", "Настройки", "Налаштування"),
+        col.addView(ui.screenTitle(tr("Settings", "Настройки", "Налаштування", pt = "Configurações", es = "Configuración"),
             tr("The launcher's own; a game's settings are on its screen", "Самого лаунчера; настройки игры — на её экране",
-                "Самого лаунчера; налаштування гри — на її екрані"),
+                "Самого лаунчера; налаштування гри — на її екрані", pt = "Do próprio inicializador. As configurações de um jogo ficam na tela dele.", es = "El propio lanzador; la configuración de un juego está en su pantalla"),
             compact = ui.landscape))
         col.addView(spacer(if (ui.landscape) 10 else 18))
 
         val update = ui.panel()
-        update.addView(ui.header("", tr("Version and updates", "Версия и обновления", "Версія та оновлення")))
+        update.addView(ui.header("", tr("Version and updates", "Версия и обновления", "Версія та оновлення", pt = "Versão e atualizações", es = "Versión y actualizaciones")))
         updateBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         update.addView(updateBox)
         update.addView(ui.body(tr("New versions come from the project's page on GitHub; each download is checked before Android installs it.",
             "Новые версии берутся со страницы проекта на GitHub; каждая загрузка проверяется перед установкой.",
-            "Нові версії беруться зі сторінки проєкту на GitHub; кожне завантаження перевіряється перед встановленням."), Ui.DIM, 12f))
+            "Нові версії беруться зі сторінки проєкту на GitHub; кожне завантаження перевіряється перед встановленням.", pt = "Novas versões vêm da página do projeto no GitHub; cada download é verificado antes que o Android o instale.", es = "Las nuevas versiones provienen de la página del proyecto en GitHub; Cada descarga se verifica antes de que Android la instale."), Ui.DIM, 12f))
         showUpdate()
         col.addView(update, ui.panelLp())
 
         val lang = ui.panel()
-        lang.addView(ui.header("", tr("Language", "Язык", "Мова")))
+        lang.addView(ui.header("", tr("Language", "Язык", "Мова", pt = "Linguagem", es = "Idioma")))
         // A drop-down (user, 2026-12-10): the row of cells had no room for a third language.
         lang.addView(ui.select(L10n.LANGUAGES.map { it.second }, L10n.LANGUAGES.indexOfFirst { it.first == L10n.language }.coerceAtLeast(0)) { i ->
             val code = L10n.LANGUAGES[i].first
@@ -1830,18 +1830,18 @@ class LibraryActivity : Activity() {
 
         // Where games unpacked from disk images go. Each installation can still name another folder.
         val install = ui.panel()
-        install.addView(ui.header("", tr("Installing games", "Установка игр", "Встановлення ігор")))
+        install.addView(ui.header("", tr("Installing games", "Установка игр", "Встановлення ігор", pt = "Instalando jogos", es = "Instalando juegos")))
         val installDir = DmgInstallUi.defaultInstallDir(this)
         val custom = installDir.absolutePath != DmgInstallUi.builtInInstallDir().absolutePath
-        install.addView(ui.label(tr("Folder for installed games", "Папка для устанавливаемых игр", "Папка для встановлюваних ігор"), top = 0))
+        install.addView(ui.label(tr("Folder for installed games", "Папка для устанавливаемых игр", "Папка для встановлюваних ігор", pt = "Pasta para jogos instalados", es = "Carpeta para juegos instalados."), top = 0))
         install.addView(ui.body(installDir.absolutePath, Ui.TEXT, 13.5f).apply { setTextIsSelectable(true) })
-        install.addView(ui.body(tr("Free: ", "Свободно: ", "Вільно: ") + sizeText(DmgInstallUi.freeBytes(installDir)), Ui.MUTED, 12.5f))
-        val installButtons = arrayListOf<View>(ui.ghost(tr("Choose a folder", "Выбрать папку", "Вибрати папку")) {
+        install.addView(ui.body(tr("Free: ", "Свободно: ", "Вільно: ", pt = "Livre:", es = "Gratis: ") + sizeText(DmgInstallUi.freeBytes(installDir)), Ui.MUTED, 12.5f))
+        val installButtons = arrayListOf<View>(ui.ghost(tr("Choose a folder", "Выбрать папку", "Вибрати папку", pt = "Escolha uma pasta", es = "Elige una carpeta")) {
             pickInstallFolder { chosen ->
                 val why = DmgInstallUi.folderProblem(chosen)
                 if (why != null) {
                     AlertDialog.Builder(this)
-                        .setTitle(tr("This folder cannot be used", "Эту папку использовать нельзя", "Цю папку використати не можна"))
+                        .setTitle(tr("This folder cannot be used", "Эту папку использовать нельзя", "Цю папку використати не можна", pt = "Esta pasta não pode ser usada", es = "Esta carpeta no se puede utilizar"))
                         .setMessage("${chosen.absolutePath}: $why")
                         .setPositiveButton("OK", null)
                         .show()
@@ -1851,7 +1851,7 @@ class LibraryActivity : Activity() {
                 }
             }
         })
-        if (custom) installButtons += ui.ghost(tr("Back to the standard one", "Вернуть стандартную", "Повернути стандартну"), Ui.MUTED) {
+        if (custom) installButtons += ui.ghost(tr("Back to the standard one", "Вернуть стандартную", "Повернути стандартну", pt = "De volta ao padrão", es = "Volver al estándar"), Ui.MUTED) {
             DmgInstallUi.setDefaultInstallDir(this, null)
             showSettings()
         }
@@ -1864,11 +1864,11 @@ class LibraryActivity : Activity() {
                 "Игры, уже добавленные в библиотеку, остаются на своих местах.",
             "Гра, встановлена з образу (.dmg), отримує тут свою папку: <папка>/<Назва>/<Назва>.app. Стандартна папка — " +
             "${DmgInstallUi.builtInInstallDir().absolutePath}. Іншу папку можна вибрати й для одного встановлення, у його " +
-            "вікні. Ігри, вже додані до бібліотеки, залишаються на своїх місцях."), Ui.DIM, 12f))
+            "вікні. Ігри, вже додані до бібліотеки, залишаються на своїх місцях.", pt = "Um jogo instalado a partir de uma imagem de disco (.dmg) obtém uma pasta própria aqui: <pasta>/<Nome>/<Nome>.app. ", es = "Un juego instalado desde una imagen de disco (.dmg) obtiene una carpeta propia aquí: <carpeta>/<Nombre>/<Nombre>.app. "), Ui.DIM, 12f))
         // Before an image is used up its files are compared with the hashes the game's publisher signed; an image changed
         // after signing (Assassin's Creed Shadows: 15 sound files emptied) is refused. Off by default.
         install.addView(ui.toggle(tr("Install even if files differ from the signature",
-            "Ставить, даже если файлы не совпадают с подписью", "Встановлювати, навіть якщо файли не збігаються з підписом"),
+            "Ставить, даже если файлы не совпадают с подписью", "Встановлювати, навіть якщо файли не збігаються з підписом", pt = "Instalar mesmo que os arquivos sejam diferentes da assinatura", es = "Instalar incluso si los archivos difieren de la firma"),
             tr("For images changed after the game was signed. Only when the image's own checksum holds (it is whole); the files " +
                 "that differ are installed as the image holds them, and the game may lack sound or close; files that are empty in " +
                 "the image are left out, as if not installed. An image that is used up cannot be taken back.",
@@ -1877,57 +1877,57 @@ class LibraryActivity : Activity() {
                     "закрыться; пустые в образе файлы не ставятся, как будто их нет. Израсходованный образ не вернуть.",
                 "Для образів, змінених після підпису гри. Лише якщо сходиться контрольна сума самого образу (він цілий); " +
                     "файли, що не збігаються, ставляться такими, які вони в образі, і в грі може не бути звуку або вона може " +
-                    "закритися; порожні в образі файли не ставляться, ніби їх немає. Витрачений образ не повернути."),
+                    "закритися; порожні в образі файли не ставляться, ніби їх немає. Витрачений образ не повернути.", pt = "Pois as imagens foram alteradas após a assinatura do jogo. Somente quando a soma de verificação da própria imagem for válida (está inteira); os arquivos ", es = "Para imágenes modificadas después de la firma del juego. Sólo cuando la propia suma de comprobación de la imagen se cumple (está completa); los archivos "),
             DmgInstallUi.acceptSealMismatch(this)) { on -> DmgInstallUi.setAcceptSealMismatch(this, on) }.first)
         col.addView(install, ui.panelLp())
 
         // Downloads from the stores: whether a mobile or metered network (a phone's hotspot too) may be used.
         val net = ui.panel()
-        net.addView(ui.header("", tr("Downloads", "Загрузки", "Завантаження")))
-        net.addView(ui.toggle(tr("Download over mobile data", "Загрузка через мобильную сеть", "Завантаження через мобільну мережу"),
+        net.addView(ui.header("", tr("Downloads", "Загрузки", "Завантаження", pt = "Transferências", es = "Descargas")))
+        net.addView(ui.toggle(tr("Download over mobile data", "Загрузка через мобильную сеть", "Завантаження через мобільну мережу", pt = "Baixar por dados móveis", es = "Descargar a través de datos móviles"),
             tr("Also on a mobile or metered network (a hotspot too). Off: downloads wait for Wi‑Fi and continue by themselves when it is back.",
                 "Также через мобильную или лимитную сеть (в том числе точку доступа). Выключено: загрузки ждут Wi‑Fi и продолжаются сами, когда он появится.",
                 "Також через мобільну або лімітну мережу (зокрема точку доступу). Вимкнено: завантаження чекають Wi‑Fi і " +
-                "продовжуються самі, коли він з'явиться."),
+                "продовжуються самі, коли він з'явиться.", pt = "Também em uma rede móvel ou limitada (um hotspot também). Desativado: os downloads aguardam o Wi‑Fi e continuam sozinhos quando ele volta.", es = "También en una red móvil o de uso medido (un hotspot también). Desactivado: las descargas esperan la conexión Wi‑Fi y continúan por sí solas cuando regresa."),
             StoreNet.allowMobile(this)) { on -> StoreNet.setAllowMobile(this, on) }.first)
         col.addView(net, ui.panelLp())
 
         val access = ui.panel()
-        access.addView(ui.header("", tr("File access", "Доступ к файлам", "Доступ до файлів")))
-        access.addView(ui.stat(tr("Access to all files", "Доступ ко всем файлам", "Доступ до всіх файлів"),
-            if (hasAccess()) tr("Granted", "Выдан", "Надано") else tr("Not granted", "Не выдан", "Не надано"), if (hasAccess()) Ui.OK else Ui.DANGER))
+        access.addView(ui.header("", tr("File access", "Доступ к файлам", "Доступ до файлів", pt = "Acesso a arquivos", es = "Acceso a archivos")))
+        access.addView(ui.stat(tr("Access to all files", "Доступ ко всем файлам", "Доступ до всіх файлів", pt = "Acesso a todos os arquivos", es = "Acceso a todos los archivos"),
+            if (hasAccess()) tr("Granted", "Выдан", "Надано", pt = "Garantido", es = "Concedido") else tr("Not granted", "Не выдан", "Не надано", pt = "Não concedido", es = "No concedido"), if (hasAccess()) Ui.OK else Ui.DANGER))
         access.addView(ui.body(tr("Needed to read the games you add and to write logs into the game's folder. Game " +
             "files are only read.",
             "Нужен, чтобы читать добавленные игры и писать логи в папку игры. Файлы игр только читаются.",
-            "Потрібен, щоб читати додані ігри й писати логи в папку гри. Файли ігор лише читаються."), Ui.DIM, 12f))
+            "Потрібен, щоб читати додані ігри й писати логи в папку гри. Файли ігор лише читаються.", pt = "Necessário para ler os jogos que você adiciona e gravar logs na pasta do jogo. Jogo ", es = "Necesario para leer los juegos que agregas y escribir registros en la carpeta del juego. juego "), Ui.DIM, 12f))
         if (!hasAccess()) {
-            access.addView(ui.ghost(tr("Grant file access", "Выдать доступ к файлам", "Надати доступ до файлів")) { requestAccess() }, ui.full(View(this), 12))
+            access.addView(ui.ghost(tr("Grant file access", "Выдать доступ к файлам", "Надати доступ до файлів", pt = "Conceder acesso ao arquivo", es = "Conceder acceso a archivos")) { requestAccess() }, ui.full(View(this), 12))
         }
         col.addView(access, ui.panelLp())
 
         // Machlator's logs and shader dumps of every game (LogCleanup: only our own files inside the logs folders).
         val logs = ui.panel()
-        logs.addView(ui.header("", tr("Logs", "Логи", "Логи")))
+        logs.addView(ui.header("", tr("Logs", "Логи", "Логи", pt = "Registros", es = "Registros")))
         // The launcher's own log first: shared, saved or copied here, as a game's log is on that game's Logs page
         // (user, 2026-12-13). Its folder is closed to the phone's file managers, so without this it could not be sent.
         launcherLog.build(logs)
         logs.addView(ui.divider())
-        logs.addView(ui.label(tr("Clean-up", "Очистка", "Очищення"), top = 4))
-        val logsSize = ui.body(tr("Counting…", "Считаю…", "Рахую…"), Ui.MUTED, 12.5f).apply { setPadding(0, 0, 0, 0) }
+        logs.addView(ui.label(tr("Clean-up", "Очистка", "Очищення", pt = "Limpar", es = "limpieza"), top = 4))
+        val logsSize = ui.body(tr("Counting…", "Считаю…", "Рахую…", pt = "Contando…", es = "Contando…"), Ui.MUTED, 12.5f).apply { setPadding(0, 0, 0, 0) }
         logs.addView(logsSize)
         fun countLogs() {
             val running = gameRunning()
             Thread {
                 val s = runCatching { LogCleanup.scan(applicationContext, null, running) }.getOrNull()
                 runOnUiThread {
-                    logsSize.text = if (s == null) tr("Could not count", "Не удалось посчитать", "Не вдалося порахувати")
-                        else tr("Logs of all games and of the launcher: ", "Логи всех игр и лаунчера: ", "Логи всіх ігор і лаунчера: ") +
+                    logsSize.text = if (s == null) tr("Could not count", "Не удалось посчитать", "Не вдалося порахувати", pt = "Não foi possível contar", es = "no se pudo contar")
+                        else tr("Logs of all games and of the launcher: ", "Логи всех игр и лаунчера: ", "Логи всіх ігор і лаунчера: ", pt = "Logs de todos os jogos e do launcher:", es = "Registros de todos los juegos y del lanzador: ") +
                             filesText(s.files) + ", " + sizeText(s.bytes)
                 }
             }.start()
         }
         countLogs()
-        logs.addView(ui.ghost(tr("Delete all logs", "Удалить все логи", "Видалити всі логи")) {
+        logs.addView(ui.ghost(tr("Delete all logs", "Удалить все логи", "Видалити всі логи", pt = "Excluir todos os registros", es = "Eliminar todos los registros")) {
             // The launcher's own log goes with them: the line above says so again once they are gone.
             LogCleanup.confirmAndDelete(this, null, gameRunning()) { countLogs(); launcherLog.refresh() }
         }, ui.full(View(this), 12))
@@ -1936,23 +1936,23 @@ class LibraryActivity : Activity() {
             "Логи запусков и дампы шейдеров Machlator в папке logs каждой игры и логи самого приложения. " +
                 "Игры, сохранения, настройки и кэши шейдеров не трогаются.",
             "Логи запусків і дампи шейдерів Machlator у папці logs кожної гри та логи самого застосунку. Ігри, збереження, " +
-            "налаштування і кеші шейдерів не чіпаються."), Ui.DIM, 12f))
+            "налаштування і кеші шейдерів не чіпаються.", pt = "Logs de execução e despejos de shader do Machlator na pasta de logs de cada jogo e nos próprios logs do aplicativo. ", es = "Los registros de ejecución y los volcados de sombreadores de Machlator en la carpeta de registros de cada juego y los propios registros de la aplicación. "), Ui.DIM, 12f))
         col.addView(logs, ui.panelLp())
 
         val about = ui.panel()
-        about.addView(ui.header("", tr("About", "О приложении", "Про застосунок")))
+        about.addView(ui.header("", tr("About", "О приложении", "Про застосунок", pt = "Sobre", es = "Acerca de")))
         about.addView(ui.stat("Machlator", runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?", Ui.TEXT))
-        about.addView(ui.stat(tr("Phone", "Телефон", "Телефон"), "${Build.MANUFACTURER} ${Build.MODEL}", Ui.TEXT))
-        about.addView(ui.stat(tr("Processor", "Процессор", "Процесор"), SocNames.brand(), Ui.TEXT))
+        about.addView(ui.stat(tr("Phone", "Телефон", "Телефон", pt = "Telefone", es = "Teléfono"), "${Build.MANUFACTURER} ${Build.MODEL}", Ui.TEXT))
+        about.addView(ui.stat(tr("Processor", "Процессор", "Процесор", pt = "Processador", es = "Procesador"), SocNames.brand(), Ui.TEXT))
         about.addView(ui.stat("Android", Build.VERSION.RELEASE ?: "?", Ui.TEXT))
         about.addView(ui.row(
-            ui.ghost(tr("Project page", "Страница проекта", "Сторінка проєкту")) { openLink(PROJECT_URL) },
-            ui.ghost(tr("Report a problem", "Сообщить об ошибке", "Повідомити про помилку")) { openLink("$PROJECT_URL/issues") },
+            ui.ghost(tr("Project page", "Страница проекта", "Сторінка проєкту", pt = "Página do projeto", es = "página del proyecto")) { openLink(PROJECT_URL) },
+            ui.ghost(tr("Report a problem", "Сообщить об ошибке", "Повідомити про помилку", pt = "Informar um problema", es = "Informar un problema")) { openLink("$PROJECT_URL/issues") },
         ))
-        about.addView(ui.ghost(tr("Licences", "Лицензии", "Ліцензії"), Ui.MUTED) { showLicences() }, ui.full(View(this), 8))
+        about.addView(ui.ghost(tr("Licences", "Лицензии", "Ліцензії", pt = "Licenças", es = "Licencias"), Ui.MUTED) { showLicences() }, ui.full(View(this), 8))
         about.addView(ui.body(tr("Free and open source. Machlator contains no game files: you play your own copies of the games.",
             "Бесплатно, с открытым исходным кодом. В Machlator нет файлов игр: вы играете в свои копии игр.",
-            "Безкоштовно, з відкритим вихідним кодом. У Machlator немає файлів ігор: ви граєте у свої копії ігор."), Ui.DIM, 12f))
+            "Безкоштовно, з відкритим вихідним кодом. У Machlator немає файлів ігор: ви граєте у свої копії ігор.", pt = "Gratuito e de código aberto. Machlator não contém arquivos de jogos: você joga suas próprias cópias dos jogos.", es = "Gratis y de código abierto. Machlator no contiene archivos de juegos: juegas tus propias copias de los juegos."), Ui.DIM, 12f))
         col.addView(about, ui.panelLp())
         if (ui.landscape) ui.twoColumns(col, 2, contentWidth())
     }
@@ -1960,7 +1960,7 @@ class LibraryActivity : Activity() {
     /** Opens [url] in the phone's browser; a phone without one says so instead of failing silently. */
     private fun openLink(url: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure {
-            Toast.makeText(this, tr("No app can open $url", "Нет приложения, которое откроет $url", "Немає застосунку, який відкриє $url"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("No app can open $url", "Нет приложения, которое откроет $url", "Немає застосунку, який відкриє $url", pt = "Nenhum aplicativo pode abrir ${url}", es = "Ninguna aplicación puede abrir $url"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1968,11 +1968,11 @@ class LibraryActivity : Activity() {
     private fun showLicences() {
         val names = runCatching { assets.list("licenses")?.sorted() }.getOrNull().orEmpty()
         if (names.isEmpty()) {
-            Toast.makeText(this, tr("No licence texts in this build", "В этой сборке нет текстов лицензий", "У цій збірці немає текстів ліцензій"), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("No licence texts in this build", "В этой сборке нет текстов лицензий", "У цій збірці немає текстів ліцензій", pt = "Nenhum texto de licença nesta compilação", es = "No hay textos de licencia en esta compilación"), Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle(tr("Licences", "Лицензии", "Ліцензії"))
+            .setTitle(tr("Licences", "Лицензии", "Ліцензії", pt = "Licenças", es = "Licencias"))
             .setItems(names.toTypedArray()) { _, which ->
                 val text = runCatching { assets.open("licenses/${names[which]}").bufferedReader().use { it.readText() } }
                     .getOrElse { it.message ?: "?" }

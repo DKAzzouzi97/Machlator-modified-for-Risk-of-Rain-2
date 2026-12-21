@@ -50,7 +50,7 @@ class DownloadService : Service() {
         try {
             L10n.load(this)
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, tr("Downloads", "Загрузки", "Завантаження"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, tr("Downloads", "Загрузки", "Завантаження", pt = "Transferências", es = "Descargas"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
             startForeground(NOTIFICATION_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foreground = true
         } catch (e: Exception) {
@@ -74,7 +74,7 @@ class DownloadService : Service() {
             "with the launcher in front there is no limit.",
             "Исчерпан дневной лимит Android на загрузку в фоне. Откройте лаунчер и продолжите: при открытом лаунчере лимита нет.",
             "Вичерпано денний ліміт Android на завантаження у фоні. Відкрийте лаунчер і продовжте: при відкритому лаунчері " +
-            "ліміту немає."))
+            "ліміту немає.", pt = "O limite diário do Android para downloads em segundo plano foi atingido. Abra o inicializador e continue: ", es = "Se alcanzó el límite diario de descargas en segundo plano de Android. Abra el iniciador y continúe: "))
         finish()
     }
 
@@ -125,19 +125,19 @@ class DownloadService : Service() {
         val percent = ((job?.share ?: 0f) * 100).toInt()
         val waiting = jobs.count { it.state == StoreJob.State.QUEUED }
         val text = when {
-            job == null -> jobs.firstOrNull { it.waitWifi }?.let { tr("Waiting for Wi‑Fi", "Ждёт Wi‑Fi", "Чекає Wi‑Fi") }
+            job == null -> jobs.firstOrNull { it.waitWifi }?.let { tr("Waiting for Wi‑Fi", "Ждёт Wi‑Fi", "Чекає Wi‑Fi", pt = "Aguardando Wi-Fi", es = "Esperando Wi-Fi") }
                 ?: jobs.firstOrNull { it.retryAt != 0L }?.let { tr("Waiting for the store's servers", "Ждёт серверы магазина",
-                    "Чекає сервери магазину") }
-                ?: tr("Finishing…", "Завершаю…", "Завершую…")
+                    "Чекає сервери магазину", pt = "Aguardando os servidores da loja", es = "Esperando a los servidores de la tienda.") }
+                ?: tr("Finishing…", "Завершаю…", "Завершую…", pt = "Acabamento…", es = "Terminando…")
             job.note != null -> job.note ?: ""
             job.state == StoreJob.State.PREPARING || job.state == StoreJob.State.QUEUED -> tr("Reading the file lists…", "Читаю списки файлов…",
-                "Читаю списки файлів…")
-            job.phase == StoreDownload.PHASE_VERIFY -> tr("Checking the files: $percent%", "Проверка файлов: $percent%", "Перевірка файлів: $percent%")
+                "Читаю списки файлів…", pt = "Lendo as listas de arquivos…", es = "Leyendo las listas de archivos...")
+            job.phase == StoreDownload.PHASE_VERIFY -> tr("Checking the files: $percent%", "Проверка файлов: $percent%", "Перевірка файлів: $percent%", pt = "Verificando os arquivos: ${percent}%", es = "Comprobando los archivos: $percent%")
             job.phase == StoreDownload.PHASE_ADOPT -> tr("Checking already downloaded files: ${job.checkDone} of ${job.checkTotal}", "Проверяю уже скачанные файлы: ${job.checkDone} из ${job.checkTotal}",
-                "Перевіряю вже завантажені файли: ${job.checkDone} із ${job.checkTotal}")
-            else -> "$percent%" + (if (job.speed > 0) String.format(Locale.US, " · %.1f", job.speed / (1024.0 * 1024)) + tr(" MB/s", " МБ/с", " МБ/с") else "") +
+                "Перевіряю вже завантажені файли: ${job.checkDone} із ${job.checkTotal}", pt = "Verificando arquivos já baixados: ${job.checkDone} de ${job.checkTotal}", es = "Comprobando archivos ya descargados: ${job.checkDone} de ${job.checkTotal}")
+            else -> "$percent%" + (if (job.speed > 0) String.format(Locale.US, " · %.1f", job.speed / (1024.0 * 1024)) + tr(" MB/s", " МБ/с", " МБ/с", pt = "MB/s", es = " MB/s") else "") +
                 (if (waiting > 0 && job.state == StoreJob.State.RUNNING) tr(" · $waiting more waiting", " · в очереди ещё $waiting",
-                    " · у черзі ще $waiting") else "")
+                    " · у черзі ще $waiting", pt = "· ${waiting} mais espera", es = " · $waiting más esperando") else "")
         }
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, LibraryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(LibraryActivity.EXTRA_DOWNLOADS, true),
@@ -152,7 +152,7 @@ class DownloadService : Service() {
             .setOnlyAlertOnce(true)
             .setProgress(100, percent, job == null || job.total <= 0)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Pause", "Пауза", "Пауза"), pause).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Pause", "Пауза", "Пауза", pt = "Pausar", es = "Pausa"), pause).build())
             .build()
     }
 

@@ -120,39 +120,39 @@ object LogCleanup {
                 val busyNote = if (scan.skipped.isEmpty()) "" else tr(
                     "\n\nThe game is running: the log being written (${scan.skipped.joinToString { it.name }}) stays.",
                     "\n\nИгра запущена: лог, который сейчас пишется (${scan.skipped.joinToString { it.name }}), останется.",
-                    "\n\nГру запущено: лог, який зараз пишеться (${scan.skipped.joinToString { it.name }}), залишиться.")
+                    "\n\nГру запущено: лог, який зараз пишеться (${scan.skipped.joinToString { it.name }}), залишиться.", pt = "\n\nO jogo está em execução. O registro em gravação (${scan.skipped.joinToString { it.name }}) permanece.", es = "\n\nEl juego se está ejecutando: el registro que se está escribiendo (${scan.skipped.joinToString { it.name }}) permanece.")
                 if (scan.items.isEmpty()) {
                     android.app.AlertDialog.Builder(activity)
-                        .setTitle(tr("No logs to delete", "Удалять нечего", "Видаляти нічого"))
+                        .setTitle(tr("No logs to delete", "Удалять нечего", "Видаляти нічого", pt = "Não há registros para excluir", es = "No hay registros para eliminar"))
                         .setMessage(tr("Machlator's logs and shader dumps were not found.", "Логи и дампы шейдеров Machlator не найдены.",
-                            "Логи й дампи шейдерів Machlator не знайдено.") + busyNote)
+                            "Логи й дампи шейдерів Machlator не знайдено.", pt = "Os logs e dumps de shader do Machlator não foram encontrados.", es = "No se encontraron los registros de Machlator ni los volcados de sombreadores.") + busyNote)
                         .setPositiveButton("OK", null)
                         .show()
                     return@runOnUiThread
                 }
-                val where = if (game != null) tr("of ${game.name}", "игры ${game.name}", "гри ${game.name}") else tr("of all games", "всех игр", "усіх ігор")
+                val where = if (game != null) tr("of ${game.name}", "игры ${game.name}", "гри ${game.name}", pt = "de ${game.name}", es = "de ${game.name}") else tr("of all games", "всех игр", "усіх ігор", pt = "de todos os jogos", es = "de todos los juegos")
                 android.app.AlertDialog.Builder(activity)
-                    .setTitle(tr("Delete ", "Удалить ", "Видалити ") + filesText(scan.files) + ", " + sizeText(scan.bytes) + "?")
+                    .setTitle(tr("Delete ", "Удалить ", "Видалити ", pt = "Excluir", es = "Eliminar ") + filesText(scan.files) + ", " + sizeText(scan.bytes) + "?")
                     .setMessage(tr("Machlator's logs and shader dumps $where. The games' files, saves, settings and shader caches stay.",
                         "Логи и дампы шейдеров Machlator $where. Файлы игр, сохранения, настройки и кэши шейдеров не трогаются.",
                         "Логи й дампи шейдерів Machlator $where. Файли ігор, збереження, налаштування і кеші шейдерів не " +
-                        "чіпаються.") + busyNote)
-                    .setPositiveButton(tr("Yes", "Да", "Так")) { _, _ ->
+                        "чіпаються.", pt = "Logs e dumps de shader do Machlator ${where}. Os arquivos, salvamentos, configurações e caches de shader dos jogos permanecem.", es = "Volcados de sombreadores y registros de Machlator $where. Los archivos, guardados, configuraciones y cachés de sombreadores de los juegos permanecen.") + busyNote)
+                    .setPositiveButton(tr("Yes", "Да", "Так", pt = "Sim", es = "si")) { _, _ ->
                         Thread {
                             val r = delete(app, scan)
                             activity.runOnUiThread {
-                                var msg = tr("Deleted: ", "Удалено: ", "Видалено: ") + filesText(r.files) + tr(", ${sizeText(r.bytes)} freed", ", освобождено ${sizeText(r.bytes)}",
-                                    ", звільнено ${sizeText(r.bytes)}")
+                                var msg = tr("Deleted: ", "Удалено: ", "Видалено: ", pt = "Excluído:", es = "Eliminado: ") + filesText(r.files) + tr(", ${sizeText(r.bytes)} freed", ", освобождено ${sizeText(r.bytes)}",
+                                    ", звільнено ${sizeText(r.bytes)}", pt = ", ${sizeText(r.bytes)} liberado", es = ", ${sizeText(r.bytes)} liberado")
                                 if (r.failed > 0) msg += tr(" · ${r.failed} not deleted", " · не удалось удалить: ${r.failed}",
-                                    " · не вдалося видалити: ${r.failed}")
+                                    " · не вдалося видалити: ${r.failed}", pt = "· ${r.failed} não excluído", es = " · ${r.failed} no eliminado")
                                 if (r.skipped > 0) msg += tr(" · the running game's log kept", " · лог запущенной игры оставлен",
-                                    " · лог запущеної гри залишено")
+                                    " · лог запущеної гри залишено", pt = "· o registro do jogo em execução é mantido", es = " · se mantiene el registro del juego en ejecución")
                                 android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
                                 if (!activity.isFinishing && !activity.isDestroyed) onDone()
                             }
                         }.start()
                     }
-                    .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
+                    .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
                     .show()
             }
         }.start()

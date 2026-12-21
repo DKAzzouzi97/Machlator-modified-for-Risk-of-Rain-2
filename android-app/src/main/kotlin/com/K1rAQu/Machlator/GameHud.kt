@@ -197,7 +197,7 @@ class GameHud(private val ctx: Context) {
         const val POS_BOTTOM_CENTER = 4
         const val POS_BOTTOM_RIGHT = 5
         val POSITION_LABELS
-            get() = listOf(tr("Top left", "Сверху слева", "Згори ліворуч"), tr("Top centre", "Сверху по центру", "Згори по центру"), tr("Top right", "Сверху справа", "Згори праворуч"),
-                tr("Bottom left", "Снизу слева", "Знизу ліворуч"), tr("Bottom centre", "Снизу по центру", "Знизу по центру"), tr("Bottom right", "Снизу справа", "Знизу праворуч"))
+            get() = listOf(tr("Top left", "Сверху слева", "Згори ліворуч", pt = "Superior esquerdo", es = "Arriba a la izquierda"), tr("Top centre", "Сверху по центру", "Згори по центру", pt = "Centro superior", es = "Centro superior"), tr("Top right", "Сверху справа", "Згори праворуч", pt = "Superior direito", es = "Arriba a la derecha"),
+                tr("Bottom left", "Снизу слева", "Знизу ліворуч", pt = "Canto inferior esquerdo", es = "Abajo a la izquierda"), tr("Bottom centre", "Снизу по центру", "Знизу по центру", pt = "Centro inferior", es = "Centro inferior"), tr("Bottom right", "Снизу справа", "Знизу праворуч", pt = "Canto inferior direito", es = "Abajo a la derecha"))
     }
 }

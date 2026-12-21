@@ -66,13 +66,13 @@ class GameRecorder(private val activity: Activity, private val live: LiveSetting
         asked = MachlatorJni.nativeStartRecording(target.absolutePath, live.recordSize, live.recordQuality, live.recordHevc,
             live.recordMic && hasMicrophone())
         if (!asked) say(tr("The recording did not start: the game shows no picture yet.", "Запись не началась: игра ещё не показывает картинку.",
-            "Запис не почався: гра ще не показує картинку."))
+            "Запис не почався: гра ще не показує картинку.", pt = "A gravação não começou: o jogo ainda não mostra nenhuma imagem.", es = "La grabación no ha comenzado: el juego aún no muestra ninguna imagen."))
     }
 
     /** "0:42 · 1576x720 · 61 MB", for the overlay's row and, the time alone, for the mark. */
     fun status(): String {
-        val parts = mutableListOf(time(), "${state[5]}x${state[6]}", tr("${state[4] shr 20} MB", "${state[4] shr 20} МБ", "${state[4] shr 20} МБ"))
-        if (state[7] != 0L) parts += tr("microphone", "микрофон", "мікрофон")
+        val parts = mutableListOf(time(), "${state[5]}x${state[6]}", tr("${state[4] shr 20} MB", "${state[4] shr 20} МБ", "${state[4] shr 20} МБ", pt = "${state[4] shr 20} MB", es = "${state[4] shr 20} MB"))
+        if (state[7] != 0L) parts += tr("microphone", "микрофон", "мікрофон", pt = "microfone", es = "micrófono")
         return parts.joinToString(" · ")
     }
 
@@ -93,7 +93,7 @@ class GameRecorder(private val activity: Activity, private val live: LiveSetting
         mark.visibility = View.VISIBLE
         mark.text = android.text.SpannableStringBuilder("● ").apply {
             setSpan(android.text.style.ForegroundColorSpan(Ui.DANGER), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append(if (stopping || state[0] == SAVING) tr("saving", "сохраняю", "зберігаю") else time())
+            append(if (stopping || state[0] == SAVING) tr("saving", "сохраняю", "зберігаю", pt = "salvando", es = "ahorrando") else time())
         }
     }
 
@@ -112,14 +112,14 @@ class GameRecorder(private val activity: Activity, private val live: LiveSetting
         if (saved && f != null) {
             MediaScannerConnection.scanFile(activity.applicationContext, arrayOf(f.absolutePath), arrayOf("video/mp4"), null)
             val place = "Movies/Machlator/${f.name}"
-            say(if (why.isEmpty()) tr("Video saved: $place", "Видео сохранено: $place", "Відео збережено: $place")
+            say(if (why.isEmpty()) tr("Video saved: $place", "Видео сохранено: $place", "Відео збережено: $place", pt = "Vídeo salvo: $place", es = "Vídeo guardado: $place")
                 else tr("The recording stopped by itself ($why). What was recorded is saved: $place",
-                    "Запись остановилась сама ($why). Записанное сохранено: $place", "Запис зупинився сам ($why). Записане збережено: $place"))
+                    "Запись остановилась сама ($why). Записанное сохранено: $place", "Запис зупинився сам ($why). Записане збережено: $place", pt = "A gravação parou sozinha ($why). O que foi gravado é salvo: $place", es = "La grabación se detuvo por sí sola ($why). Se guarda lo grabado: $place"))
         } else if (why == "HDR") {
             say(tr("HDR output is not recorded: switch it off on the Picture page first.", "Вывод HDR не записывается: сначала выключите его на странице «Картинка».",
-                "Вивід HDR не записується: спершу вимкніть його на сторінці «Картинка»."))
+                "Вивід HDR не записується: спершу вимкніть його на сторінці «Картинка».", pt = "A saída HDR não é gravada: desligue-a primeiro na página Imagem.", es = "La salida HDR no se graba: apáguela primero en la página Imagen."))
         } else {
-            say(tr("The video was not saved: $why", "Видео не сохранено: $why", "Відео не збережено: $why"))
+            say(tr("The video was not saved: $why", "Видео не сохранено: $why", "Відео не збережено: $why", pt = "O vídeo não foi salvo: $why", es = "El vídeo no fue guardado: $why"))
         }
     }
 

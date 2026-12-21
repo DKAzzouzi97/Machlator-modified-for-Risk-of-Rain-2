@@ -134,7 +134,7 @@ object TuDebugFlags {
 
     fun ir3DebugLabel(value: String): String =
         IR3_DEBUG_OPTIONS.firstOrNull { it.name == value }
-            ?.let { if (it.name.isEmpty()) tr("not set", "не задано", "не задано") else it.name } ?: value
+            ?.let { if (it.name.isEmpty()) tr("not set", "не задано", "не задано", pt = "não definido", es = "no establecido") else it.name } ?: value
 
     fun parse(value: String): Set<String> =
         value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()

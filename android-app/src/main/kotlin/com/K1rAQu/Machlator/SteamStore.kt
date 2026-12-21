@@ -158,7 +158,7 @@ object SteamStore {
         val p = prefs(ctx)
         val name = p.getString("account", null)
         val token = p.getString("token", null)
-        if (name == null || token == null) throw IllegalStateException(tr("Not signed in to Steam", "Нет входа в Steam", "Немає входу в Steam"))
+        if (name == null || token == null) throw IllegalStateException(tr("Not signed in to Steam", "Нет входа в Steam", "Немає входу в Steam", pt = "Não conectado ao Steam", es = "No iniciado sesión en Steam"))
         val s = connect()
         val r = s.logOn(name, token)
         if (r != "OK") {
@@ -167,7 +167,7 @@ object SteamStore {
                 p.edit().remove("token").apply()
                 auth = Auth.SIGNED_OUT
             }
-            throw IllegalStateException(tr("Steam refused the logon: ", "Steam отказал во входе: ", "Steam відмовив у вході: ") + r)
+            throw IllegalStateException(tr("Steam refused the logon: ", "Steam отказал во входе: ", "Steam відмовив у вході: ", pt = "A Steam recusou o login: ", es = "Steam rechazó el inicio de sesión: ") + r)
         }
         sessionReady = true
         readRegionNames(ctx.applicationContext, s)
@@ -195,7 +195,7 @@ object SteamStore {
         sessionReady = false
         val s = SteamSession(::log)
         session = s
-        if (!s.connect()) throw IllegalStateException(tr("No connection to Steam", "Нет связи со Steam", "Немає зв'язку зі Steam"))
+        if (!s.connect()) throw IllegalStateException(tr("No connection to Steam", "Нет связи со Steam", "Немає зв'язку зі Steam", pt = "Sem conexão com o Steam", es = "Sin conexión a Steam"))
         return s
     }
 
@@ -213,7 +213,7 @@ object SteamStore {
         if (account != signed.account) { games = emptyList(); updatedAt = 0; gamesOnAccount = 0 }
         account = signed.account
         val r = s.logOn(signed.account, signed.refreshToken)
-        if (r != "OK") throw IllegalStateException(tr("Steam refused the logon: ", "Steam отказал во входе: ", "Steam відмовив у вході: ") + r)
+        if (r != "OK") throw IllegalStateException(tr("Steam refused the logon: ", "Steam отказал во входе: ", "Steam відмовив у вході: ", pt = "A Steam recusou o login: ", es = "Steam rechazó el inicio de sesión: ") + r)
         sessionReady = true
         readRegionNames(ctx.applicationContext, s)
         if (gen != generation) return
@@ -233,7 +233,7 @@ object SteamStore {
     fun signInWithPassword(ctx: Context, name: String, password: String) {
         val app = ctx.applicationContext
         val gen = ++generation
-        auth = Auth.BUSY; busyText = tr("Connecting to Steam…", "Соединение со Steam…", "З'єднання зі Steam…"); error = null
+        auth = Auth.BUSY; busyText = tr("Connecting to Steam…", "Соединение со Steam…", "З'єднання зі Steam…", pt = "Conectando ao Steam…", es = "Conectándose a Steam…"); error = null
         changed()
         worker("signin") {
             try {
@@ -248,12 +248,12 @@ object SteamStore {
                             changed()
                             val code = runCatching { answer.get(10, TimeUnit.MINUTES) }.getOrNull()
                             if (gen == generation && code != null) { auth = Auth.BUSY; busyText = tr("Checking the code…", "Проверяю код…",
-                                "Перевіряю код…"); changed() }
+                                "Перевіряю код…", pt = "Verificando o código…", es = "Comprobando el código..."); changed() }
                             code
                         }
                     },
                     onWaitingForApp = { if (gen == generation) { auth = Auth.WAIT_APP; changed() } },
-                ) ?: throw IllegalStateException(tr("Steam did not let in: ", "Steam не пустил: ", "Steam не пустив: ") + s.lastError)
+                ) ?: throw IllegalStateException(tr("Steam did not let in: ", "Steam не пустил: ", "Steam не пустив: ", pt = "A Steam recusou a entrada: ", es = "Steam no dejó entrar: ") + s.lastError)
                 signedIn(app, s, signed, gen)
             } catch (e: Throwable) {
                 log("sign-in: $e")
@@ -267,14 +267,14 @@ object SteamStore {
     fun signInWithQr(ctx: Context) {
         val app = ctx.applicationContext
         val gen = ++generation
-        auth = Auth.BUSY; busyText = tr("Connecting to Steam…", "Соединение со Steam…", "З'єднання зі Steam…"); error = null; qrUrl = null
+        auth = Auth.BUSY; busyText = tr("Connecting to Steam…", "Соединение со Steam…", "З'єднання зі Steam…", pt = "Conectando ao Steam…", es = "Conectándose a Steam…"); error = null; qrUrl = null
         changed()
         worker("qr") {
             try {
                 val s = connect()
                 val signed = s.signInWithQr(device()) { url ->
                     if (gen == generation) { qrUrl = url; auth = Auth.QR; changed() }
-                } ?: throw IllegalStateException(tr("The sign-in was not confirmed", "Вход не был подтверждён", "Вхід не було підтверджено"))
+                } ?: throw IllegalStateException(tr("The sign-in was not confirmed", "Вход не был подтверждён", "Вхід не було підтверджено", pt = "A entrada não foi confirmada", es = "El inicio de sesión no fue confirmado."))
                 signedIn(app, s, signed, gen)
             } catch (e: Throwable) {
                 log("QR sign-in: $e")
@@ -705,7 +705,7 @@ object SteamStore {
             val s = session(app)
             val servers = servers(app, s)
             if (servers.isEmpty()) throw IllegalStateException(tr("Steam named no content server", "Steam не назвал серверов с файлами",
-                "Steam не назвав серверів із файлами"))
+                "Steam не назвав серверів із файлами", pt = "A Steam não indicou servidor de conteúdo", es = "Steam no nombró ningún servidor de contenido"))
             prep?.stage(StorePrep.Stage.FILE_LISTS)
             val choice = choiceFor(app, game)
             val steam = SteamDownload(s, ::log).plan(game, dest,
@@ -763,7 +763,7 @@ object SteamStore {
     private val preparer = StoreJob.Preparer { ctx, job, done ->
         val game = games.firstOrNull { it.appId.toString() == job.id }
         if (game == null) done(null, null, tr("The game is no longer in the list: refresh the library", "Игры уже нет в списке: обновите список",
-            "Гри вже немає у списку: оновіть список"))
+            "Гри вже немає у списку: оновіть список", pt = "O jogo não está mais na lista. Atualize a biblioteca", es = "El juego ya no está en la lista: actualiza la biblioteca"))
         else worker("resume") {
             try {
                 val p = prepareNow(ctx.applicationContext, game, File(job.dest), job.prep, adopt = false)

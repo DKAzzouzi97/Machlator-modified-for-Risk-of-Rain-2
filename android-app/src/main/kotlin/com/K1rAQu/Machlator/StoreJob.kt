@@ -268,7 +268,7 @@ object StoreJob {
         for (j in jobs) if (j.state == State.RUNNING || j.state == State.PREPARING || j.state == State.QUEUED) {
             j.afterGame = true
             j.pauseNote = tr("Paused while a game runs; continues when you are back in the launcher.", "На паузе, пока запущена игра; продолжится, когда вернётесь в лаунчер.",
-                "На паузі, поки запущено гру; продовжиться, коли повернетеся в лаунчер.")
+                "На паузі, поки запущено гру; продовжиться, коли повернетеся в лаунчер.", pt = "Pausado durante o jogo. Continua ao voltar ao inicializador.", es = "En pausa mientras se ejecuta un juego; continúa cuando regresas al lanzador.")
             pause(ctx, j)
         }
     }
@@ -304,7 +304,7 @@ object StoreJob {
             log("download: ${job.dest} was there before the download and what the download put there is not known: nothing deleted")
             notice = tr("${job.name}: the folder ${job.dest} was there before the download, so its files were not deleted.",
                 "${job.name}: папка ${job.dest} была до загрузки, поэтому её файлы не удалены.",
-                "${job.name}: папка ${job.dest} була до завантаження, тому її файли не видалено.")
+                "${job.name}: папка ${job.dest} була до завантаження, тому її файли не видалено.", pt = "${job.name}: a pasta ${job.dest} estava lá antes do download, portanto seus arquivos não foram deletados.", es = "${job.name}: la carpeta ${job.dest} estaba ahí antes de la descarga, por lo que sus archivos no fueron eliminados.")
         }
         journalDir(app, job.store, job.id).deleteRecursively()
         job.discarding = false
@@ -360,7 +360,7 @@ object StoreJob {
     /** What a download waiting for Wi-Fi shows. */
     fun waitWifiNote(): String = tr("Waiting for Wi‑Fi: downloading over a mobile or metered network is off in Settings.",
         "Ждёт Wi‑Fi: загрузка через мобильную или лимитную сеть выключена в настройках.",
-        "Чекає Wi‑Fi: завантаження через мобільну або лімітну мережу вимкнено в налаштуваннях.")
+        "Чекає Wi‑Fi: завантаження через мобільну або лімітну мережу вимкнено в налаштуваннях.", pt = "Aguardando Wi-Fi: downloads por redes móveis ou tarifadas estão desativados nas configurações.", es = "Esperando Wi‑Fi: la descarga a través de una red móvil o de uso medido está desactivada en Configuración.")
 
     /**
      * The network changed ([StoreNet] calls this on its own thread): on a mobile or metered network with that not
@@ -403,12 +403,12 @@ object StoreJob {
 
     private fun driveAway(): String = tr("The drive this game is downloaded to is not connected. Connect it and continue: what is downloaded stays.",
         "Накопитель, на который скачивается игра, не подключён. Подключите его и продолжите: скачанное останется.",
-        "Накопичувач, на який завантажується гра, не підключено. Підключіть його та продовжіть: завантажене залишиться.")
+        "Накопичувач, на який завантажується гра, не підключено. Підключіть його та продовжіть: завантажене залишиться.", pt = "A unidade de destino deste jogo está desconectada. Conecte-a e continue. O conteúdo baixado será mantido.", es = "La unidad en la que se descarga este juego no está conectada. Conéctalo y continúa: lo que se descarga se queda.")
 
     /** " (file: name.ext)" when the error [m] names the file that failed ("<path> could not be written: ..."), else "". */
     private fun fileOf(m: String): String {
         val name = m.substringBefore(" could not be written", "").substringAfterLast('/').trim()
-        return if (name.isEmpty()) "" else tr(" (file: $name)", " (файл: $name)", " (файл: $name)")
+        return if (name.isEmpty()) "" else tr(" (file: $name)", " (файл: $name)", " (файл: $name)", pt = "(arquivo: ${name})", es = " (archivo: $name)")
     }
 
     /** A download's error in a few words for its card; the whole text is in the store log. */
@@ -418,10 +418,10 @@ object StoreJob {
         return when {
             m.contains(StoragePaths.NOT_CONNECTED) -> driveAway()
             m.contains("not enough room") || m.contains("ENOSPC") || m.contains("No space left") -> tr("Not enough free space on the storage.", "Не хватает свободного места в памяти.",
-                "Не вистачає вільного місця в пам'яті.")
+                "Не вистачає вільного місця в пам'яті.", pt = "Não há espaço livre suficiente no armazenamento.", es = "No hay suficiente espacio libre en el almacenamiento.")
             e is OutOfMemoryError -> tr("The launcher ran out of memory. Close other apps and continue: what is downloaded stays.",
                 "Лаунчеру не хватило памяти. Закройте другие приложения и продолжите: скачанное останется.",
-                "Лаунчеру не вистачило пам'яті. Закрийте інші застосунки й продовжіть: завантажене залишиться.")
+                "Лаунчеру не вистачило пам'яті. Закрийте інші застосунки й продовжіть: завантажене залишиться.", pt = "O inicializador ficou sem memória. Feche outros apps e continue. O conteúdo baixado será mantido.", es = "El lanzador se quedó sin memoria. Cierra otras apps y continúa: lo descargado se queda.")
             // The drive's own answer for a file (errno EIO at open, write or sync): its file system, not the network or
             // the store. User's log, 2026-12-13: an NTFS SSD refused one file, and "could not be written to" told the
             // player nothing to act on. A single file like that is removed and downloaded again (StoreDownload.cannotOpen);
@@ -433,13 +433,13 @@ object StoreJob {
                     "«извлечения», запись оборвалась). Проверьте его на компьютере (в Windows: chkdsk с ключом /f) и продолжите: скачанное останется.",
                 "Накопичувач повернув помилку введення-виведення${fileOf(m)}. Найімовірніше, пошкоджено його файлову систему (накопичувач " +
                     "витягли без «вилучення», запис обірвався). Перевірте його на комп'ютері (у Windows: chkdsk із ключем /f) і продовжіть: " +
-                    "завантажене залишиться.")
+                    "завантажене залишиться.", pt = "A unidade relatou um erro de entrada/saída${fileOf(m)}. Seu sistema de arquivos provavelmente está danificado (uma unidade ", es = "La unidad informó un error de entrada/salida${fileOf(m)}. Su sistema de archivos probablemente esté dañado (una unidad ")
             m.contains("EROFS (") -> tr("The drive is open for reading only: a phone opens it that way when its file system needs checking. " +
                 "Check the drive on a computer, then continue: what is downloaded stays.",
                 "Накопитель открыт только для чтения: телефон подключает его так, когда файловую систему нужно проверить. Проверьте " +
                     "накопитель на компьютере и продолжите: скачанное останется.",
                 "Накопичувач відкрито лише для читання: телефон підключає його так, коли файлову систему треба перевірити. Перевірте " +
-                    "накопичувач на комп'ютері й продовжіть: завантажене залишиться.")
+                    "накопичувач на комп'ютері й продовжіть: завантажене залишиться.", pt = "A unidade está aberta apenas para leitura: um telefone a abre dessa forma quando seu sistema de arquivos precisa ser verificado. ", es = "La unidad está abierta solo para lectura: un teléfono la abre de esa manera cuando es necesario verificar su sistema de archivos. ")
             // What was written in this run reads back different (StoreDownload.verifyFiles; every chunk is checked
             // before it is written, so the data was right when it went to the drive). User's log, 2026-12-13: Disco
             // Elysium on a USB SSD whose file system had already refused a file, 12018 of 12447 chunks, and the same
@@ -452,18 +452,18 @@ object StoreJob {
                     "chkdsk с ключом /f) или отформатируйте его и продолжите; либо скачайте игру в память телефона.",
                 "Накопичувач повертає не ті дані, що на нього записано, тому повторне завантаження не допоможе. Пошкоджено його " +
                     "файлову систему або несправний сам накопичувач чи кабель. Перевірте накопичувач на комп'ютері (у Windows: " +
-                    "chkdsk із ключем /f) або відформатуйте його та продовжіть; або завантажте гру в пам'ять телефона.")
+                    "chkdsk із ключем /f) або відформатуйте його та продовжіть; або завантажте гру в пам'ять телефона.", pt = "A unidade retorna outros dados além dos que foram gravados nela, portanto, baixar ", es = "La unidad devuelve otros datos de los que se escribieron en ella, por lo que la descarga ")
             m.contains("could not be written") -> tr("The game's folder could not be written to${fileOf(m)}.", "Не удалось записать в папку игры${fileOf(m)}.",
-                "Не вдалося записати в папку гри${fileOf(m)}.")
+                "Не вдалося записати в папку гри${fileOf(m)}.", pt = "Não foi possível gravar na pasta do jogo ${fileOf(m)}.", es = "No se pudo escribir la carpeta del juego en ${fileOf(m)}.")
             m.contains("refuse") -> tr("$shop's servers refuse part of the game's files, also after asking for them again. Try later or sign in again.",
                 "Серверы $shop отказывают в части файлов игры, даже после повторного запроса. Попробуйте позже или войдите заново.",
                 "Сервери $shop відмовляють у частині файлів гри, навіть після повторного запиту. Спробуйте пізніше або " +
-                "увійдіть заново.")
+                "увійдіть заново.", pt = "Os servidores de ${shop} recusam parte dos arquivos do jogo, também após solicitá-los novamente. Tente mais tarde ou faça login novamente.", es = "Los servidores de $shop rechazan parte de los archivos del juego, incluso después de volver a solicitarlos. Inténtalo más tarde o inicia sesión nuevamente.")
             m.contains("checksum") || m.contains("do not match") -> tr("Downloaded data came damaged again and again; nothing damaged was kept. Try again later.",
                 "Загруженные данные снова и снова приходили повреждёнными; повреждённое не сохранено. Попробуйте позже.",
-                "Завантажені дані знову і знову приходили пошкодженими; пошкоджене не збережено. Спробуйте пізніше.")
+                "Завантажені дані знову і знову приходили пошкодженими; пошкоджене не збережено. Спробуйте пізніше.", pt = "Os dados baixados foram danificados repetidas vezes; nada danificado foi mantido. Tente novamente mais tarde.", es = "Los datos descargados se dañaron una y otra vez; No se guardó nada dañado. Vuelve a intentarlo más tarde.")
             m.contains("no content server") -> tr("$shop named no server to download from.", "$shop не назвал серверов для загрузки.",
-                "$shop не назвав серверів для завантаження.")
+                "$shop не назвав серверів для завантаження.", pt = "${shop} não nomeou nenhum servidor para download.", es = "$shop no nombró ningún servidor desde el que realizar la descarga.")
             else -> if (m.length > 160) m.take(157) + "…" else m
         }
     }
@@ -593,9 +593,9 @@ object StoreJob {
                         val shop = storeName(job)
                         if (it.retryInSec > 0) tr("$shop servers are not answering (${it.reason}); retrying in ${it.retryInSec} s",
                             "Серверы $shop не отвечают (${it.reason}); повтор через ${it.retryInSec} с",
-                            "Сервери $shop не відповідають (${it.reason}); повтор через ${it.retryInSec} с")
+                            "Сервери $shop не відповідають (${it.reason}); повтор через ${it.retryInSec} с", pt = "Os servidores ${shop} não estão respondendo (${it.reason}); tentando novamente em ${it.retryInSec} s", es = "Los servidores $shop no responden (${it.reason}); reintentando en ${it.retryInSec} s")
                         else tr("$shop servers are not answering (${it.reason}); retrying", "Серверы $shop не отвечают (${it.reason}); повторяю",
-                            "Сервери $shop не відповідають (${it.reason}); повторюю")
+                            "Сервери $shop не відповідають (${it.reason}); повторюю", pt = "Os servidores ${shop} não estão respondendo (${it.reason}); tentando novamente", es = "Los servidores $shop no responden (${it.reason}); reintentando")
                     }
                     onProgress?.invoke()
                 }
@@ -618,7 +618,7 @@ object StoreJob {
                 if (outcome == StoreDownload.Outcome.UNREACHABLE) {
                     job.pauseNote = tr("${storeName(job)} servers have not answered for 30 minutes; the download tries again by itself in 10 minutes.",
                         "Серверы ${storeName(job)} не отвечают 30 минут; загрузка сама попробует снова через 10 минут.",
-                        "Сервери ${storeName(job)} не відповідають 30 хвилин; завантаження саме спробує знову через 10 хвилин.")
+                        "Сервери ${storeName(job)} не відповідають 30 хвилин; завантаження саме спробує знову через 10 хвилин.", pt = "Os servidores ${storeName(job)} não responderam por 30 minutos; o download tenta novamente sozinho em 10 minutos.", es = "Los servidores ${storeName(job)} no han respondido durante 30 minutos; la descarga vuelve a intentarse por sí sola en 10 minutos.")
                     scheduleRetry(app, job)
                     log("download: ${job.store} ${job.id}: the servers do not answer; trying again in ${RETRY_AFTER_OUTAGE_MS / 60000} min")
                 }
@@ -649,9 +649,9 @@ object StoreJob {
                     log("download: done, ${found.size} bundle(s) added to the library from ${plan.dest}")
                     notice = if (found.isEmpty()) tr("${plan.name}: downloaded, but no .app was found in ${plan.dest}; nothing was added to Games.",
                         "${plan.name}: загружено, но в ${plan.dest} не нашлось .app; в «Игры» ничего не добавлено.",
-                        "${plan.name}: завантажено, але в ${plan.dest} не знайшлося .app; до «Ігор» нічого не додано.")
+                        "${plan.name}: завантажено, але в ${plan.dest} не знайшлося .app; до «Ігор» нічого не додано.", pt = "${plan.name}: baixado, mas nenhum .app foi encontrado em ${plan.dest}; nada foi adicionado aos jogos.", es = "${plan.name}: descargado, pero no se encontró ninguna aplicación .app en ${plan.dest}; No se agregó nada a los Juegos.")
                     else tr("${plan.name} is installed and added to Games.", "${plan.name} установлена и добавлена в «Игры».",
-                        "${plan.name} встановлено й додано до «Ігор».")
+                        "${plan.name} встановлено й додано до «Ігор».", pt = "${plan.name} é instalado e adicionado aos Jogos.", es = "${plan.name} está instalado y agregado a Juegos.")
                     // The download went round entries the drive refused (StoreDownload.remake): the game is whole, but
                     // the drive is not, and the player should know before more is lost on it.
                     if (down.setAside > 0) notice += tr(
@@ -660,7 +660,7 @@ object StoreJob {
                         " Накопитель отказался открыть ${filesText(down.setAside)}: повреждённые записи перенесены в папку " +
                             "${StoreDownload.ASIDE_DIR} в папке игры, а файлы скачаны заново. При случае проверьте накопитель на компьютере.",
                         " Накопичувач відмовився відкрити ${filesText(down.setAside)}: пошкоджені записи перенесено до папки " +
-                            "${StoreDownload.ASIDE_DIR} у папці гри, а файли завантажено заново. За нагоди перевірте накопичувач на комп'ютері.")
+                            "${StoreDownload.ASIDE_DIR} у папці гри, а файли завантажено заново. За нагоди перевірте накопичувач на комп'ютері.", pt = " A unidade recusou-se a abrir ${filesText(down.setAside)}: as entradas danificadas foram movidas para a pasta ", es = " La unidad se negó a abrir ${filesText(down.setAside)}: las entradas dañadas se movieron a la carpeta ")
                     // Its own record goes, and any other record of the same folder with it.
                     synchronized(this) { jobs = jobs.filter { it !== job && it.dest != job.dest } }
                     journalDir(app, job.store, job.id).deleteRecursively()

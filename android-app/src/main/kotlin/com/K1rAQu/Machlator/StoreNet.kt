@@ -92,17 +92,17 @@ object StoreNet {
                 "Телефон в мобильной или лимитной сети (точка доступа тоже считается), а загрузка через неё выключена. " +
                     "Игра может занять много гигабайт трафика.",
                 "Телефон у мобільній або лімітній мережі (точка доступу теж рахується), а завантаження через неї вимкнено. " +
-                "Гра може забрати багато гігабайтів трафіку."))
+                "Гра може забрати багато гігабайтів трафіку.", pt = "O telefone está em uma rede móvel ou limitada (um ponto de acesso também conta) e o download por meio dele está desativado. ", es = "El teléfono está en una red móvil o de uso medido (un punto de acceso también cuenta) y la descarga a través de ella está desactivada. "))
             .setCancelable(false)
-            .setPositiveButton(tr("Allow and download", "Разрешить и скачать", "Дозволити й завантажити")) { _, _ ->
+            .setPositiveButton(tr("Allow and download", "Разрешить и скачать", "Дозволити й завантажити", pt = "Permitir e baixar", es = "Permitir y descargar")) { _, _ ->
                 setAllowMobile(activity, true)
                 go()
             }
-            .setNeutralButton(tr("Wait for Wi‑Fi", "Ждать Wi‑Fi", "Чекати Wi‑Fi")) { _, _ ->
+            .setNeutralButton(tr("Wait for Wi‑Fi", "Ждать Wi‑Fi", "Чекати Wi‑Fi", pt = "Aguardar Wi-Fi", es = "Espera a que haya Wi-Fi")) { _, _ ->
                 log("network: \"$title\" waits for Wi-Fi")
                 waitForWifi()
             }
-            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
+            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
             .show()
     }
 }

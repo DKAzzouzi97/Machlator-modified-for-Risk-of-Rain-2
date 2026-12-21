@@ -36,9 +36,9 @@ object MtlfxUpscaler {
         FSR4 -> "FSR 4"
         FSR4_LITE -> "FSR 4 Lite"
         FSR4_LITE_NPU -> "FSR 4 Lite (NPU)"
-        OFF -> tr("Off", "Выкл", "Вимк")
+        OFF -> tr("Off", "Выкл", "Вимк", pt = "Desligado", es = "Apagado")
         // No choice: the runtime's own simple passes, when neither FSR 3.1 nor SGSR 2 can run for the game's scaler.
-        else -> tr("a simple upscaler", "простой апскейлер", "простий апскейлер")
+        else -> tr("a simple upscaler", "простой апскейлер", "простий апскейлер", pt = "um ampliador simples", es = "un simple escalador")
     }
 
     /**
@@ -62,19 +62,19 @@ object MtlfxUpscaler {
      * [text] is the runtime's: why it cannot run, or what the NPU does ("compiling", "standby", "ready" or a fault).
      */
     fun liteLine(state: Int, gpuUs: Int, npuUs: Int, text: String, wantsNpu: Boolean): String {
-        fun ms(us: Int) = String.format(java.util.Locale.US, "%.1f ", us / 1000.0) + tr("ms", "мс", "мс")
+        fun ms(us: Int) = String.format(java.util.Locale.US, "%.1f ", us / 1000.0) + tr("ms", "мс", "мс", pt = "ms", es = "ms")
         val gpu = if (gpuUs > 0) "GPU ${ms(gpuUs)}" else "GPU"
         return when (state) {
             LITE_GPU -> gpu + when {
                 !wantsNpu -> ""
                 text == "compiling" || text == "standby" || text == "ready" ->
-                    tr(", the NPU is being prepared", ", NPU готовится", ", NPU готується")
-                else -> tr(", no NPU: ", ", без NPU: ", ", без NPU: ") + text
+                    tr(", the NPU is being prepared", ", NPU готовится", ", NPU готується", pt = ", a NPU está sendo preparada", es = ", la NPU se está preparando")
+                else -> tr(", no NPU: ", ", без NPU: ", ", без NPU: ", pt = ", sem NPU: ", es = ", sin NPU: ") + text
             }
             LITE_NPU -> gpu + " + " + if (npuUs > 0) "NPU ${ms(npuUs)}" else "NPU"
-            LITE_BUILDING -> tr("being prepared, FSR 3.1 meanwhile", "готовится, пока работает FSR 3.1", "готується, поки працює FSR 3.1")
-            LITE_FAILED -> tr("not possible, FSR 3.1 runs: ", "не работает, вместо него FSR 3.1: ", "не працює, замість нього FSR 3.1: ") + text
-            else -> tr("waiting for the game's MetalFX upscaler", "ждёт апскейлер MetalFX игры", "чекає апскейлер MetalFX гри")
+            LITE_BUILDING -> tr("being prepared, FSR 3.1 meanwhile", "готовится, пока работает FSR 3.1", "готується, поки працює FSR 3.1", pt = "em preparação, usando FSR 3.1 por enquanto", es = "en preparación, FSR 3.1 mientras tanto")
+            LITE_FAILED -> tr("not possible, FSR 3.1 runs: ", "не работает, вместо него FSR 3.1: ", "не працює, замість нього FSR 3.1: ", pt = "indisponível, usando FSR 3.1: ", es = "no es posible, FSR 3.1 ejecuta: ") + text
+            else -> tr("waiting for the game's MetalFX upscaler", "ждёт апскейлер MetalFX игры", "чекає апскейлер MetalFX гри", pt = "esperando pelo upscaler MetalFX do jogo", es = "esperando el escalador MetalFX del juego")
         }
     }
 }

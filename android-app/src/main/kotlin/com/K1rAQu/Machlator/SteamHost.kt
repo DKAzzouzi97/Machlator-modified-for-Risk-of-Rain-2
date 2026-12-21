@@ -58,7 +58,7 @@ object SteamRuntime {
     /** Reads Valve's manifest: what the newest client is. On a worker thread. */
     fun check(ctx: Context, then: (() -> Unit)? = null) {
         if (busy != null) return
-        busy = tr("Looking at Valve's server…", "Смотрю сервер Valve…", "Дивлюся сервер Valve…"); lastError = null; changed()
+        busy = tr("Looking at Valve's server…", "Смотрю сервер Valve…", "Дивлюся сервер Valve…", pt = "Olhando para o servidor da Valve…", es = "Mirando el servidor de Valve..."); lastError = null; changed()
         Thread({
             try {
                 val p = SteamRuntimePackage.parse(fetchText(SteamRuntimePackage.CDN + SteamRuntimePackage.MANIFEST))
@@ -78,7 +78,7 @@ object SteamRuntime {
     fun download(ctx: Context) {
         val app = ctx.applicationContext
         if (busy != null) return
-        busy = tr("Downloading the Steam client from Valve…", "Скачиваю клиент Steam с сервера Valve…", "Завантажую клієнт Steam із сервера Valve…"); lastError = null; progress = 0f; changed()
+        busy = tr("Downloading the Steam client from Valve…", "Скачиваю клиент Steam с сервера Valve…", "Завантажую клієнт Steam із сервера Valve…", pt = "Baixando o cliente Steam da Valve…", es = "Descargando el cliente Steam de Valve…"); lastError = null; progress = 0f; changed()
         Thread({
             val zip = File(root(app), "download.zip")
             try {
@@ -106,7 +106,7 @@ object SteamRuntime {
                         }
                     }
                 } finally { c.disconnect() }
-                busy = tr("Checking the download…", "Проверяю скачанное…", "Перевіряю завантажене…"); changed()
+                busy = tr("Checking the download…", "Проверяю скачанное…", "Перевіряю завантажене…", pt = "Verificando o download…", es = "Comprobando la descarga…"); changed()
                 if (!SteamRuntimePackage.verify(zip, p)) throw IllegalStateException("the download does not match Valve's checksum")
                 val dir = File(runtimeDir(app), p.version)
                 val names = SteamRuntimePackage.unpack(zip, dir)
@@ -210,19 +210,19 @@ object SteamHost {
 
     /** A short line on the host for the launcher. */
     fun describe(ctx: Context): String {
-        if (!alive(ctx)) return tr("Not running", "Не запущен", "Не запущено")
+        if (!alive(ctx)) return tr("Not running", "Не запущен", "Не запущено", pt = "Não está em execução", es = "no corriendo")
         val s = status(ctx)
         return when (s["state"]) {
-            "starting" -> tr("Starting…", "Запускается…", "Запускається…")
-            "signing_in" -> tr("Signing in to Steam…", "Вход в Steam…", "Вхід у Steam…")
+            "starting" -> tr("Starting…", "Запускается…", "Запускається…", pt = "Iniciando…", es = "Empezando…")
+            "signing_in" -> tr("Signing in to Steam…", "Вход в Steam…", "Вхід у Steam…", pt = "Entrando na Steam…", es = "Iniciando sesión en Steam…")
             "ownership" -> tr("Signed in; asking Steam for the game's ticket…", "Вход выполнен; запрос билета игры у Steam…",
-                "Вхід виконано; запит квитка гри в Steam…")
-            "ready" -> tr("Signed in, ready for games", "Вход выполнен, готов для игр", "Вхід виконано, готовий для ігор")
-            "reconnecting" -> tr("Connection lost, reconnecting…", "Связь потеряна, переподключение…", "Зв'язок втрачено, перепідключення…")
+                "Вхід виконано; запит квитка гри в Steam…", pt = "Conectado; solicitando à Steam o ticket do jogo…", es = "Iniciado sesión; pidiendo a Steam el ticket del juego…")
+            "ready" -> tr("Signed in, ready for games", "Вход выполнен, готов для игр", "Вхід виконано, готовий для ігор", pt = "Conectado, pronto para os jogos", es = "Iniciado sesión, listo para jugar")
+            "reconnecting" -> tr("Connection lost, reconnecting…", "Связь потеряна, переподключение…", "Зв'язок втрачено, перепідключення…", pt = "Conexão perdida, reconectando…", es = "Conexión perdida, reconectando...")
             "login_failed" -> tr("Steam refused the sign-in (${s["detail"]})", "Steam отказал во входе (${s["detail"]})",
-                "Steam відмовив у вході (${s["detail"]})")
-            "failed" -> tr("Failed: ${s["detail"]}", "Ошибка: ${s["detail"]}", "Помилка: ${s["detail"]}")
-            "stopped" -> tr("Stopped", "Остановлен", "Зупинено")
+                "Steam відмовив у вході (${s["detail"]})", pt = "A Steam recusou a entrada (${s["detail"]})", es = "Steam rechazó el inicio de sesión (${s["detail"]})")
+            "failed" -> tr("Failed: ${s["detail"]}", "Ошибка: ${s["detail"]}", "Помилка: ${s["detail"]}", pt = "Falha: ${s["detail"]}", es = "Error: ${s["detail"]}")
+            "stopped" -> tr("Stopped", "Остановлен", "Зупинено", pt = "Parado", es = "Detenido")
             else -> s["state"] ?: "?"
         }
     }
@@ -305,8 +305,8 @@ object SteamHost {
     fun start(ctx: Context, appId: Int, logPath: String?): String? {
         val lib = SteamRuntime.libDir(ctx) ?: return tr("The Steam client is not downloaded (Steam settings in the store).",
             "Клиент Steam не скачан (настройки Steam в магазине).",
-            "Клієнт Steam не завантажено (налаштування Steam у магазині).")
-        val (account, token) = credentials(ctx) ?: return tr("Not signed in to Steam.", "Нет входа в Steam.", "Немає входу в Steam.")
+            "Клієнт Steam не завантажено (налаштування Steam у магазині).", pt = "O cliente Steam não foi baixado (configurações da Steam na loja).", es = "El cliente Steam no se descarga (configuración de Steam en la tienda).")
+        val (account, token) = credentials(ctx) ?: return tr("Not signed in to Steam.", "Нет входа в Steam.", "Немає входу в Steam.", pt = "Não conectado ao Steam.", es = "No has iniciado sesión en Steam.")
         val steamId = SteamRuntimePackage.jwtSubject(token)?.toLongOrNull() ?: 0L
         if (alive(ctx)) {
             // Started with the app (its log is in the app's private files): what it wrote so far goes next to the
@@ -381,7 +381,7 @@ object SteamHost {
         var seenAlive = false
         var last = ""
         while (System.currentTimeMillis() < until) {
-            if (skipped()) return tr("Skipped.", "Пропущено.", "Пропущено.")
+            if (skipped()) return tr("Skipped.", "Пропущено.", "Пропущено.", pt = "Ignorado.", es = "Saltado.")
             val s = status(ctx)
             val alive = alive(ctx)
             if (alive) seenAlive = true
@@ -389,14 +389,14 @@ object SteamHost {
                 "ready" -> if (alive) return null
                 "failed", "login_failed", "stopped" -> return describe(ctx)
             }
-            if (seenAlive && !alive) return tr("The Steam host stopped.", "Хост Steam остановился.", "Хост Steam зупинився.")
+            if (seenAlive && !alive) return tr("The Steam host stopped.", "Хост Steam остановился.", "Хост Steam зупинився.", pt = "O host Steam parou.", es = "El servidor de Steam se detuvo.")
             // The stage for the game's screen; the host process itself takes a moment to appear.
-            val stage = if (!alive) tr("starting the Steam client…", "запуск клиента Steam…", "запуск клієнта Steam…") else describe(ctx)
+            val stage = if (!alive) tr("starting the Steam client…", "запуск клиента Steam…", "запуск клієнта Steam…", pt = "iniciando o cliente Steam…", es = "iniciando el cliente Steam…") else describe(ctx)
             if (onStage != null) { onStage(stage); last = stage }
             Thread.sleep(300)
         }
         return tr("The Steam host did not get ready in time (last: $last).", "Хост Steam не успел подготовиться (последний этап: $last).",
-            "Хост Steam не встиг підготуватися (останній етап: $last).")
+            "Хост Steam не встиг підготуватися (останній етап: $last).", pt = "O host Steam não ficou pronto a tempo (último estado: ${last}).", es = "El host de Steam no se preparó a tiempo (último: $last).")
     }
 
     /** The phone's trusted certificate authorities in one PEM file, for the client's HTTPS. */

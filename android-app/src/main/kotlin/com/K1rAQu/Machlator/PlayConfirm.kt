@@ -69,7 +69,7 @@ class PlayConfirm(
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 addView(TextView(activity).apply {
-                    text = tr("Start the game?", "Запустить игру?", "Запустити гру?")
+                    text = tr("Start the game?", "Запустить игру?", "Запустити гру?", pt = "Iniciar o jogo?", es = "¿Iniciar el juego?")
                     setTextColor(Ui.MUTED)
                     textSize = 13f
                     setPadding(0, dp(2), 0, 0)
@@ -83,14 +83,14 @@ class PlayConfirm(
         if (StoreJob.active != null) {
             body.addView(ui.body(tr("Downloads pause while the game runs and continue when you are back in the launcher.",
                 "Загрузки встанут на паузу, пока идёт игра, и продолжатся, когда вернётесь в лаунчер.",
-                "Завантаження стануть на паузу, поки йде гра, і продовжаться, коли повернетеся в лаунчер."), Ui.DIM, 12.5f)
+                "Завантаження стануть на паузу, поки йде гра, і продовжаться, коли повернетеся в лаунчер.", pt = "Os downloads são pausados enquanto o jogo é executado e continuam quando você volta ao inicializador.", es = "Las descargas se detienen mientras se ejecuta el juego y continúan cuando regresas al iniciador."), Ui.DIM, 12.5f)
                 .apply { setPadding(0, dp(8), 0, 0) })
         }
         body.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати"), Ui.MUTED) { dialog.dismiss() },
+            addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), Ui.MUTED) { dialog.dismiss() },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(ui.primary(tr("Play", "Играть", "Грати")) {
+            addView(ui.primary(tr("Play", "Играть", "Грати", pt = "Jogar", es = "Jugar")) {
                 // Once: the window takes a moment to go, and a second press in that moment started the game again.
                 if (started) return@primary
                 started = true
@@ -127,8 +127,8 @@ class PlayConfirm(
     private fun howItStarts(e: GameEntry): String {
         val prefs = activity.getSharedPreferences(GameLibrary.prefsName(e.id), android.content.Context.MODE_PRIVATE)
         val driverId = prefs.getString(LogStorage.KEY_VK_DRIVER, DriverStore.SYSTEM_ID) ?: DriverStore.SYSTEM_ID
-        val driver = if (driverId == DriverStore.SYSTEM_ID) tr("System", "Системный", "Системний")
-                     else DriverStore.find(activity, driverId)?.name ?: tr("System", "Системный", "Системний")
+        val driver = if (driverId == DriverStore.SYSTEM_ID) tr("System", "Системный", "Системний", pt = "Sistema", es = "Sistema")
+                     else DriverStore.find(activity, driverId)?.name ?: tr("System", "Системный", "Системний", pt = "Sistema", es = "Sistema")
         val upscaler = runCatching {
             val p = Properties()
             val f = File(GameLibrary.gameDir(activity, e.id), "live_settings.properties")
@@ -140,8 +140,8 @@ class PlayConfirm(
         // and its page hides it too.
         val hasUpscaler = MetalFxProbe.hasRun(GameLibrary.dataDir(activity, e.id))
         return listOf(
-            tr("Driver: ", "Драйвер: ", "Драйвер: ") + driver,
-            if (hasUpscaler) tr("MetalFX upscaler: ", "Апскейлер MetalFX: ", "Апскейлер MetalFX: ") + upLabel else "",
+            tr("Driver: ", "Драйвер: ", "Драйвер: ", pt = "Motorista:", es = "Conductor: ") + driver,
+            if (hasUpscaler) tr("MetalFX upscaler: ", "Апскейлер MetalFX: ", "Апскейлер MetalFX: ", pt = "Aprimorador MetalFX:", es = "Escalador de MetalFX: ") + upLabel else "",
             e.engine,
         ).filter { it.isNotEmpty() }.joinToString(" · ")
     }

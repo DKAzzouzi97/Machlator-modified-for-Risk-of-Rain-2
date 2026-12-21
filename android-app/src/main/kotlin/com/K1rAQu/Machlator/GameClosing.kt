@@ -49,16 +49,16 @@ object GameClosing {
         if (!recent(activity)) {
             Toast.makeText(activity, tr("A game is already running. Return to it from its notification and close it first.",
                 "Игра уже запущена. Вернитесь в неё через уведомление и сначала закройте её.",
-                "Гру вже запущено. Поверніться до неї через сповіщення і спочатку закрийте її."), Toast.LENGTH_LONG).show()
+                "Гру вже запущено. Поверніться до неї через сповіщення і спочатку закрийте її.", pt = "Um jogo já está em execução. Retorne a ele a partir da notificação e feche-o primeiro.", es = "Ya se está ejecutando un juego. Vuelva a él desde su notificación y ciérrelo primero."), Toast.LENGTH_LONG).show()
             return true
         }
         waiting = true
         val handler = Handler(Looper.getMainLooper())
         var over = false
-        val dialog = ui.busyDialog(activity, tr("Closing the previous game", "Закрытие предыдущей игры", "Закриття попередньої гри"),
+        val dialog = ui.busyDialog(activity, tr("Closing the previous game", "Закрытие предыдущей игры", "Закриття попередньої гри", pt = "Fechando o jogo anterior", es = "Cerrando el juego anterior"),
             tr("It is saving on its way out. This goes on by itself in a few seconds.",
                 "Она сохраняется перед выходом. Через несколько секунд всё продолжится само.",
-                "Вона зберігається перед виходом. За кілька секунд усе продовжиться само.")) { over = true; waiting = false }
+                "Вона зберігається перед виходом. За кілька секунд усе продовжиться само.", pt = "Está economizando ao sair. Isso acontece sozinho em alguns segundos.", es = "Está ahorrando en su salida. Esto sucede por sí solo en unos segundos.")) { over = true; waiting = false }
         dialog.setOnDismissListener { over = true; waiting = false }
         val until = android.os.SystemClock.elapsedRealtime() + WINDOW_MS
         val poll = object : Runnable {
@@ -78,7 +78,7 @@ object GameClosing {
                     runCatching { dialog.dismiss() }
                     Toast.makeText(activity, tr("The game is still running. Return to it from its notification, or try again a little later.",
                         "Игра всё ещё работает. Вернитесь в неё через уведомление или повторите чуть позже.",
-                        "Гра все ще працює. Поверніться до неї через сповіщення або повторіть трохи пізніше."), Toast.LENGTH_LONG).show()
+                        "Гра все ще працює. Поверніться до неї через сповіщення або повторіть трохи пізніше.", pt = "O jogo ainda está em execução. Volte pela notificação ou tente novamente mais tarde.", es = "El juego sigue funcionando. Vuelve a él desde la notificación o vuelve a intentarlo un poco más tarde."), Toast.LENGTH_LONG).show()
                     return
                 }
                 handler.postDelayed(this, POLL_MS)

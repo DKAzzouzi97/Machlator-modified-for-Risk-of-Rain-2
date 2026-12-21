@@ -63,29 +63,29 @@ class StoreTab(
         StoreListing.State.ARM, StoreListing.State.DECLARED -> null
         StoreListing.State.EON -> tr("eON: a Windows game with its own ARM64 translator, experimental",
             "eON: Windows-игра со своим переводчиком под ARM64, экспериментально",
-            "eON: Windows-гра зі своїм перекладачем під ARM64, експериментально") to Ui.WARN
+            "eON: Windows-гра зі своїм перекладачем під ARM64, експериментально", pt = "eON: um jogo para Windows com seu próprio tradutor ARM64, experimental", es = "eON: un juego de Windows con su propio traductor ARM64, experimental") to Ui.WARN
         StoreListing.State.INTEL -> tr("Intel only, needs Rosetta: will not run here", "Только Intel, нужна Rosetta: здесь не запустится",
-            "Лише Intel, потрібна Rosetta: тут не запуститься") to Ui.DANGER
+            "Лише Intel, потрібна Rosetta: тут не запуститься", pt = "Apenas Intel, precisa de Rosetta: não funcionará aqui", es = "Sólo Intel, necesita Rosetta: no se ejecutará aquí") to Ui.DANGER
         StoreListing.State.WRAPPER -> wrapperMark(wrapper ?: "Wine") to Ui.DANGER
         StoreListing.State.CONFLICT -> tr("The publisher says Apple silicon, the file in the store is Intel only",
             "Издатель указал Apple silicon, но файл в магазине только под Intel",
-            "Видавець вказав Apple silicon, але файл у магазині лише під Intel") to Ui.WARN
+            "Видавець вказав Apple silicon, але файл у магазині лише під Intel", pt = "A editora informa Apple Silicon, mas o arquivo na loja é apenas Intel", es = "El editor dice Apple Silicon, el archivo en la tienda es solo Intel") to Ui.WARN
         StoreListing.State.UNREAD -> tr("Could not be checked ($shop did not answer): installing checks it",
             "Проверить не удалось ($shop не ответил): проверится при установке",
-            "Перевірити не вдалося ($shop не відповів): перевіриться під час встановлення") to Ui.WARN
+            "Перевірити не вдалося ($shop не відповів): перевіриться під час встановлення", pt = "Não foi possível verificar (${shop} não respondeu): a instalação verifica", es = "No se pudo comprobar ($shop no respondió): la instalación lo comprueba") to Ui.WARN
         StoreListing.State.UNCLEAR -> tr("Which processor it is for could not be told: installing checks it",
             "Не удалось понять, для какого она процессора: проверится при установке",
-            "Не вдалося зрозуміти, для якого вона процесора: перевіриться під час встановлення") to Ui.WARN
+            "Не вдалося зрозуміти, для якого вона процесора: перевіриться під час встановлення", pt = "Não foi possível identificar o processador. A instalação fará a verificação", es = "No se sabe para qué procesador es: la instalación lo comprueba") to Ui.WARN
         StoreListing.State.NOT_OWNED -> tr("The account has no licence for the Mac files of this game", "У аккаунта нет лицензии на файлы этой игры под Mac",
-            "В облікового запису немає ліцензії на файли цієї гри під Mac") to Ui.DANGER
+            "В облікового запису немає ліцензії на файли цієї гри під Mac", pt = "A conta não tem licença para os arquivos Mac deste jogo", es = "La cuenta no tiene licencia para los archivos Mac de este juego.") to Ui.DANGER
         StoreListing.State.CASE_CLASH -> tr("Files whose names differ only in case: cannot be installed here",
-            "Файлы, чьи имена различаются только регистром: здесь не установить", "Файли, чиї назви відрізняються лише регістром: тут не встановити") to Ui.DANGER
+            "Файлы, чьи имена различаются только регистром: здесь не установить", "Файли, чиї назви відрізняються лише регістром: тут не встановити", pt = "Arquivos cujos nomes diferem apenas no caso: não podem ser instalados aqui", es = "Archivos cuyos nombres difieren sólo en caso: no se pueden instalar aquí") to Ui.DANGER
         StoreListing.State.NO_FILES -> tr("$shop gives no Mac files of this game", "$shop не даёт файлов этой игры под Mac",
-            "$shop не дає файлів цієї гри під Mac") to Ui.DANGER
+            "$shop не дає файлів цієї гри під Mac", pt = "${shop} não fornece arquivos Mac deste jogo", es = "$shop no proporciona archivos Mac de este juego") to Ui.DANGER
         StoreListing.State.NO_APP -> tr("There is no Mac app (.app) among the game's files", "Среди файлов игры нет приложения для Mac (.app)",
-            "Серед файлів гри немає застосунку для Mac (.app)") to Ui.DANGER
-        StoreListing.State.CHECKING -> (if (checking) tr("Being checked…", "Проверяется…", "Перевіряється…")
-            else tr("Not checked yet: installing checks it", "Ещё не проверена: проверится при установке", "Ще не перевірена: перевіриться під час встановлення")) to Ui.DIM
+            "Серед файлів гри немає застосунку для Mac (.app)", pt = "Não há app Mac (.app) entre os arquivos do jogo", es = "No hay ninguna aplicación para Mac (.app) entre los archivos del juego.") to Ui.DANGER
+        StoreListing.State.CHECKING -> (if (checking) tr("Being checked…", "Проверяется…", "Перевіряється…", pt = "Sendo verificado…", es = "Siendo revisado…")
+            else tr("Not checked yet: installing checks it", "Ещё не проверена: проверится при установке", "Ще не перевірена: перевіриться під час встановлення", pt = "Ainda não verificado: a instalação verifica", es = "Aún no comprobado: la instalación lo verifica")) to Ui.DIM
     }
 
     /** What may stand in the way of the online play of a game that runs ([StoreListing.notes]); "" for nothing. */
@@ -100,7 +100,7 @@ class StoreTab(
         }
         if (names.isEmpty()) return ""
         return tr("Uses ${names.joinToString(", ")}: online play may not work", "Использует ${names.joinToString(", ")}: сетевая игра может не работать",
-            "Використовує ${names.joinToString(", ")}: мережева гра може не працювати")
+            "Використовує ${names.joinToString(", ")}: мережева гра може не працювати", pt = "Usa ${names.joinToString(", ")}: partidas online podem não funcionar", es = "Utiliza ${names.joinToString(", ")}: el juego en línea puede no funcionar")
     }
 
     /** A game's lines beside its state: the mark, and for a game that may run what its online services mean here. */
@@ -113,10 +113,10 @@ class StoreTab(
         val all = SteamStore.showAll(activity)
         if (!all && hidden == 0) return
         host.addView(ui.ghost(if (all) tr("Show only games that run here (ARM64)", "Показывать только те, что запустятся (ARM64)",
-                "Показувати лише ті, що запустяться (ARM64)")
-            else tr("Show ", "Показать ещё ", "Показати ще ") + countText(hidden, "more Mac game that will not run here", "more Mac games that will not run here",
+                "Показувати лише ті, що запустяться (ARM64)", pt = "Mostrar apenas jogos executáveis aqui (ARM64)", es = "Mostrar solo juegos que se ejecutan aquí (ARM64)")
+            else tr("Show ", "Показать ещё ", "Показати ще ", pt = "Mostrar ", es = "Mostrar ") + countText(hidden, "more Mac game that will not run here", "more Mac games that will not run here",
                 "игру для Mac, несовместимую", "игры для Mac, несовместимые", "игр для Mac, несовместимых",
-                "гру для Mac, несумісну", "гри для Mac, несумісні", "ігор для Mac, несумісних"), Ui.MUTED) {
+                "гру для Mac, несумісну", "гри для Mac, несумісні", "ігор для Mac, несумісних", "jogo de Mac incompatível", "jogos de Mac incompatíveis", "juego de Mac incompatible", "juegos de Mac incompatibles"), Ui.MUTED) {
             SteamStore.setShowAll(activity, !all)
             renderRows(); renderGogRows(); renderEpicRows()
         }, full(14))
@@ -127,8 +127,8 @@ class StoreTab(
     private var epicWeb: android.webkit.WebView? = null  // Epic's sign-in page, the same way
 
     private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
-    private fun gb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024 * 1024)) + tr(" GB", " ГБ", " ГБ")
-    private fun mb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024)) + tr(" MB", " МБ", " МБ")
+    private fun gb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024 * 1024)) + tr(" GB", " ГБ", " ГБ", pt = "GB", es = " GB")
+    private fun mb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024)) + tr(" MB", " МБ", " МБ", pt = "MB", es = " MB")
     private fun full(top: Int = 8) = ui.full(View(activity), top)
 
     /** Called when the tab is shown and whenever the screen comes back. */
@@ -192,8 +192,8 @@ class StoreTab(
             SteamStore.Auth.BUSY -> renderWait(SteamStore.busyText, null)
             SteamStore.Auth.WAIT_APP -> renderWait(tr("Approve the sign-in in the Steam app on your phone, then come back here.",
                 "Подтвердите вход в приложении Steam на телефоне и вернитесь сюда.",
-                "Підтвердьте вхід у застосунку Steam на телефоні й поверніться сюди."), tr("Steam is waiting", "Steam ждёт подтверждения",
-                    "Steam чекає підтвердження"))
+                "Підтвердьте вхід у застосунку Steam на телефоні й поверніться сюди.", pt = "Aprove o login no aplicativo Steam em seu telefone e volte aqui.", es = "Aprueba el inicio de sesión en la aplicación Steam de tu teléfono y luego regresa aquí."), tr("Steam is waiting", "Steam ждёт подтверждения",
+                    "Steam чекає підтвердження", pt = "A Steam está aguardando", es = "Steam está esperando"))
             SteamStore.Auth.NEED_CODE -> renderCode()
             SteamStore.Auth.QR -> renderQr()
         }
@@ -211,20 +211,20 @@ class StoreTab(
         val shop = when (store) { 0 -> "Steam"; 1 -> "GOG"; else -> "Epic Games" }
         val name = when (store) { 0 -> SteamStore.account; 1 -> GogStore.account; else -> EpicStore.account } ?: shop
         val sub = when {
-            !signedIn -> tr("Your games that have a Mac build", "Ваши игры, у которых есть сборка для Mac", "Ваші ігри, у яких є збірка для Mac")
-            refreshing -> name + tr(" · reading the list…", " · читаю список…", " · читаю список…")
+            !signedIn -> tr("Your games that have a Mac build", "Ваши игры, у которых есть сборка для Mac", "Ваші ігри, у яких є збірка для Mac", pt = "Seus jogos com versão Mac", es = "Tus juegos que tienen una versión para Mac")
+            refreshing -> name + tr(" · reading the list…", " · читаю список…", " · читаю список…", pt = "· lendo a lista…", es = " · leyendo la lista…")
             else -> name
         }
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(ui.screenTitle(tr("Store", "Магазины", "Магазини"), sub, compact = ui.landscape), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(ui.screenTitle(tr("Store", "Магазины", "Магазини", pt = "Loja", es = "Tienda"), sub, compact = ui.landscape), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (signedIn) {
             val refresh = ui.iconButton(Icon.REFRESH, if (refreshing) Ui.DIM else Ui.TEXT) {
                 when (store) { 0 -> SteamStore.refresh(activity); 1 -> GogStore.refresh(activity); else -> EpicStore.refresh(activity) }
             }.apply {
-                contentDescription = tr("Read the list again", "Обновить список", "Оновити список")
+                contentDescription = tr("Read the list again", "Обновить список", "Оновити список", pt = "Ler a lista novamente", es = "Lee la lista nuevamente")
                 isEnabled = !refreshing
                 // While the list is being read the icon turns.
                 if (refreshing) {
@@ -244,32 +244,32 @@ class StoreTab(
             }
             row.addView(refresh, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
             if (steam) row.addView(ui.iconButton(Icon.SETTINGS, Ui.TEXT) { steamSettings() }.apply {
-                contentDescription = tr("Steam settings", "Настройки Steam", "Налаштування Steam")
+                contentDescription = tr("Steam settings", "Настройки Steam", "Налаштування Steam", pt = "Configurações da Steam", es = "Configuración de vapor")
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
             row.addView(ui.iconButton(Icon.LOGOUT, Ui.DANGER) {
                 AlertDialog.Builder(activity)
-                    .setTitle(tr("Sign out of $shop?", "Выйти из $shop?", "Вийти з $shop?"))
+                    .setTitle(tr("Sign out of $shop?", "Выйти из $shop?", "Вийти з $shop?", pt = "Sair de ${shop}?", es = "¿Cerrar sesión en $shop?"))
                     .setMessage(tr("The key of this device and the cached list are deleted. Installed games stay.",
                         "Ключ этого устройства и сохранённый список удаляются. Установленные игры остаются.",
-                        "Ключ цього пристрою і збережений список видаляються. Встановлені ігри залишаються."))
-                    .setPositiveButton(tr("Sign out", "Выйти", "Вийти")) { _, _ ->
+                        "Ключ цього пристрою і збережений список видаляються. Встановлені ігри залишаються.", pt = "A chave deste dispositivo e a lista em cache serão excluídas. Os jogos instalados permanecem.", es = "Se eliminan la clave de este dispositivo y la lista almacenada en caché. Los juegos instalados se quedan."))
+                    .setPositiveButton(tr("Sign out", "Выйти", "Вийти", pt = "Sair da conta", es = "Cerrar sesión")) { _, _ ->
                         if (steam) SteamStore.signOut(activity) else {
                             if (epic) EpicStore.signOut(activity) else GogStore.signOut(activity)
                             // The store's page remembers who signed in: forgotten too, so that another account can sign in.
                             runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
                         }
                     }
-                    .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null).show()
-            }.apply { contentDescription = tr("Sign out", "Выйти", "Вийти") }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
+                    .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null).show()
+            }.apply { contentDescription = tr("Sign out", "Выйти", "Вийти", pt = "Sair da conta", es = "Cerrar sesión") }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
         }
         return row
     }
 
     private fun errorCard(text: String, shop: String, details: () -> String): View {
         val p = ui.panel()
-        p.addView(ui.header("", tr("That did not work", "Не получилось", "Не вийшло")))
+        p.addView(ui.header("", tr("That did not work", "Не получилось", "Не вийшло", pt = "Isso não funcionou", es = "Eso no funcionó")))
         p.addView(ui.body(text, Ui.DANGER, 13f).apply { setTextIsSelectable(true) })
-        p.addView(ui.ghost(tr("Details", "Подробности", "Подробиці"), Ui.MUTED) {
+        p.addView(ui.ghost(tr("Details", "Подробности", "Подробиці", pt = "Detalhes", es = "Detalles"), Ui.MUTED) {
             AlertDialog.Builder(activity).setTitle(shop).setMessage(details().ifEmpty { "-" }).setPositiveButton("OK", null).show()
         }, full(10))
         return p
@@ -279,16 +279,16 @@ class StoreTab(
 
     private fun renderSignIn() {
         val p = ui.panel()
-        p.addView(ui.header("", tr("Sign in to Steam", "Вход в Steam", "Вхід у Steam")))
-        p.addView(ui.label(tr("Account name", "Имя аккаунта", "Ім'я облікового запису"), top = 0))
+        p.addView(ui.header("", tr("Sign in to Steam", "Вход в Steam", "Вхід у Steam", pt = "Entrar na Steam", es = "Iniciar sesión en Steam")))
+        p.addView(ui.label(tr("Account name", "Имя аккаунта", "Ім'я облікового запису", pt = "Nome da conta", es = "Nombre de cuenta"), top = 0))
         val name = ui.input(SteamStore.account ?: "", mono = false).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         p.addView(name)
-        p.addView(ui.label(tr("Password", "Пароль", "Пароль")))
+        p.addView(ui.label(tr("Password", "Пароль", "Пароль", pt = "Senha", es = "Contraseña")))
         val password = ui.input("", mono = false).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         p.addView(password)
-        p.addView(ui.primary(tr("Sign in", "Войти", "Увійти")) {
+        p.addView(ui.primary(tr("Sign in", "Войти", "Увійти", pt = "Entrar", es = "Iniciar sesión")) {
             val n = name.text.toString().trim()
             val pass = password.text.toString()
             if (n.isNotEmpty() && pass.isNotEmpty()) SteamStore.signInWithPassword(activity, n, pass)
@@ -301,8 +301,8 @@ class StoreTab(
                 "пользоваться таким — на ваш риск.",
             "Пароль іде в Steam шифрованим з'єднанням і не зберігається; лаунчер зберігає лише ключ, який Steam видає " +
             "цьому пристрою, доки ви не вийдете. Угода Steam сторонніх клієнтів не передбачає: користуватися таким — на " +
-            "ваш ризик."), Ui.DIM, 12f))
-        p.addView(ui.ghost(tr("With a QR code from another device", "По QR-коду с другого устройства", "За QR-кодом з іншого пристрою"), Ui.MUTED) {
+            "ваш ризик.", pt = "A senha vai para o Steam por meio de uma conexão criptografada e não é salva; o lançador mantém apenas ", es = "La contraseña va a Steam a través de una conexión cifrada y no se guarda; el lanzador mantiene solo "), Ui.DIM, 12f))
+        p.addView(ui.ghost(tr("With a QR code from another device", "По QR-коду с другого устройства", "За QR-кодом з іншого пристрою", pt = "Com código QR de outro dispositivo", es = "Con un código QR de otro dispositivo"), Ui.MUTED) {
             SteamStore.signInWithQr(activity)
         }, full(12))
         body.addView(p, ui.panelLp())
@@ -310,41 +310,41 @@ class StoreTab(
 
     private fun renderWait(text: String, title: String?) {
         val p = ui.panel()
-        p.addView(ui.header("", title ?: tr("Sign in to Steam", "Вход в Steam", "Вхід у Steam")))
+        p.addView(ui.header("", title ?: tr("Sign in to Steam", "Вход в Steam", "Вхід у Steam", pt = "Entrar na Steam", es = "Iniciar sesión en Steam")))
         p.addView(ui.body(text, Ui.TEXT, 14f))
-        p.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати"), Ui.MUTED) { SteamStore.cancelSignIn() }, full(14))
+        p.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), Ui.MUTED) { SteamStore.cancelSignIn() }, full(14))
         body.addView(p, ui.panelLp())
     }
 
     private fun renderCode() {
         val p = ui.panel()
         p.addView(ui.header("", if (SteamStore.codeWasWrong) tr("That code did not fit, once more", "Код не подошёл, ещё раз",
-            "Код не підійшов, ще раз") else tr("Steam Guard code", "Код Steam Guard",
-            "Код Steam Guard")))
+            "Код не підійшов, ще раз", pt = "O código não foi aceito. Tente novamente.", es = "Ese código no encajaba, una vez más.") else tr("Steam Guard code", "Код Steam Guard",
+            "Код Steam Guard", pt = "Código Steam Guard", es = "Código de protección de vapor")))
         p.addView(ui.body(if (SteamStore.codeMailedTo.isEmpty()) tr("The code the Steam app shows (Steam Guard).", "Код из приложения Steam (Steam Guard).",
-            "Код із застосунку Steam (Steam Guard).")
-            else tr("The code Steam mailed to ", "Код, который Steam отправил на ", "Код, який Steam надіслав на ") + SteamStore.codeMailedTo))
+            "Код із застосунку Steam (Steam Guard).", pt = "O código exibido no app Steam (Steam Guard).", es = "El código que muestra la aplicación Steam (Steam Guard).")
+            else tr("The code Steam mailed to ", "Код, который Steam отправил на ", "Код, який Steam надіслав на ", pt = "O código enviado pela Steam por e-mail para ", es = "El código que Steam envió por correo ") + SteamStore.codeMailedTo))
         val field = ui.input("", mono = true).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         p.addView(field, full(10))
         p.addView(ui.row(
-            ui.ghost(tr("Cancel", "Отмена", "Скасувати"), Ui.MUTED) { SteamStore.cancelSignIn() },
-            ui.primary(tr("Continue", "Продолжить", "Продовжити")) { if (field.text.toString().isNotBlank()) SteamStore.submitCode(field.text.toString()) },
+            ui.ghost(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), Ui.MUTED) { SteamStore.cancelSignIn() },
+            ui.primary(tr("Continue", "Продолжить", "Продовжити", pt = "Continuar", es = "Continuar")) { if (field.text.toString().isNotBlank()) SteamStore.submitCode(field.text.toString()) },
         ))
         body.addView(p, ui.panelLp())
     }
 
     private fun renderQr() {
         val p = ui.panel()
-        p.addView(ui.header("", tr("Sign in with a QR code", "Вход по QR-коду", "Вхід за QR-кодом")))
+        p.addView(ui.header("", tr("Sign in with a QR code", "Вход по QR-коду", "Вхід за QR-кодом", pt = "Entrar com código QR", es = "Inicia sesión con un código QR")))
         // The address is not opened on this phone: the Steam app refuses a sign-in opened that way (tried, 0.1.34).
         p.addView(ui.body(tr("Scan the code with the Steam app on another device (Steam Guard → scan a QR code). The code is " +
             "replaced about every half minute; the page follows it.",
             "Отсканируйте код приложением Steam на другом устройстве (Steam Guard → сканировать QR-код). Код меняется " +
                 "примерно раз в полминуты; страница обновляется сама.",
             "Відскануйте код застосунком Steam на іншому пристрої (Steam Guard → сканувати QR-код). Код змінюється " +
-            "приблизно раз на пів хвилини; сторінка оновлюється сама.")))
+            "приблизно раз на пів хвилини; сторінка оновлюється сама.", pt = "Digitalize o código com o aplicativo Steam em outro dispositivo (Steam Guard → digitalize um código QR). O código é ", es = "Escanea el código con la aplicación Steam en otro dispositivo (Steam Guard → escanea un código QR). El código es ")))
         SteamStore.qrUrl?.let { QrCode.encode(it) }?.let { code ->
             val quiet = 4
             val side = code.size + 2 * quiet
@@ -355,7 +355,7 @@ class StoreTab(
             p.addView(ImageView(activity).apply { setImageBitmap(Bitmap.createScaledBitmap(bmp, px, px, false)) },
                 LinearLayout.LayoutParams(px, px).apply { topMargin = dp(14); gravity = Gravity.CENTER_HORIZONTAL })
         }
-        p.addView(ui.ghost(tr("Back to the name and password", "Назад к логину и паролю", "Назад до логіна й пароля"), Ui.MUTED) { SteamStore.cancelSignIn() }, full(14))
+        p.addView(ui.ghost(tr("Back to the name and password", "Назад к логину и паролю", "Назад до логіна й пароля", pt = "Voltar para o nome e senha", es = "Volver al nombre y contraseña"), Ui.MUTED) { SteamStore.cancelSignIn() }, full(14))
         body.addView(p, ui.panelLp())
     }
 
@@ -366,14 +366,14 @@ class StoreTab(
             if (!SteamStore.refreshing && SteamStore.error == null) SteamStore.refresh(activity)
             val wait = ui.panel()
             wait.addView(ui.body(if (SteamStore.refreshing) tr("Reading the list of your games from Steam…", "Читаю список ваших игр из Steam…",
-                "Читаю список ваших ігор зі Steam…")
-                else tr("The list has not been read yet.", "Список ещё не читался.", "Список ще не читався."), Ui.TEXT, 14f))
+                "Читаю список ваших ігор зі Steam…", pt = "Lendo sua lista de jogos da Steam…", es = "Leyendo la lista de tus juegos de Steam…")
+                else tr("The list has not been read yet.", "Список ещё не читался.", "Список ще не читався.", pt = "A lista ainda não foi lida.", es = "La lista aún no ha sido leída."), Ui.TEXT, 14f))
             body.addView(wait, ui.panelLp())
             return
         }
         val list = ui.panel()
         val search = ui.input(query, mono = false).apply {
-            hint = tr("Search by name", "Поиск по названию", "Пошук за назвою")
+            hint = tr("Search by name", "Поиск по названию", "Пошук за назвою", pt = "Pesquisar por nome", es = "Buscar por nombre")
             setHintTextColor(Ui.DIM)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             addTextChangedListener(object : TextWatcher {
@@ -411,16 +411,16 @@ class StoreTab(
         val done = when (store) { 0 -> SteamStore.archDone; 1 -> GogStore.archDone; else -> EpicStore.archDone }
         val total = when (store) { 0 -> SteamStore.archTotal; 1 -> GogStore.archTotal; else -> EpicStore.archTotal }
         host.addView(ui.body(tr("Looking for games that run here: $done of $total…", "Ищу игры, которые здесь запустятся: $done из $total…",
-            "Шукаю ігри, які тут запустяться: $done із $total…"), Ui.DIM, 12f).apply { setPadding(0, dp(8), 0, 0) })
+            "Шукаю ігри, які тут запустяться: $done із $total…", pt = "Procurando jogos que rodam aqui: ${done} de ${total}…", es = "Buscando juegos que se ejecutan aquí: $done de $total…"), Ui.DIM, 12f).apply { setPadding(0, dp(8), 0, 0) })
     }
 
     /** What an empty list says: the look is still running, nothing was found for the search, or there is nothing to show. */
     private fun emptyText(running: Boolean): String = when {
-        query.isNotBlank() -> tr("Nothing found for “$query”.", "По запросу «$query» ничего не найдено.", "За запитом «$query» нічого не знайдено.")
-        running -> tr("No game found yet.", "Пока ни одной игры не найдено.", "Поки жодної гри не знайдено.")
-        SteamStore.showAll(activity) -> tr("The account has no games for Mac.", "На аккаунте нет игр для Mac.", "В обліковому записі немає ігор для Mac.")
+        query.isNotBlank() -> tr("Nothing found for “$query”.", "По запросу «$query» ничего не найдено.", "За запитом «$query» нічого не знайдено.", pt = "Nada encontrado para “${query}”.", es = "No se encontró nada para “$query”.")
+        running -> tr("No game found yet.", "Пока ни одной игры не найдено.", "Поки жодної гри не знайдено.", pt = "Nenhum jogo encontrado ainda.", es = "Aún no se ha encontrado ningún juego.")
+        SteamStore.showAll(activity) -> tr("The account has no games for Mac.", "На аккаунте нет игр для Mac.", "В обліковому записі немає ігор для Mac.", pt = "A conta não tem jogos para Mac.", es = "La cuenta no tiene juegos para Mac.")
         else -> tr("The account has no games with an arm64 Mac build.", "На аккаунте нет игр со сборкой для Mac под arm64.",
-            "В обліковому записі немає ігор зі збіркою для Mac під arm64.")
+            "В обліковому записі немає ігор зі збіркою для Mac під arm64.", pt = "A conta não tem jogos com versão Mac arm64.", es = "La cuenta no tiene juegos con una versión arm64 para Mac.")
     }
 
     /**
@@ -450,7 +450,7 @@ class StoreTab(
             val addOns = SteamStore.addOnsOf(g).size
             val sub = listOfNotNull(
                 if (g.macBytes > 0) gb(g.macBytes) else null,
-                if (addOns > 0) countText(addOns, "add-on", "add-ons", "дополнение", "дополнения", "дополнений", "доповнення", "доповнення", "доповнень") else null,
+                if (addOns > 0) countText(addOns, "add-on", "add-ons", "дополнение", "дополнения", "дополнений", "доповнення", "доповнення", "доповнень", "complemento", "complementos", "complemento", "complementos") else null,
             ).joinToString(" · ")
             host.addView(ui.divider(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(10) })
             host.addView(row("steam", g.appId.toString(), g.name, sub, listOfNotNull(g.pictureUrl),
@@ -465,7 +465,7 @@ class StoreTab(
     private fun moreRows(host: LinearLayout, count: Int) {
         if (count > MAX_ROWS) host.addView(ui.body(tr("${count - MAX_ROWS} more: narrow the search to see them.",
             "Ещё ${count - MAX_ROWS}: уточните поиск, чтобы увидеть.",
-            "Ще ${count - MAX_ROWS}: уточніть пошук, щоб побачити."), Ui.DIM, 12f).apply { setPadding(0, dp(12), 0, 0) })
+            "Ще ${count - MAX_ROWS}: уточніть пошук, щоб побачити.", pt = "${count - MAX_ROWS} mais: restrinja a pesquisa para vê-los.", es = "${count - MAX_ROWS} más: acota la búsqueda para verlos."), Ui.DIM, 12f).apply { setPadding(0, dp(12), 0, 0) })
     }
 
     /**
@@ -475,7 +475,7 @@ class StoreTab(
     private fun row(shop: String, id: String, name: String, sub: String, pictures: List<String>, folder: File,
                     installed: List<StoreInstalls.Rec>, marks: List<Pair<String, Int>> = emptyList(), greyed: Boolean = false,
                     manage: (() -> Unit)? = null, manageIcon: Icon = Icon.COMPONENTS,
-                    manageText: String = tr("Installed; add-ons and language", "Установлена; дополнения и язык", "Встановлено; доповнення і мова"),
+                    manageText: String = tr("Installed; add-ons and language", "Установлена; дополнения и язык", "Встановлено; доповнення і мова", pt = "Instalado; complementos e idioma", es = "Instalado; complementos e idioma"),
                     install: () -> Unit): View {
         val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(TextView(activity).apply {
@@ -494,7 +494,7 @@ class StoreTab(
         val action: View = when {
             mine -> ui.iconButton(Icon.DOWNLOAD, Ui.ACCENT) { openDownloads() }.apply {
                 background = RoundDrawable(Ui.ACCENT_SOFT, Ui.ACCENT, dp(1).toFloat(), dp(22).toFloat())
-                contentDescription = tr("In downloads", "В загрузках", "У завантаженнях")
+                contentDescription = tr("In downloads", "В загрузках", "У завантаженнях", pt = "Em downloads", es = "En descargas")
             }
             // Installed. Where the game has add-ons or language packs, the button opens their choice (what is missing
             // is downloaded); up to 0.2.94 that was a touch on the tick, which nobody took for a button.
@@ -504,14 +504,14 @@ class StoreTab(
             }
             here -> ui.iconButton(Icon.CHECK, Ui.OK, filled = false) {}.apply {
                 isClickable = false
-                contentDescription = tr("Installed", "Установлена", "Встановлено")
+                contentDescription = tr("Installed", "Установлена", "Встановлено", pt = "Instalado", es = "Instalado")
             }
             else -> ui.iconButton(Icon.DOWNLOAD, if (preparing == key) Ui.DIM else Ui.TEXT) { install() }.apply {
                 // Also for a game that will not run: the touch reads its files anew and shows what was found (user,
                 // 2026-12-15); nothing is downloaded before the player says so there.
                 isEnabled = preparing.isEmpty()
                 alpha = if (isEnabled || preparing == key) 1f else 0.4f
-                contentDescription = tr("Install", "Установить", "Встановити")
+                contentDescription = tr("Install", "Установить", "Встановити", pt = "Instalar", es = "Instalar")
             }
         }
         return LinearLayout(activity).apply {
@@ -531,29 +531,29 @@ class StoreTab(
     private fun plain(why: String?): String = when {
         why == null -> "?"
         why.contains("no macOS depot") || why.contains("no files to download") && why.contains("no public manifest") ->
-            tr("The store has no files of this game for Mac.", "В магазине нет файлов этой игры под Mac.", "У магазині немає файлів цієї гри під Mac.")
+            tr("The store has no files of this game for Mac.", "В магазине нет файлов этой игры под Mac.", "У магазині немає файлів цієї гри під Mac.", pt = "A loja não tem arquivos Mac deste jogo.", es = "La tienda no tiene archivos de este juego para Mac.")
         why.contains("Steam did not answer about") -> tr("Steam did not answer in time. Try again in a minute.",
-            "Steam не ответил вовремя. Попробуйте ещё раз через минуту.", "Steam не відповів вчасно. Спробуйте ще раз за хвилину.") + "\n\n$why"
+            "Steam не ответил вовремя. Попробуйте ещё раз через минуту.", "Steam не відповів вчасно. Спробуйте ще раз за хвилину.", pt = "A Steam não respondeu a tempo. Tente novamente em um minuto.", es = "Steam no respondió a tiempo. Inténtalo de nuevo en un minuto.") + "\n\n$why"
         why.contains("not owned") -> tr("The account has no licence for the Mac files of this game.", "У аккаунта нет лицензии на файлы этой игры под Mac.",
-            "В облікового запису немає ліцензії на файли цієї гри під Mac.")
+            "В облікового запису немає ліцензії на файли цієї гри під Mac.", pt = "A conta não tem licença para os arquivos Mac deste jogo.", es = "La cuenta no tiene licencia para los archivos Mac de este juego.")
         why.contains("GOG has no Mac build") || why.contains("no public Mac build") ->
             tr("GOG has no Mac build of this game that can be installed file by file (only an installer package, or none).",
                 "У GOG нет сборки этой игры под Mac, которую можно поставить по файлам (только пакет-установщик или ничего).",
-                "У GOG немає збірки цієї гри під Mac, яку можна поставити по файлах (лише пакет-встановлювач або нічого).")
+                "У GOG немає збірки цієї гри під Mac, яку можна поставити по файлах (лише пакет-встановлювач або нічого).", pt = "GOG não possui uma versão Mac deste jogo que possa ser instalada arquivo por arquivo (apenas um pacote de instalação ou nenhum).", es = "GOG no tiene una versión para Mac de este juego que pueda instalarse archivo por archivo (solo un paquete de instalación o ninguno).")
         why.contains("Epic has no Mac build") -> tr("Epic has no Mac build of this game.", "У Epic нет сборки этой игры под Mac.",
-            "В Epic немає збірки цієї гри під Mac.")
+            "В Epic немає збірки цієї гри під Mac.", pt = "A Epic não tem versão deste jogo para Mac.", es = "Epic no tiene una versión para Mac de este juego.")
         why.contains("old JSON form") -> tr("This game's Mac build is described in an old form this version cannot read yet.",
             "Сборка этой игры под Mac описана в старом формате, который эта версия пока не читает.",
-            "Збірку цієї гри під Mac описано у старому форматі, який ця версія поки не читає.") + "\n\n$why"
+            "Збірку цієї гри під Mac описано у старому форматі, який ця версія поки не читає.", pt = "A versão Mac deste jogo usa um formato antigo que esta versão ainda não consegue ler.", es = "La versión para Mac de este juego se describe en un formato antiguo que esta versión aún no puede leer.") + "\n\n$why"
         why.contains("two files differ only in case") -> tr("The game has files whose names differ only in the case of letters; the phone's storage cannot hold both.",
             "В игре есть файлы, чьи имена различаются только регистром букв; память телефона не может хранить оба.",
-            "У грі є файли, чиї назви відрізняються лише регістром літер; пам'ять телефона не може зберігати обидва.") + "\n\n$why"
+            "У грі є файли, чиї назви відрізняються лише регістром літер; пам'ять телефона не може зберігати обидва.", pt = "O jogo tem arquivos cujos nomes diferem apenas por maiúsculas e minúsculas. O armazenamento do telefone não comporta ambos.", es = "El juego tiene archivos cuyos nombres difieren sólo en el caso de las letras; el almacenamiento del teléfono no puede contener ambos.") + "\n\n$why"
         else -> why
     }
 
     private fun folderUsable(parent: File): Boolean {
         val why = DmgInstallUi.folderProblem(parent) ?: return true
-        AlertDialog.Builder(activity).setTitle(tr("This folder cannot be used", "Эту папку использовать нельзя", "Цю папку використати не можна"))
+        AlertDialog.Builder(activity).setTitle(tr("This folder cannot be used", "Эту папку использовать нельзя", "Цю папку використати не можна", pt = "Esta pasta não pode ser usada", es = "Esta carpeta no se puede utilizar"))
             .setMessage("${parent.absolutePath}: $why").setPositiveButton("OK", null).show()
         return false
     }
@@ -564,16 +564,16 @@ class StoreTab(
     private var prepCancel: (() -> Unit)? = null
 
     private fun stageText(p: StorePrep): String = when (p.stage) {
-        StorePrep.Stage.CONNECT -> tr("Connecting to the store…", "Соединяюсь с магазином…", "З'єднуюся з магазином…")
-        StorePrep.Stage.FILE_LISTS -> tr("Getting the list of files…", "Получаю список файлов…", "Отримую список файлів…") +
-            if (p.total > 1) tr(" ${p.done} of ${p.total} parts", " частей: ${p.done} из ${p.total}", " частин: ${p.done} із ${p.total}") else ""
+        StorePrep.Stage.CONNECT -> tr("Connecting to the store…", "Соединяюсь с магазином…", "З'єднуюся з магазином…", pt = "Conectando à loja…", es = "Conectándose a la tienda…")
+        StorePrep.Stage.FILE_LISTS -> tr("Getting the list of files…", "Получаю список файлов…", "Отримую список файлів…", pt = "Obtendo a lista de arquivos…", es = "Obteniendo la lista de archivos...") +
+            if (p.total > 1) tr(" ${p.done} of ${p.total} parts", " частей: ${p.done} из ${p.total}", " частин: ${p.done} із ${p.total}", pt = "${p.done} de peças ${p.total}", es = " Piezas ${p.done} de ${p.total}") else ""
         StorePrep.Stage.PROCESSOR -> tr("Checking whether there is an arm64 build…", "Проверяю, есть ли версия для arm64…",
-            "Перевіряю, чи є версія для arm64…")
+            "Перевіряю, чи є версія для arm64…", pt = "Verificando se existe uma compilação arm64…", es = "Comprobando si hay una compilación arm64...")
         StorePrep.Stage.EXISTING -> if (p.total > 0) tr("Checking already downloaded files: ${p.done} of ${p.total}…",
             "Проверяю уже скачанные файлы: ${p.done} из ${p.total}…",
-            "Перевіряю вже завантажені файли: ${p.done} із ${p.total}…") else tr("Checking already downloaded files…", "Проверяю уже скачанные файлы…",
-                "Перевіряю вже завантажені файли…")
-        StorePrep.Stage.ROOM -> tr("Calculating the space needed…", "Считаю место…", "Рахую місце…")
+            "Перевіряю вже завантажені файли: ${p.done} із ${p.total}…", pt = "Verificando arquivos já baixados: ${p.done} de ${p.total}…", es = "Comprobando archivos ya descargados: ${p.done} de ${p.total}…") else tr("Checking already downloaded files…", "Проверяю уже скачанные файлы…",
+                "Перевіряю вже завантажені файли…", pt = "Verificando arquivos já baixados…", es = "Comprobando archivos ya descargados...")
+        StorePrep.Stage.ROOM -> tr("Calculating the space needed…", "Считаю место…", "Рахую місце…", pt = "Calculando o espaço necessário…", es = "Calculando el espacio necesario...")
     }
 
     /**
@@ -595,7 +595,7 @@ class StoreTab(
             addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
         }
         body.addView(line, full(4))
-        body.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати"), Ui.MUTED) { onCancel() }, full(16))
+        body.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), Ui.MUTED) { onCancel() }, full(16))
         val dialog = Dialog(activity).apply {
             requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
             setContentView(FrameLayout(activity).apply {
@@ -665,7 +665,7 @@ class StoreTab(
             renderRows()
             renderGogRows()
             renderEpicRows()
-            if (!ok) AlertDialog.Builder(activity).setTitle(tr("Cannot be installed", "Установить не получится", "Встановити не вийде"))
+            if (!ok) AlertDialog.Builder(activity).setTitle(tr("Cannot be installed", "Установить не получится", "Встановити не вийде", pt = "Não pode ser instalado", es = "No se puede instalar"))
                 .setMessage(plain(why)).setPositiveButton("OK", null).show()
             else show()
         }
@@ -701,12 +701,12 @@ class StoreTab(
         // of their own had one, the rest were a line of names). One with files of its own is downloaded when ticked.
         // One without is part of the game's files and is unlocked by owning it: its tick is set and cannot be taken off.
         if (addOns.isNotEmpty()) {
-            content.addView(ui.label(tr("Add-ons", "Дополнения", "Доповнення"), top = 4))
+            content.addView(ui.label(tr("Add-ons", "Дополнения", "Доповнення", pt = "Complementos", es = "Complementos"), top = 4))
             for ((a, bytes) in addOns.sortedBy { it.first.name.lowercase() }) {
                 if (bytes > 0) {
                     content.addView(ui.check(a.name, gb(bytes), a.appId in picked) { on -> if (on) picked += a.appId else picked -= a.appId })
                 } else {
-                    content.addView(ui.check(a.name, tr("in the game's own files", "в файлах самой игры", "у файлах самої гри"), true) {}.apply {
+                    content.addView(ui.check(a.name, tr("in the game's own files", "в файлах самой игры", "у файлах самої гри", pt = "nos próprios arquivos do jogo", es = "en los propios archivos del juego"), true) {}.apply {
                         isEnabled = false
                         alpha = 0.6f
                     })
@@ -714,8 +714,8 @@ class StoreTab(
             }
         }
         if (languages.isNotEmpty()) {
-            content.addView(ui.label(tr("Language pack", "Языковой пакет", "Мовний пакет")))
-            val options = listOf(tr("English only", "Только английский", "Лише англійська")) + languages
+            content.addView(ui.label(tr("Language pack", "Языковой пакет", "Мовний пакет", pt = "Pacote de idiomas", es = "Paquete de idiomas")))
+            val options = listOf(tr("English only", "Только английский", "Лише англійська", pt = "Somente inglês", es = "solo ingles")) + languages
             content.addView(ui.select(options, (languages.indexOf(language) + 1).coerceAtLeast(0)) { i -> language = if (i == 0) "" else languages[i - 1] }.first)
         }
         val changes = addOns.any { it.second > 0 } || languages.isNotEmpty()
@@ -723,18 +723,18 @@ class StoreTab(
             .setTitle(game.name)
             .setView(android.widget.ScrollView(activity).apply { addView(content) })
         if (changes) {
-            b.setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
-            b.setPositiveButton(tr("Next", "Далее", "Далі")) { _, _ ->
+            b.setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
+            b.setPositiveButton(tr("Next", "Далее", "Далі", pt = "Próximo", es = "Siguiente")) { _, _ ->
                 SteamStore.saveChoice(activity, game, SteamDownload.Choice(addOns.map { it.first }.filter { it.appId in picked }, language))
                 askInstall(game, into)
             }
         } else {
             // Nothing to choose: for a game not installed yet the window is one step of the installation, for an
             // installed one it only shows what the game has.
-            if (installedHere(game)) b.setPositiveButton(tr("Close", "Закрыть", "Закрити"), null)
+            if (installedHere(game)) b.setPositiveButton(tr("Close", "Закрыть", "Закрити", pt = "Fechar", es = "Cerrar"), null)
             else {
-                b.setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
-                b.setPositiveButton(tr("Next", "Далее", "Далі")) { _, _ -> askInstall(game, into) }
+                b.setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
+                b.setPositiveButton(tr("Next", "Далее", "Далі", pt = "Próximo", es = "Siguiente")) { _, _ -> askInstall(game, into) }
             }
         }
         b.show()
@@ -755,13 +755,13 @@ class StoreTab(
         render()
         val game = SteamStore.games.firstOrNull { it.appId == appId }
         val why = when {
-            SteamStore.auth != SteamStore.Auth.SIGNED_IN -> tr("Sign in to Steam first.", "Сначала войдите в Steam.", "Спочатку увійдіть у Steam.")
+            SteamStore.auth != SteamStore.Auth.SIGNED_IN -> tr("Sign in to Steam first.", "Сначала войдите в Steam.", "Спочатку увійдіть у Steam.", pt = "Entre primeiro na Steam.", es = "Primero inicia sesión en Steam.")
             game == null -> tr("Steam's list does not have this game: read the list again.", "В списке Steam этой игры нет: обновите список.",
-                "У списку Steam цієї гри немає: оновіть список.")
+                "У списку Steam цієї гри немає: оновіть список.", pt = "A lista da Steam não contém este jogo. Leia a lista novamente.", es = "La lista de Steam no tiene este juego: lee la lista nuevamente.")
             SteamStore.addOnsOf(game).isEmpty() && SteamStore.languagesOf(game).isEmpty() ->
                 tr("The account has no add-ons for this game, and the game has no language packs.",
                     "На аккаунте нет дополнений для этой игры, языковых пакетов у неё тоже нет.",
-                    "В обліковому записі немає доповнень для цієї гри, мовних пакетів у неї теж немає.")
+                    "В обліковому записі немає доповнень для цієї гри, мовних пакетів у неї теж немає.", pt = "A conta não tem complementos para este jogo, e o jogo não tem pacotes de idioma.", es = "La cuenta no tiene complementos para este juego y el juego no tiene paquetes de idiomas.")
             else -> null
         }
         if (why != null) {
@@ -783,7 +783,7 @@ class StoreTab(
                         confirmInstall(game.name, p!!.plan, p.exe, p.wrapper, p.room, p.free, p.remaining,
                             tr("A game protected by Steam's DRM wrapper will download but not start; the wrapper is not removed.",
                                 "Игра, защищённая обёрткой Steam DRM, загрузится, но не запустится; обёртка не снимается.",
-                                "Гра, захищена обгорткою Steam DRM, завантажиться, але не запуститься; обгортка не знімається."),
+                                "Гра, захищена обгорткою Steam DRM, завантажиться, але не запуститься; обгортка не знімається.", pt = "Um jogo protegido pelo wrapper DRM do Steam será baixado, mas não será iniciado; o invólucro não é removido.", es = "Un juego protegido por el contenedor DRM de Steam se descargará pero no se iniciará; el envoltorio no se quita."),
                             start = { SteamStore.start(activity, p) }, another = { askInstall(game, it) })
                     }
                 }
@@ -802,9 +802,9 @@ class StoreTab(
                 "Проверить файлы игры? Они сравниваются со списком GOG, для большой игры это несколько минут. Потом лаунчер " +
                     "скажет, сколько нужно скачать заново; сохранения не затрагиваются.",
                 "Перевірити файли гри? Вони порівнюються зі списком GOG, для великої гри це кілька хвилин. Потім лаунчер " +
-                    "скаже, скільки треба завантажити заново; збереження не зачіпаються."))
-            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
-            .setPositiveButton(tr("Check", "Проверить", "Перевірити")) { _, _ -> askInstallGog(game, null) }
+                    "скаже, скільки треба завантажити заново; збереження не зачіпаються.", pt = "Verifique os arquivos do jogo? Eles são comparados com a lista do GOG, que leva alguns minutos para um jogo grande. ", es = "¿Revisar los archivos del juego? Se comparan con la lista de GOG, que tarda unos minutos para un juego grande. "))
+            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
+            .setPositiveButton(tr("Check", "Проверить", "Перевірити", pt = "Verificar", es = "comprobar")) { _, _ -> askInstallGog(game, null) }
             .show()
     }
 
@@ -829,7 +829,7 @@ class StoreTab(
     /** How a Windows game in a wrapper is marked in the lists. */
     private fun wrapperMark(kind: String): String =
         tr("Windows game in a $kind wrapper: will not run", "Windows-игра в обёртке $kind: не запустится",
-            "Windows-гра в обгортці $kind: не запуститься")
+            "Windows-гра в обгортці $kind: не запуститься", pt = "Jogo Windows em um encapsulador ${kind}: não será executado", es = "Juego de Windows en un contenedor $kind: no se ejecutará")
 
     private fun confirmInstall(title: String, plan: StoreDownload.Plan, exe: StoreDownload.Executable?, wrapper: WrapperCheck.Found?,
                                room: Long, free: Long, remaining: Long,
@@ -851,17 +851,17 @@ class StoreTab(
         when {
             tryWrapper -> line(tr("A Windows game in an eON wrapper that has its own arm64 translator. It may run, but support for such games is experimental.",
                 "Windows-игра в обёртке eON, у которой есть свой переводчик под arm64. Может запуститься, но поддержка таких игр экспериментальная.",
-                "Windows-гра в обгортці eON, яка має власний перекладач під arm64. Може запуститися, але підтримка таких ігор експериментальна."), Ui.WARN)
+                "Windows-гра в обгортці eON, яка має власний перекладач під arm64. Може запуститися, але підтримка таких ігор експериментальна.", pt = "Um jogo do Windows em um wrapper eON que possui seu próprio tradutor arm64. Pode funcionar, mas o suporte para esses jogos é experimental.", es = "Un juego de Windows en un contenedor eON que tiene su propio traductor arm64. Puede que se ejecute, pero la compatibilidad con este tipo de juegos es experimental."), Ui.WARN)
             // A second check beside the executable's: an arm64 executable may be the wrapper itself.
             wrapper != null -> line(tr("A Windows game in an ${wrapper.kind} wrapper (or Cider / Wine): Machlator will not run it. " +
                 "Found: ${wrapper.evidence.joinToString("; ")}",
                 "Windows-игра в обёртке ${wrapper.kind} (или Cider / Wine): Machlator её не запустит. Найдено: ${wrapper.evidence.joinToString("; ")}",
-                "Windows-гра в обгортці ${wrapper.kind} (або Cider / Wine): Machlator її не запустить. Знайдено: ${wrapper.evidence.joinToString("; ")}"), Ui.DANGER)
+                "Windows-гра в обгортці ${wrapper.kind} (або Cider / Wine): Machlator її не запустить. Знайдено: ${wrapper.evidence.joinToString("; ")}", pt = "Um jogo do Windows em um wrapper ${wrapper.kind} (ou Cider/Wine): Machlator não irá executá-lo. ", es = "Un juego de Windows en un contenedor ${wrapper.kind} (o Cider/Wine): Machlator no lo ejecutará. "), Ui.DANGER)
             exe == null -> line(tr("The program the game starts with was not found or not given by the store, so its processor could not be checked.",
                 "Программа, с которой запускается игра, не нашлась или магазин её не отдал: проверить процессор не удалось.",
-                "Програма, з якої запускається гра, не знайшлася або магазин її не віддав: перевірити процесор не вдалося."), Ui.WARN)
+                "Програма, з якої запускається гра, не знайшлася або магазин її не віддав: перевірити процесор не вдалося.", pt = "O programa de inicialização do jogo não foi encontrado ou fornecido pela loja. Não foi possível verificar seu processador.", es = "El programa con el que comienza el juego no fue encontrado o no fue proporcionado por la tienda, por lo que no se pudo verificar su procesador."), Ui.WARN)
             !exe.info.isMachO -> line(tr("What the game starts with is not a Mac program (${exe.path}).", "Игра запускается не программой для Mac (${exe.path}).",
-                "Гра запускається не програмою для Mac (${exe.path})."), Ui.WARN)
+                "Гра запускається не програмою для Mac (${exe.path}).", pt = "O programa que inicia o jogo não é um programa Mac (${exe.path}).", es = "El inicio del juego no es un programa de Mac (${exe.path})."), Ui.WARN)
             // arm64 is what most listed games are: nothing to say (the player's remark: too much text here).
             arm -> {}
             // The file the answer was read from is named: the player may have read elsewhere that the game has an arm64
@@ -871,32 +871,32 @@ class StoreTab(
                 "Проверено только что: файл ${exe.path} в магазине собран только под ${exe.info.describe()}. Здесь игра НЕ запустится: " +
                     "для неё нужна Rosetta, а её тут нет. В другом магазине сборка может быть другой.",
                 "Перевірено щойно: файл ${exe.path} у магазині зібрано лише під ${exe.info.describe()}. Тут гра НЕ запуститься: " +
-                    "для неї потрібна Rosetta, а її тут немає. В іншому магазині збірка може бути іншою."), Ui.DANGER)
+                    "для неї потрібна Rosetta, а її тут немає. В іншому магазині збірка може бути іншою.", pt = "Verificado agora há pouco: o arquivo da loja ${exe.path} é apenas para ${exe.info.describe()}. O jogo NÃO será executado aqui: ", es = "Comprobado hace un momento: el archivo de la tienda ${exe.path} es solo para ${exe.info.describe()}. El juego NO se ejecutará aquí: "), Ui.DANGER)
         }
         if (arm) onlineNote(notes).takeIf { it.isNotEmpty() }?.let { line(it, Ui.WARN) }
-        line(tr("Size: ", "Размер: ", "Розмір: ") + gb(plan.bytes) +
-            (if (remaining < plan.bytes) tr(" · already downloaded: ", " · уже загружено: ", " · уже завантажено: ") + gb(plan.bytes - remaining) else ""), Ui.TEXT)
-        line(tr("Into: ", "Куда: ", "Куди: ") + plan.dest.absolutePath)
+        line(tr("Size: ", "Размер: ", "Розмір: ", pt = "Tamanho: ", es = "Tamaño: ") + gb(plan.bytes) +
+            (if (remaining < plan.bytes) tr(" · already downloaded: ", " · уже загружено: ", " · уже завантажено: ", pt = "· já baixado:", es = " · ya descargado: ") + gb(plan.bytes - remaining) else ""), Ui.TEXT)
+        line(tr("Into: ", "Куда: ", "Куди: ", pt = "Em:", es = "En: ") + plan.dest.absolutePath)
         val enough = remaining == 0L || free >= room
-        line(tr("Room needed: ", "Нужно места: ", "Потрібно місця: ") + gb(room) + tr(" · free: ", " · свободно: ", " · вільно: ") + gb(free),
+        line(tr("Room needed: ", "Нужно места: ", "Потрібно місця: ", pt = "Espaço necessário: ", es = "Espacio necesario: ") + gb(room) + tr(" · free: ", " · свободно: ", " · вільно: ", pt = "· livre:", es = " · gratis: ") + gb(free),
             if (enough) Ui.MUTED else Ui.DANGER)
         if (!enough) line(tr("Not enough room: free ${gb(room - free)} more, or choose another folder.",
             "Места не хватает: освободите ещё ${gb(room - free)} или выберите другую папку.",
-            "Місця не вистачає: звільніть ще ${gb(room - free)} або виберіть іншу папку."), Ui.DANGER)
+            "Місця не вистачає: звільніть ще ${gb(room - free)} або виберіть іншу папку.", pt = "Espaço insuficiente: libere mais ${gb(room - free)} ou escolha outra pasta.", es = "No hay suficiente espacio: libere ${gb(room - free)} más o elija otra carpeta."), Ui.DANGER)
         // What is left out (depots of other platforms' languages, add-ons not chosen) and the links made as copies are
         // the store log's matter: the window used to print them as a paragraph of depot numbers.
         if (plan.leftOut.isNotEmpty()) StoreLog.i("MLR_STORE", "install $title: left out: ${plan.leftOut.joinToString("; ")}")
         if (plan.links.isNotEmpty()) StoreLog.i("MLR_STORE", "install $title: ${plan.links.size} links made as copies (${mb(plan.linkBytes)})")
         if (plan.skippedLinks.isNotEmpty()) line(tr("Links that cannot be followed and are left out: ", "Ссылки, которые пройти нельзя, пропускаются: ",
-            "Посилання, якими пройти не можна, пропускаються: ") + plan.skippedLinks.take(4).joinToString("; "), Ui.WARN)
+            "Посилання, якими пройти не можна, пропускаються: ", pt = "Links que não podem ser seguidos e ficam de fora:", es = "Enlaces que no se pueden seguir y quedan fuera: ") + plan.skippedLinks.take(4).joinToString("; "), Ui.WARN)
         if (storeNote.isNotEmpty()) line(storeNote, Ui.DIM)
         val b = AlertDialog.Builder(activity)
             .setTitle(title)
             .setView(android.widget.ScrollView(activity).apply { addView(content) })
-            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати"), null)
-            .setNeutralButton(tr("Another folder…", "Другая папка…", "Інша папка…")) { _, _ -> pickFolder { chosen -> another(chosen) } }
-        if (enough) b.setPositiveButton(if (arm || (exe == null && wrapper == null)) tr("Download", "Загрузить", "Завантажити") else tr("Download anyway", "Всё равно скачать",
-            "Усе одно завантажити")) { _, _ ->
+            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
+            .setNeutralButton(tr("Another folder…", "Другая папка…", "Інша папка…", pt = "Outra pasta…", es = "Otra carpeta...")) { _, _ -> pickFolder { chosen -> another(chosen) } }
+        if (enough) b.setPositiveButton(if (arm || (exe == null && wrapper == null)) tr("Download", "Загрузить", "Завантажити", pt = "Download", es = "Descargar") else tr("Download anyway", "Всё равно скачать",
+            "Усе одно завантажити", pt = "Baixe mesmo assim", es = "Descargar de todos modos")) { _, _ ->
             // The download's notification needs the player's leave on Android 13 and later; the download works without it.
             if (activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 runCatching { activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0) }
@@ -915,11 +915,11 @@ class StoreTab(
      */
     private fun steamSettings() {
         val body = ui.panel()
-        body.addView(ui.header("", tr("Steam settings", "Настройки Steam", "Налаштування Steam")))
+        body.addView(ui.header("", tr("Steam settings", "Настройки Steam", "Налаштування Steam", pt = "Configurações da Steam", es = "Configuración de vapor")))
         // Which games the list holds (user, 2026-12-15); the same choice as the line under the list.
-        body.addView(ui.label(tr("Games in the list", "Какие игры показывать", "Які ігри показувати"), top = 0))
-        body.addView(ui.select(listOf(tr("Only ARM64: what runs here", "Только ARM64: то, что здесь запустится", "Лише ARM64: те, що тут запуститься"),
-            tr("All games for Mac", "Все игры для Mac", "Усі ігри для Mac")), if (SteamStore.showAll(activity)) 1 else 0) { i ->
+        body.addView(ui.label(tr("Games in the list", "Какие игры показывать", "Які ігри показувати", pt = "Jogos na lista", es = "Juegos en la lista"), top = 0))
+        body.addView(ui.select(listOf(tr("Only ARM64: what runs here", "Только ARM64: то, что здесь запустится", "Лише ARM64: те, що тут запуститься", pt = "Apenas ARM64: o que funciona aqui", es = "Solo ARM64: lo que se ejecuta aquí"),
+            tr("All games for Mac", "Все игры для Mac", "Усі ігри для Mac", pt = "Todos os jogos para Mac", es = "Todos los juegos para Mac")), if (SteamStore.showAll(activity)) 1 else 0) { i ->
             SteamStore.setShowAll(activity, i == 1)
             renderRows(); renderGogRows(); renderEpicRows()
         }.first)
@@ -928,25 +928,25 @@ class StoreTab(
             "Когда показаны все игры, несовместимые помечены причиной (Intel и Rosetta, Wine, нет файлов). Нажатие «Установить» у любой из них " +
                 "сначала заново проверяет её файлы. Игра, которую не удалось проверить, показывается всегда.",
             "Коли показано всі ігри, несумісні позначено причиною (Intel і Rosetta, Wine, немає файлів). Натискання «Встановити» в будь-якої з них " +
-            "спершу заново перевіряє її файли. Гра, яку не вдалося перевірити, показується завжди."), Ui.DIM, 12f))
-        body.addView(ui.label(tr("Download region", "Регион загрузки", "Регіон завантаження"), top = 18))
+            "спершу заново перевіряє її файли. Гра, яку не вдалося перевірити, показується завжди.", pt = "Com todos os jogos mostrados, aqueles que não rodam ficam marcados com o motivo (Intel e Rosetta, Wine, sem arquivos). ", es = "Con todos los juegos mostrados, aquellos que no se ejecutarán están marcados con el motivo (Intel y Rosetta, Wine, sin archivos). "), Ui.DIM, 12f))
+        body.addView(ui.label(tr("Download region", "Регион загрузки", "Регіон завантаження", pt = "Baixar região", es = "Descargar región"), top = 18))
         val logon = SteamStore.logonRegion(activity)
         val named = SteamRegions.sortedIn(SteamStore.namedRegions(activity), L10n.language)
         val nameOf = named.associate { it.cell to it.nameIn(L10n.language) }
-        fun label(cell: Int) = nameOf[cell] ?: tr("Region $cell", "Регион $cell", "Регіон $cell")
+        fun label(cell: Int) = nameOf[cell] ?: tr("Region $cell", "Регион $cell", "Регіон $cell", pt = "Região ${cell}", es = "Región $cell")
         val chosen = SteamStore.region(activity)
         val options = ArrayList<String>()
         val cells = ArrayList<Int>()
-        options += tr("Automatic", "Автоматически", "Автоматично") + if (logon != 0) " (${label(logon)})" else ""
+        options += tr("Automatic", "Автоматически", "Автоматично", pt = "Automático", es = "Automático") + if (logon != 0) " (${label(logon)})" else ""
         cells += 0
         if (named.isNotEmpty()) {
             for (r in named) {
-                options += r.nameIn(L10n.language) + if (r.cell == logon) tr(" · Steam's choice", " · выбор Steam", " · вибір Steam") else ""
+                options += r.nameIn(L10n.language) + if (r.cell == logon) tr(" · Steam's choice", " · выбор Steam", " · вибір Steam", pt = "· Escolha do Steam", es = " · La elección de Steam") else ""
                 cells += r.cell
             }
         } else {
             for (r in SteamStore.regions(activity)) {
-                options += label(r.cell) + (if (r.cell == logon) tr(" · Steam's choice", " · выбор Steam", " · вибір Steam") else "")
+                options += label(r.cell) + (if (r.cell == logon) tr(" · Steam's choice", " · выбор Steam", " · вибір Steam", pt = "· Escolha do Steam", es = " · La elección de Steam") else "")
                 cells += r.cell
             }
         }
@@ -961,11 +961,11 @@ class StoreTab(
                 "Если выбранный регион раз за разом не отвечает, используются серверы любых регионов.",
             "Steam роздає файли із серверів у багатьох регіонах. «Автоматично» — регіон, який Steam призначає телефону під " +
             "час входу. Список — той самий, що в настільному клієнті Steam. Вибір діє для нових і продовжуваних " +
-            "завантажень. Якщо вибраний регіон раз у раз не відповідає, використовуються сервери будь-яких регіонів."), Ui.DIM, 12f))
+            "завантажень. Якщо вибраний регіон раз у раз не відповідає, використовуються сервери будь-яких регіонів.", pt = "O Steam fornece arquivos de servidores em muitas regiões. “Automático” é a região que o Steam oferece a este telefone ", es = "Steam sirve archivos desde servidores en muchas regiones. “Automático” es la región que Steam le da a este teléfono "), Ui.DIM, 12f))
 
         // The account's online status (user, 2026-12-08: here, not in the store's header): what friends see while Steam
         // for games (the host) is signed in; a change applies at once when it is.
-        body.addView(ui.label(tr("Online status", "Статус в сети", "Статус у мережі"), top = 18))
+        body.addView(ui.label(tr("Online status", "Статус в сети", "Статус у мережі", pt = "Estado on-line", es = "Estado en línea"), top = 18))
         val personas = SteamHost.PERSONAS
         val personaNow = personas.indexOfFirst { it.state == SteamHost.personaState(activity) }.coerceAtLeast(0)
         body.addView(ui.select(personas.map { it.label }, personaNow) { i ->
@@ -973,10 +973,10 @@ class StoreTab(
         }.first)
         body.addView(ui.body(tr("Friends see it while Steam for games is running (a game started with Steam).",
             "Друзья видят его, пока работает Steam для игр (игра запущена со Steam).",
-            "Друзі бачать його, поки працює Steam для ігор (гру запущено зі Steam)."), Ui.DIM, 12f))
+            "Друзі бачать його, поки працює Steam для ігор (гру запущено зі Steam).", pt = "Os amigos veem enquanto o Steam para jogos está em execução (um jogo iniciado com o Steam).", es = "Los amigos lo ven mientras se ejecuta Steam para juegos (un juego iniciado con Steam)."), Ui.DIM, 12f))
 
         // Steam for games (Steamworks): Valve's client for Android, downloaded from Valve, and the host signed in with it.
-        body.addView(ui.label(tr("Steam for games", "Steam для игр", "Steam для ігор"), top = 18))
+        body.addView(ui.label(tr("Steam for games", "Steam для игр", "Steam для ігор", pt = "Steam para jogos", es = "vapor para juegos"), top = 18))
         val runtimeLine = ui.body("", Ui.TEXT, 13f)
         val hostLine = ui.body("", Ui.MUTED, 12.5f)
         val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -985,11 +985,11 @@ class StoreTab(
         body.addView(actions)
         // The host signs in when the app starts (SteamHost.startWithApp), unless switched off here (user, 2026-12-10).
         body.addView(ui.toggle(tr("Sign in to Steam when the app starts", "Входить в Steam при запуске приложения",
-            "Входити в Steam під час запуску застосунку"),
+            "Входити в Steam під час запуску застосунку", pt = "Entrar na Steam ao iniciar o app", es = "Inicia sesión en Steam cuando se inicie la aplicación"),
             tr("With the Steam client downloaded, a game started with Steam finds Steam ready. Off: Steam signs in when such a game starts.",
                 "Если клиент Steam скачан, игра со Steam сразу найдёт его готовым. Выкл.: вход происходит при запуске такой игры.",
                 "Якщо клієнт Steam завантажено, гра зі Steam одразу знайде його готовим. Вимк.: вхід відбувається під час " +
-                "запуску такої гри."),
+                "запуску такої гри.", pt = "Com o cliente Steam baixado, a Steam fica pronta ao iniciar um jogo com Steam. Desligado: a Steam entra quando o jogo inicia.", es = "Con el cliente Steam descargado, un juego iniciado con Steam encuentra que Steam está listo. Desactivado: Steam inicia sesión cuando se inicia dicho juego."),
             SteamHost.autoSignIn(activity)) { on ->
             SteamHost.setAutoSignIn(activity, on)
             if (on) SteamHost.startWithApp(activity)
@@ -1003,38 +1003,38 @@ class StoreTab(
             "Ігри зі Steamworks (досягнення, друзі, мережева гра через Steam) можна запускати в режимі «Steam» — " +
             "вибирається на екрані гри. Клієнт — власний Android-клієнт Valve, близько 18 МБ, завантажується із сервера " +
             "Valve на цей телефон і входить із вашою сесією Steam звідси; пароль заново не питається. Без нього ігри " +
-            "працюють офлайн."), Ui.DIM, 12f))
+            "працюють офлайн.", pt = "Jogos que usam Steamworks (conquistas, amigos, multijogador via Steam) podem começar no “Steam” ", es = "Los juegos que usan Steamworks (logros, amigos, multijugador a través de Steam) pueden iniciarse en “Steam” "), Ui.DIM, 12f))
         fun fillSteamRuntime() {
             val installed = SteamRuntime.installedVersion(activity)
             val avail = SteamRuntime.available
             runtimeLine.text = when {
                 SteamRuntime.busy != null -> SteamRuntime.busy + if (SteamRuntime.progress > 0f) " ${(SteamRuntime.progress * 100).toInt()}%" else ""
                 installed != null -> tr("Steam client $installed installed", "Клиент Steam $installed установлен",
-                    "Клієнт Steam $installed встановлено") +
+                    "Клієнт Steam $installed встановлено", pt = "Cliente Steam ${installed} instalado", es = "Cliente Steam $installed instalado") +
                     (if (avail != null && avail.version != installed) tr(" · update ${avail.version} available", " · есть обновление ${avail.version}",
-                        " · є оновлення ${avail.version}") else "")
-                else -> tr("Steam client not downloaded", "Клиент Steam не скачан", "Клієнт Steam не завантажено")
-            } + (SteamRuntime.lastError?.let { "\n" + tr("Error: ", "Ошибка: ", "Помилка: ") + it } ?: "")
-            hostLine.text = tr("Steam host: ", "Хост Steam: ", "Хост Steam: ") + SteamHost.describe(activity)
+                        " · є оновлення ${avail.version}", pt = "· atualização ${avail.version} disponível", es = " · actualización ${avail.version} disponible") else "")
+                else -> tr("Steam client not downloaded", "Клиент Steam не скачан", "Клієнт Steam не завантажено", pt = "Cliente Steam não baixado", es = "Cliente Steam no descargado")
+            } + (SteamRuntime.lastError?.let { "\n" + tr("Error: ", "Ошибка: ", "Помилка: ", pt = "Erro:", es = "Error: ") + it } ?: "")
+            hostLine.text = tr("Steam host: ", "Хост Steam: ", "Хост Steam: ", pt = "Host Steam: ", es = "Anfitrión de vapor: ") + SteamHost.describe(activity)
             actions.removeAllViews()
             if (SteamRuntime.busy != null) return
             if (!SteamHost.signedIn(activity)) {
-                actions.addView(ui.body(tr("Sign in to Steam first.", "Сначала войдите в Steam.", "Спочатку увійдіть у Steam."), Ui.MUTED, 12f))
+                actions.addView(ui.body(tr("Sign in to Steam first.", "Сначала войдите в Steam.", "Спочатку увійдіть у Steam.", pt = "Entre primeiro na Steam.", es = "Primero inicia sesión en Steam."), Ui.MUTED, 12f))
                 return
             }
             if (installed == null || (avail != null && avail.version != installed)) {
                 actions.addView(ui.ghost(if (installed == null) tr("Download the Steam client from Valve (~18 MB)", "Скачать клиент Steam с сервера Valve (~18 МБ)",
-                    "Завантажити клієнт Steam із сервера Valve (~18 МБ)")
-                    else tr("Update the Steam client", "Обновить клиент Steam", "Оновити клієнт Steam"), Ui.ACCENT) { SteamRuntime.download(activity) }, full(8))
+                    "Завантажити клієнт Steam із сервера Valve (~18 МБ)", pt = "Baixe o cliente Steam da Valve (~18 MB)", es = "Descargue el cliente Steam de Valve (~18 MB)")
+                    else tr("Update the Steam client", "Обновить клиент Steam", "Оновити клієнт Steam", pt = "Atualizar o cliente Steam", es = "Actualiza el cliente Steam"), Ui.ACCENT) { SteamRuntime.download(activity) }, full(8))
             } else {
-                actions.addView(ui.ghost(tr("Check for an update", "Проверить обновление", "Перевірити оновлення"), Ui.MUTED) { SteamRuntime.check(activity) }, full(8))
+                actions.addView(ui.ghost(tr("Check for an update", "Проверить обновление", "Перевірити оновлення", pt = "Verifique se há uma atualização", es = "Buscar una actualización"), Ui.MUTED) { SteamRuntime.check(activity) }, full(8))
             }
             if (installed != null) {
-                if (SteamHost.alive(activity)) actions.addView(ui.ghost(tr("Stop the Steam host", "Остановить хост Steam", "Зупинити хост Steam"), Ui.MUTED) { SteamHost.stop(activity) }, full(8))
-                else actions.addView(ui.ghost(tr("Start the Steam host (sign in)", "Запустить хост Steam (войти)", "Запустити хост Steam (увійти)"), Ui.MUTED) {
+                if (SteamHost.alive(activity)) actions.addView(ui.ghost(tr("Stop the Steam host", "Остановить хост Steam", "Зупинити хост Steam", pt = "Parar o host Steam", es = "Detener el servidor Steam"), Ui.MUTED) { SteamHost.stop(activity) }, full(8))
+                else actions.addView(ui.ghost(tr("Start the Steam host (sign in)", "Запустить хост Steam (войти)", "Запустити хост Steam (увійти)", pt = "Iniciar o host Steam (entrar)", es = "Inicie el host Steam (inicie sesión)"), Ui.MUTED) {
                     SteamHost.start(activity, 0, null)?.let { android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_LONG).show() }
                 }, full(8))
-                actions.addView(ui.ghost(tr("Remove the Steam client", "Удалить клиент Steam", "Видалити клієнт Steam"), Ui.DANGER) { SteamRuntime.remove(activity) }, full(8))
+                actions.addView(ui.ghost(tr("Remove the Steam client", "Удалить клиент Steam", "Видалити клієнт Steam", pt = "Remova o cliente Steam", es = "Eliminar el cliente Steam"), Ui.DANGER) { SteamRuntime.remove(activity) }, full(8))
             }
         }
         fillSteamRuntime()
@@ -1045,7 +1045,7 @@ class StoreTab(
         if (SteamHost.signedIn(activity) && SteamRuntime.available == null && SteamRuntime.busy == null) SteamRuntime.check(activity)
 
         var dialog: Dialog? = null
-        body.addView(ui.ghost(tr("Close", "Закрыть", "Закрити"), Ui.MUTED) { dialog?.dismiss() }, full(14))
+        body.addView(ui.ghost(tr("Close", "Закрыть", "Закрити", pt = "Fechar", es = "Cerrar"), Ui.MUTED) { dialog?.dismiss() }, full(14))
         dialog = Dialog(activity).apply {
             requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
             setContentView(FrameLayout(activity).apply {
@@ -1073,7 +1073,7 @@ class StoreTab(
         when (GogStore.auth) {
             GogStore.Auth.SIGNED_OUT -> {
                 val p = ui.panel()
-                p.addView(ui.header("", tr("Sign in to GOG", "Вход в GOG", "Вхід у GOG")))
+                p.addView(ui.header("", tr("Sign in to GOG", "Вход в GOG", "Вхід у GOG", pt = "Entrar na GOG", es = "Iniciar sesión en GOG")))
                 p.addView(ui.body(tr("GOG's own sign-in page opens right here. The password is typed on that page and does not reach " +
                     "the launcher, which keeps only the key GOG issues, until you sign out. Experimental: this part has not been " +
                     "tried with an account yet.",
@@ -1081,15 +1081,15 @@ class StoreTab(
                         "ключ, который выдаёт GOG, пока вы не выйдете. Эксперимент: эта часть ещё не проверялась с аккаунтом.",
                     "Сторінка входу GOG відкриється просто тут. Пароль вводиться на ній і до лаунчера не потрапляє: він " +
                     "зберігає лише ключ, який видає GOG, доки ви не вийдете. Експеримент: цю частину ще не перевіряли з " +
-                    "обліковим записом.")))
-                p.addView(ui.primary(tr("Sign in", "Войти", "Увійти")) { GogStore.beginWeb() }, full(14))
+                    "обліковим записом.", pt = "A própria página de login do GOG abre aqui. A senha é digitada nessa página e não chega ", es = "La propia página de inicio de sesión de GOG se abre aquí. La contraseña se escribe en esa página y no llega ")))
+                p.addView(ui.primary(tr("Sign in", "Войти", "Увійти", pt = "Entrar", es = "Iniciar sesión")) { GogStore.beginWeb() }, full(14))
                 body.addView(p, ui.panelLp())
             }
             GogStore.Auth.WEB -> renderGogWeb()
             GogStore.Auth.BUSY -> {
                 val p = ui.panel()
-                p.addView(ui.header("", tr("Sign in to GOG", "Вход в GOG", "Вхід у GOG")))
-                p.addView(ui.body(tr("Finishing the sign-in…", "Завершаю вход…", "Завершую вхід…"), Ui.TEXT, 14f))
+                p.addView(ui.header("", tr("Sign in to GOG", "Вход в GOG", "Вхід у GOG", pt = "Entrar na GOG", es = "Iniciar sesión en GOG")))
+                p.addView(ui.body(tr("Finishing the sign-in…", "Завершаю вход…", "Завершую вхід…", pt = "Concluindo o login…", es = "Finalizando el inicio de sesión..."), Ui.TEXT, 14f))
                 body.addView(p, ui.panelLp())
             }
             GogStore.Auth.SIGNED_IN -> renderGogLibrary()
@@ -1100,7 +1100,7 @@ class StoreTab(
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun renderGogWeb() {
         val p = ui.panel()
-        p.addView(ui.header("", tr("Sign in to GOG", "Вход в GOG", "Вхід у GOG")))
+        p.addView(ui.header("", tr("Sign in to GOG", "Вход в GOG", "Вхід у GOG", pt = "Entrar na GOG", es = "Iniciar sesión en GOG")))
         val web = gogWeb ?: android.webkit.WebView(activity).apply {
             settings.javaScriptEnabled = true  // GOG's page does not work without it
             settings.domStorageEnabled = true
@@ -1120,7 +1120,7 @@ class StoreTab(
         }
         (web.parent as? ViewGroup)?.removeView(web)
         p.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (ui.landscape) 300 else 540)))
-        p.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати"), Ui.MUTED) { GogStore.cancelSignIn() }, full(12))
+        p.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), Ui.MUTED) { GogStore.cancelSignIn() }, full(12))
         body.addView(p, ui.panelLp())
     }
 
@@ -1129,14 +1129,14 @@ class StoreTab(
             if (!GogStore.refreshing && GogStore.error == null) GogStore.refresh(activity)
             val wait = ui.panel()
             wait.addView(ui.body(if (GogStore.refreshing) tr("Reading the list of your games from GOG…", "Читаю список ваших игр из GOG…",
-                "Читаю список ваших ігор із GOG…")
-                else tr("The list has not been read yet.", "Список ещё не читался.", "Список ще не читався."), Ui.TEXT, 14f))
+                "Читаю список ваших ігор із GOG…", pt = "Lendo sua lista de jogos da GOG…", es = "Leyendo la lista de tus juegos de GOG…")
+                else tr("The list has not been read yet.", "Список ещё не читался.", "Список ще не читався.", pt = "A lista ainda não foi lida.", es = "La lista aún no ha sido leída."), Ui.TEXT, 14f))
             body.addView(wait, ui.panelLp())
             return
         }
         val list = ui.panel()
         list.addView(ui.input(query, mono = false).apply {
-            hint = tr("Search by name", "Поиск по названию", "Пошук за назвою")
+            hint = tr("Search by name", "Поиск по названию", "Пошук за назвою", pt = "Pesquisar por nome", es = "Buscar por nombre")
             setHintTextColor(Ui.DIM)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             addTextChangedListener(object : TextWatcher {
@@ -1176,7 +1176,7 @@ class StoreTab(
                 StoreJob.folderFor(installDir, g.title, "GOG ${g.id}"), installed,
                 marks = marksOf(state, "GOG", GogStore.wrapperOf(g), GogStore.notesOf(g), GogStore.archRunning), greyed = StoreListing.hopeless(state),
                 manage = { repairGog(g) }, manageIcon = Icon.REFRESH,
-                manageText = tr("Installed; check and repair the files", "Установлена; проверить и починить файлы", "Встановлено; перевірити й полагодити файли")) { askInstallGog(g, null) })
+                manageText = tr("Installed; check and repair the files", "Установлена; проверить и починить файлы", "Встановлено; перевірити й полагодити файли", pt = "Instalado; verifique e repare os arquivos", es = "Instalado; comprobar y reparar los archivos")) { askInstallGog(g, null) })
         }
         moreRows(host, all.size)
         listFooter(host, picked.hidden)
@@ -1192,7 +1192,7 @@ class StoreTab(
         when (EpicStore.auth) {
             EpicStore.Auth.SIGNED_OUT -> {
                 val p = ui.panel()
-                p.addView(ui.header("", tr("Sign in to Epic Games", "Вход в Epic Games", "Вхід в Epic Games")))
+                p.addView(ui.header("", tr("Sign in to Epic Games", "Вход в Epic Games", "Вхід в Epic Games", pt = "Entrar na Epic Games", es = "Iniciar sesión en Epic Games")))
                 p.addView(ui.body(tr("Epic's own sign-in page opens right here. The password is typed on that page and does not reach " +
                     "the launcher, which keeps only the key Epic issues, until you sign out. Experimental: this part has not been " +
                     "tried with an account yet.",
@@ -1200,15 +1200,15 @@ class StoreTab(
                         "ключ, который выдаёт Epic, пока вы не выйдете. Эксперимент: эта часть ещё не проверялась с аккаунтом.",
                     "Сторінка входу Epic відкриється просто тут. Пароль вводиться на ній і до лаунчера не потрапляє: він " +
                     "зберігає лише ключ, який видає Epic, доки ви не вийдете. Експеримент: цю частину ще не перевіряли з " +
-                    "обліковим записом.")))
-                p.addView(ui.primary(tr("Sign in", "Войти", "Увійти")) { EpicStore.beginWeb() }, full(14))
+                    "обліковим записом.", pt = "A página de login da própria Epic abre aqui. A senha é digitada nessa página e não chega ", es = "La página de inicio de sesión de Epic se abre aquí. La contraseña se escribe en esa página y no llega ")))
+                p.addView(ui.primary(tr("Sign in", "Войти", "Увійти", pt = "Entrar", es = "Iniciar sesión")) { EpicStore.beginWeb() }, full(14))
                 body.addView(p, ui.panelLp())
             }
             EpicStore.Auth.WEB -> renderEpicWeb()
             EpicStore.Auth.BUSY -> {
                 val p = ui.panel()
-                p.addView(ui.header("", tr("Sign in to Epic Games", "Вход в Epic Games", "Вхід в Epic Games")))
-                p.addView(ui.body(tr("Finishing the sign-in…", "Завершаю вход…", "Завершую вхід…"), Ui.TEXT, 14f))
+                p.addView(ui.header("", tr("Sign in to Epic Games", "Вход в Epic Games", "Вхід в Epic Games", pt = "Entrar na Epic Games", es = "Iniciar sesión en Epic Games")))
+                p.addView(ui.body(tr("Finishing the sign-in…", "Завершаю вход…", "Завершую вхід…", pt = "Concluindo o login…", es = "Finalizando el inicio de sesión..."), Ui.TEXT, 14f))
                 body.addView(p, ui.panelLp())
             }
             EpicStore.Auth.SIGNED_IN -> renderEpicLibrary()
@@ -1222,7 +1222,7 @@ class StoreTab(
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun renderEpicWeb() {
         val p = ui.panel()
-        p.addView(ui.header("", tr("Sign in to Epic Games", "Вход в Epic Games", "Вхід в Epic Games")))
+        p.addView(ui.header("", tr("Sign in to Epic Games", "Вход в Epic Games", "Вхід в Epic Games", pt = "Entrar na Epic Games", es = "Iniciar sesión en Epic Games")))
         val web = epicWeb ?: android.webkit.WebView(activity).apply {
             settings.javaScriptEnabled = true  // Epic's page does not work without it
             settings.domStorageEnabled = true
@@ -1250,7 +1250,7 @@ class StoreTab(
         }
         (web.parent as? ViewGroup)?.removeView(web)
         p.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (ui.landscape) 300 else 540)))
-        p.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати"), Ui.MUTED) { EpicStore.cancelSignIn() }, full(12))
+        p.addView(ui.ghost(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), Ui.MUTED) { EpicStore.cancelSignIn() }, full(12))
         body.addView(p, ui.panelLp())
     }
 
@@ -1259,14 +1259,14 @@ class StoreTab(
             if (!EpicStore.refreshing && EpicStore.error == null) EpicStore.refresh(activity)
             val wait = ui.panel()
             wait.addView(ui.body(if (EpicStore.refreshing) tr("Reading the list of your games from Epic…", "Читаю список ваших игр из Epic…",
-                "Читаю список ваших ігор з Epic…")
-                else tr("The list has not been read yet.", "Список ещё не читался.", "Список ще не читався."), Ui.TEXT, 14f))
+                "Читаю список ваших ігор з Epic…", pt = "Lendo sua lista de jogos da Epic…", es = "Leyendo la lista de tus juegos de Epic…")
+                else tr("The list has not been read yet.", "Список ещё не читался.", "Список ще не читався.", pt = "A lista ainda não foi lida.", es = "La lista aún no ha sido leída."), Ui.TEXT, 14f))
             body.addView(wait, ui.panelLp())
             return
         }
         val list = ui.panel()
         list.addView(ui.input(query, mono = false).apply {
-            hint = tr("Search by name", "Поиск по названию", "Пошук за назвою")
+            hint = tr("Search by name", "Поиск по названию", "Пошук за назвою", pt = "Pesquisar por nome", es = "Buscar por nombre")
             setHintTextColor(Ui.DIM)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             addTextChangedListener(object : TextWatcher {
@@ -1323,7 +1323,7 @@ class StoreTab(
                         confirmInstall(game.title, p!!.plan, p.exe, p.wrapper, p.room, p.free, p.remaining,
                             tr("The game signs in to Epic when it starts (the network is needed then).",
                                 "При запуске игра входит в Epic (тогда нужна сеть).",
-                                "Під час запуску гра входить в Epic (тоді потрібна мережа)."),
+                                "Під час запуску гра входить в Epic (тоді потрібна мережа).", pt = "O jogo entra na Epic ao iniciar. Nesse momento, a rede é necessária.", es = "El juego inicia sesión en Epic cuando se inicia (en ese momento se necesita la red)."),
                             start = { EpicStore.start(activity, p) }, another = { askInstallEpic(game, it) }, notes = epicNotes(p.plan.notes))
                     }
                 }

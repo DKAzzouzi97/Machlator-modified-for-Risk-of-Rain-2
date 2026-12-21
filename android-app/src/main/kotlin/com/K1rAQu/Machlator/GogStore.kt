@@ -88,7 +88,7 @@ object GogStore {
     private val renewLock = Any()
 
     private fun validNow(ctx: Context): GogSession.Tokens {
-        val t = tokens ?: throw IllegalStateException(tr("Not signed in to GOG", "Нет входа в GOG", "Немає входу в GOG"))
+        val t = tokens ?: throw IllegalStateException(tr("Not signed in to GOG", "Нет входа в GOG", "Немає входу в GOG", pt = "Não conectado ao GOG", es = "No iniciado sesión en GOG"))
         if (t.access.isNotEmpty() && t.expiresAt - System.currentTimeMillis() > 5 * 60_000) return t
         return try {
             session.refresh(t).also { if (tokens === t) save(ctx, it) }  // signed out meanwhile: not kept
@@ -99,7 +99,7 @@ object GogStore {
                 tokens = null
                 auth = Auth.SIGNED_OUT
             }
-            throw IllegalStateException(tr("GOG did not renew the sign-in: ", "GOG не продлил вход: ", "GOG не продовжив вхід: ") + e.message)
+            throw IllegalStateException(tr("GOG did not renew the sign-in: ", "GOG не продлил вход: ", "GOG не продовжив вхід: ", pt = "GOG não renovou o login:", es = "GOG no renovó el inicio de sesión: ") + e.message)
         }
     }
 
@@ -380,7 +380,7 @@ object GogStore {
     private val preparer = StoreJob.Preparer { ctx, job, done ->
         val game = games.firstOrNull { it.id == job.id }
         if (game == null) done(null, null, tr("The game is no longer in the list: refresh the library", "Игры уже нет в списке: обновите список",
-            "Гри вже немає у списку: оновіть список"))
+            "Гри вже немає у списку: оновіть список", pt = "O jogo não está mais na lista. Atualize a biblioteca", es = "El juego ya no está en la lista: actualiza la biblioteca"))
         else worker("resume") {
             try {
                 val p = prepareNow(ctx.applicationContext, game, File(job.dest), job.prep, adopt = false)

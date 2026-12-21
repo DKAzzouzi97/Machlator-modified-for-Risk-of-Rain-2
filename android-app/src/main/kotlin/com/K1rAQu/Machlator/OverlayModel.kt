@@ -203,29 +203,29 @@ object OverlayModel {
     fun sections(f: OverlayFacts): List<OverlaySection> = OverlaySection.values().filter { items(it, f).isNotEmpty() }
 
     fun title(s: OverlaySection, f: OverlayFacts = OverlayFacts()): String = when (s) {
-        OverlaySection.GAME -> tr("Game", "Игра", "Гра")
-        OverlaySection.PICTURE -> tr("Picture", "Изображение", "Зображення")
-        OverlaySection.PERFORMANCE -> tr("Performance", "Производительность", "Продуктивність")
-        OverlaySection.CONTROLS -> tr("Controls", "Управление", "Керування")
-        OverlaySection.GAME_GRAPHICS -> if (GameProfiles.graphicsPageIsProfile(f.profileId)) tr("Game profile", "Профиль игры", "Профіль гри")
-            else tr("Game graphics", "Графика игры", "Графіка гри")
-        OverlaySection.DEBUG -> tr("Debug", "Отладка", "Налагодження")
+        OverlaySection.GAME -> tr("Game", "Игра", "Гра", pt = "Jogo", es = "juego")
+        OverlaySection.PICTURE -> tr("Picture", "Изображение", "Зображення", pt = "Imagem", es = "Imagen")
+        OverlaySection.PERFORMANCE -> tr("Performance", "Производительность", "Продуктивність", pt = "Desempenho", es = "Rendimiento")
+        OverlaySection.CONTROLS -> tr("Controls", "Управление", "Керування", pt = "Controles", es = "Controles")
+        OverlaySection.GAME_GRAPHICS -> if (GameProfiles.graphicsPageIsProfile(f.profileId)) tr("Game profile", "Профиль игры", "Профіль гри", pt = "Perfil do jogo", es = "perfil de juego")
+            else tr("Game graphics", "Графика игры", "Графіка гри", pt = "Gráficos do jogo", es = "gráficos del juego")
+        OverlaySection.DEBUG -> tr("Debug", "Отладка", "Налагодження", pt = "Depurar", es = "Depurar")
     }
 
     /** The name under a section's icon on the rail: one short word. */
     fun railTitle(s: OverlaySection, f: OverlayFacts = OverlayFacts()): String = when (s) {
-        OverlaySection.PICTURE -> tr("Picture", "Картинка", "Картинка")
-        OverlaySection.PERFORMANCE -> tr("Speed", "Скорость", "Швидкість")
-        OverlaySection.GAME_GRAPHICS -> if (GameProfiles.graphicsPageIsProfile(f.profileId)) tr("Profile", "Профиль", "Профіль")
-            else tr("Graphics", "Графика", "Графіка")
+        OverlaySection.PICTURE -> tr("Picture", "Картинка", "Картинка", pt = "Imagem", es = "Imagen")
+        OverlaySection.PERFORMANCE -> tr("Speed", "Скорость", "Швидкість", pt = "Velocidade", es = "Velocidad")
+        OverlaySection.GAME_GRAPHICS -> if (GameProfiles.graphicsPageIsProfile(f.profileId)) tr("Profile", "Профиль", "Профіль", pt = "Perfil", es = "Perfil")
+            else tr("Graphics", "Графика", "Графіка", pt = "Gráficos", es = "Gráficos")
         else -> title(s)
     }
 
     /** The mark on a block whose change does not (or may not) take effect while the game runs; "" = it does. */
     fun applyLabel(a: OverlayApply): String = when (a) {
         OverlayApply.LIVE -> ""
-        OverlayApply.MAYBE_NEXT_START -> tr("may need a restart", "может потребовать перезапуска", "може знадобитися перезапуск")
-        OverlayApply.NEXT_START -> tr("after a restart", "после перезапуска", "після перезапуску")
+        OverlayApply.MAYBE_NEXT_START -> tr("may need a restart", "может потребовать перезапуска", "може знадобитися перезапуск", pt = "pode precisar reiniciar", es = "puede que necesite un reinicio")
+        OverlayApply.NEXT_START -> tr("after a restart", "после перезапуска", "після перезапуску", pt = "após reiniciar", es = "después de un reinicio")
     }
 
     /**
@@ -240,16 +240,16 @@ object OverlayModel {
         val frame = "$fw×$fh"
         val shown = when {
             by != 0 -> (if (by == 1) "FSR 1" else "SGSR 1") + " → $sw×$sh"
-            sw > fw || sh > fh -> tr("plain stretching → $sw×$sh", "простое растягивание → $sw×$sh", "просте розтягування → $sw×$sh")
-            else -> tr("stretched by the phone", "растягивает телефон", "розтягує телефон")
+            sw > fw || sh > fh -> tr("plain stretching → $sw×$sh", "простое растягивание → $sw×$sh", "просте розтягування → $sw×$sh", pt = "estiramento simples → ${sw}×${sh}", es = "estiramiento simple → $sw×$sh")
+            else -> tr("stretched by the phone", "растягивает телефон", "розтягує телефон", pt = "esticado pelo telefone", es = "estirado por el teléfono")
         }
-        val now = tr("Now: ", "Сейчас: ", "Зараз: ")
-        if (cw <= 0 || ch <= 0) return now + tr("frame", "кадр", "кадр") + " $frame, $shown."
-        val scene = now + tr("scene", "сцена", "сцена") + " $cw×$ch, " + tr("frame", "кадр", "кадр") + " $frame, $shown."
+        val now = tr("Now: ", "Сейчас: ", "Зараз: ", pt = "Agora:", es = "Ahora: ")
+        if (cw <= 0 || ch <= 0) return now + tr("frame", "кадр", "кадр", pt = "quadro", es = "marco") + " $frame, $shown."
+        val scene = now + tr("scene", "сцена", "сцена", pt = "cena", es = "escena") + " $cw×$ch, " + tr("frame", "кадр", "кадр", pt = "quadro", es = "marco") + " $frame, $shown."
         if (cw * 50L >= fw * 49L) return scene
         return scene + " " + tr("The game itself draws the scene smaller: its dynamic resolution or its own upscaler.",
             "Сцену уменьшает сама игра: её динамическое разрешение или её апскейлер.",
-            "Сцену зменшує сама гра: її динамічна роздільність або її апскейлер.")
+            "Сцену зменшує сама гра: її динамічна роздільність або її апскейлер.", pt = "O próprio jogo renderiza a cena em resolução menor: pela resolução dinâmica ou pelo ampliador próprio.", es = "El juego en sí reduce la escena: su resolución dinámica o su propio escalador.")
     }
 
     /** "1920×1080 (16:9)" for the run's render size; the aspect is named when it is a common one. */
