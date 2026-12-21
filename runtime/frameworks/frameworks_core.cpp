@@ -2767,6 +2767,7 @@ struct GCControllerObj : objc::ObjcObject {
     GCGamepadObj* gamepad;
     int64_t player_index;
     void* handler_queue;
+    void* paused_handler;  // -controllerPausedHandler, Block_copy'd: void (^)(GCController*), on a press of the menu button
 };
 
 std::mutex g_gp_mtx;
@@ -2892,6 +2893,7 @@ using GcButtonFn = void (*)(void*, void*, float, bool);
 using GcAxisFn = void (*)(void*, void*, float);
 using GcPadFn = void (*)(void*, void*, float, float);
 using GcGamepadFn = void (*)(void*, void*, void*);
+using GcPausedFn = void (*)(void*, void*);  // GCControllerPausedHandler void (^)(GCController*)
 
 void gc_set_handler(void** slot, void* block, const char* what, const char* elem, bool whole_pad = false) {
     if (block) g_gc_handlers_set.store(true, std::memory_order_release);
@@ -3047,6 +3049,12 @@ void pump_virtual_gamepad() {
     GCGamepadObj* gp = g_vctrl->gamepad;
     for (int s = 0; s < kSlotPadBase; ++s) {
         if (nv[s] != ov[s]) gc_fire_button(gp->buttons[s], ov[s], nv[s]);
+    }
+    // macOS calls -controllerPausedHandler as the menu button goes down, besides the button's own handlers. Baldur's
+    // Gate 3 (issue 114) takes its Start from there only: up to 0.5.44 the block was dropped and Start did nothing.
+    if (nv[kSlotMenu] > kAnalogPressedThreshold && ov[kSlotMenu] <= kAnalogPressedThreshold) {
+        void* blk = __atomic_load_n(&g_vctrl->paused_handler, __ATOMIC_ACQUIRE);
+        if (auto fn = reinterpret_cast<GcPausedFn>(gc_block_invoke(blk))) fn(blk, g_vctrl);
     }
     for (int p = 0; p < 3; ++p) {
         GCElementObj* pad = gp->pads[p];
@@ -3730,9 +3738,14 @@ void register_virtual_game_controller() {
         if (c) c->handler_queue = q;
         if (q) MLR_LOGW(kTag, "GameController: custom handlerQueue %p ignored, handlers run on the main run loop", q);
     }));
-    // macOS 10.9's way to hear of the pause button; the menu button reports it here like any other.
-    objc::register_method(cls_ctrl, "setControllerPausedHandler:", reinterpret_cast<IMP>(+[](GCControllerObj*, objc::SEL, void*) {}));
-    objc::register_method(cls_ctrl, "controllerPausedHandler", reinterpret_cast<IMP>(+[](GCControllerObj*, objc::SEL) -> void* { return nullptr; }));
+    // macOS 10.9's way to hear of the pause button, still called on a press of the menu button (pump_virtual_gamepad),
+    // as well as the button's own handlers. Up to 0.5.44 the block was dropped: Baldur's Gate 3's Start did nothing.
+    objc::register_method(cls_ctrl, "setControllerPausedHandler:", reinterpret_cast<IMP>(+[](GCControllerObj* c, objc::SEL, void* blk) {
+        if (c) gc_set_handler(&c->paused_handler, blk, "controllerPausedHandler", "controller", true);
+    }));
+    objc::register_method(cls_ctrl, "controllerPausedHandler", reinterpret_cast<IMP>(+[](GCControllerObj* c, objc::SEL) -> void* {
+        return c ? __atomic_load_n(&c->paused_handler, __ATOMIC_ACQUIRE) : nullptr;
+    }));
     for (const char* nil_sel : {"haptics", "light", "motion", "battery"}) {
         objc::register_method(cls_ctrl, nil_sel, reinterpret_cast<IMP>(+[](GCControllerObj*, objc::SEL) -> void* { return nullptr; }));
     }
