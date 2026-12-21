@@ -294,6 +294,7 @@ struct StructInfo {
     };
     std::vector<Member> members;
     uint32_t air = ~0u;
+    bool redefined = false;  // a built-in record whose definition the source gave itself (collect_structs)
 };
 
 struct RVal {
@@ -367,7 +368,7 @@ private:
     std::map<std::string, int> type_keys_;
     std::vector<StructInfo> structs_;
     std::map<std::string, int> struct_ids_;
-    std::deque<StructMember> builtin_members_;  // members of the built-in structs (MTL*TessellationFactorsHalf)
+    std::deque<StructMember> builtin_members_;  // members of the built-in structs (MTL*TessellationFactorsHalf, MTL*IndirectArguments)
     std::map<std::string, int> type_alias_;  // template type parameters while a template function is inlined
     std::map<std::string, int> value_alias_;  // template integer parameters (`template <int N>`) likewise
 
@@ -1605,12 +1606,58 @@ void Compiler::collect_structs() {
         structs_.push_back(std::move(si));
         struct_ids_[name] = static_cast<int>(structs_.size() - 1);
     }
-    for (const auto& s : prog_.structs) {
-        if (struct_ids_.count(s.name)) fail(s.loc, "redefinition of struct " + s.name);
+    // The argument records of indirect draws and dispatches, with the layouts of Metal's own C structs (what the GPU
+    // reads from the indirect buffer; 32-bit fields, baseVertex signed). A shader names them when it reads or writes
+    // such a buffer: Unreal Engine 4's Metal RHI builds the index copy kernels of its tessellated indirect draws from
+    // source at run time (Main_CopyIndex32, with a `constant MTLDrawIndexedPrimitivesIndirectArguments&` parameter).
+    // Until 2026-12-21 the type was unknown, newLibraryWithSource: answered nil and the engine went on to use the
+    // library (Lies of P: SIGSEGV on RHIThread, log 20261221_064923).
+    struct Field {
+        const char* name;
+        SK scalar;
+        uint32_t count;  // 1: a scalar, more: an array of that many
+    };
+    const std::pair<const char*, std::vector<Field>> kIndirectRecords[] = {
+        {"MTLDrawPrimitivesIndirectArguments",
+         {{"vertexCount", SK::UInt, 1}, {"instanceCount", SK::UInt, 1}, {"vertexStart", SK::UInt, 1}, {"baseInstance", SK::UInt, 1}}},
+        {"MTLDrawIndexedPrimitivesIndirectArguments",
+         {{"indexCount", SK::UInt, 1}, {"instanceCount", SK::UInt, 1}, {"indexStart", SK::UInt, 1},
+          {"baseVertex", SK::Int, 1}, {"baseInstance", SK::UInt, 1}}},
+        {"MTLDrawPatchIndirectArguments",
+         {{"patchCount", SK::UInt, 1}, {"instanceCount", SK::UInt, 1}, {"patchStart", SK::UInt, 1}, {"baseInstance", SK::UInt, 1}}},
+        {"MTLDispatchThreadgroupsIndirectArguments", {{"threadgroupsPerGrid", SK::UInt, 3}}},
+        {"MTLStageInRegionIndirectArguments", {{"stageInOrigin", SK::UInt, 3}, {"stageInSize", SK::UInt, 3}}},
+    };
+    for (const auto& [name, fields] : kIndirectRecords) {
         StructInfo si;
-        si.name = s.name;
-        structs_.push_back(si);
-        const int sid = static_cast<int>(structs_.size() - 1);
+        si.name = name;
+        for (const Field& f : fields) {
+            StructMember& mb = builtin_members_.emplace_back();
+            mb.name = f.name;
+            const int scalar = t_scalar(f.scalar);
+            si.members.push_back({mb.name, f.count == 1 ? scalar : t_array(scalar, f.count), &mb});
+        }
+        structs_.push_back(std::move(si));
+        struct_ids_[name] = static_cast<int>(structs_.size() - 1);
+    }
+    const size_t n_builtin = structs_.size();
+    for (const auto& s : prog_.structs) {
+        const auto known = struct_ids_.find(s.name);
+        // A source that brings its own definition of a built-in record keeps it (its members replace ours): whether the
+        // standard library of the Metal compiler a shader was written for has every one of these names is not known here.
+        const bool own_builtin = known != struct_ids_.end() && static_cast<size_t>(known->second) < n_builtin &&
+                                 !structs_[static_cast<size_t>(known->second)].redefined;
+        if (known != struct_ids_.end() && !own_builtin) fail(s.loc, "redefinition of struct " + s.name);
+        if (own_builtin) {
+            StructInfo& b = structs_[static_cast<size_t>(known->second)];
+            b.members.clear();
+            b.redefined = true;
+        } else {
+            StructInfo si;
+            si.name = s.name;
+            structs_.push_back(si);
+        }
+        const int sid = own_builtin ? known->second : static_cast<int>(structs_.size() - 1);
         struct_ids_[s.name] = sid;
         for (const auto& mb : s.members) {
             int t = -1;
