@@ -328,6 +328,7 @@ void cmd_buffer_dtor(objc::ObjcObject* o) {
         cb->acquire_sem != VK_NULL_HANDLE || cb->render_done_sem != VK_NULL_HANDLE) {
         cb_drop_unsubmitted(cb);
     }
+    cb_swapchain_use_ends(cb);  // never committed: surface_lost() does not wait for it (g_swap_direct_open)
     g_open_cbs.close(cb->open);
     if (cb->bg3) bg3fx::drop(cb);
     enqueue_order::forget(cb);

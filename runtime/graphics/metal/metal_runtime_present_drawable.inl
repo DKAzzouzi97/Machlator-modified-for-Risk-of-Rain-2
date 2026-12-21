@@ -10,24 +10,48 @@ void drawable_dtor(objc::ObjcObject* o);  // with the completion tracking below
 // a fresh texture at every acquire. (Until 0.1.95 every nextDrawable allocated a new wrapper that nothing freed.)
 // An image is only acquired again after its previous frame was presented, so nothing of that frame still records
 // through the wrapper; render pass descriptors that keep pointing at it stay valid. Wrappers of a replaced
-// swapchain are abandoned (a handful per surface change).
-MlrMTLTexture* swapchain_texture_wrapper(uint32_t idx, uint64_t swap_gen) {
-    static std::mutex s_mtx;
-    static std::vector<MlrMTLTexture*> s_wrappers;
-    static uint64_t s_gen = ~0ULL;
-    std::lock_guard lock(s_mtx);
-    if (s_gen != swap_gen) {
-        s_wrappers.clear();
-        s_gen = swap_gen;
+// swapchain are abandoned (a handful per surface change), and emptied first (retire_swapchain_wrappers_locked: see
+// g_swap_direct_open in metal_runtime_present_layer.inl).
+// The wrapper comes back with the image and view of `from`, or with neither when the swapchain `from` was acquired from
+// is gone already (it changed between the acquire and this call): such a texture is left out wherever it is used.
+std::mutex g_swap_wrap_mtx;
+std::vector<MlrMTLTexture*> g_swap_wrappers;  // of generation g_swap_wrap_gen
+uint64_t g_swap_wrap_gen = ~0ULL;
+uint64_t g_swap_live_gen = 0;  // swapchains of an earlier generation are gone
+MlrMTLTexture* swapchain_texture_wrapper(uint32_t idx, const AcquiredFrom& from) {
+    std::lock_guard lock(g_swap_wrap_mtx);
+    if (from.gen < g_swap_live_gen) {
+        MlrMTLTexture* gone = alloc_with_defaults<MlrMTLTexture>(g_cls_texture);
+        gone->swap_gen = from.gen;
+        return gone;
     }
-    if (s_wrappers.size() <= idx) s_wrappers.resize(idx + 1, nullptr);
-    MlrMTLTexture*& t = s_wrappers[idx];
+    if (g_swap_wrap_gen != from.gen) {
+        g_swap_wrappers.clear();
+        g_swap_wrap_gen = from.gen;
+    }
+    if (g_swap_wrappers.size() <= idx) g_swap_wrappers.resize(idx + 1, nullptr);
+    MlrMTLTexture*& t = g_swap_wrappers[idx];
     if (!t) {
         t = alloc_with_defaults<MlrMTLTexture>(g_cls_texture);
     } else {
         construct_defaults(t);
     }
+    t->swap_gen = from.gen;
+    t->vk_img.image = from.image;
+    t->vk_img.view = from.view;
     return t;
+}
+// The swapchain is about to be destroyed or replaced (purge_swapchain_fb_cache_locked: g_vk_cmd_mtx held exclusively,
+// its generation number is raised right after): the wrappers of its images keep neither image nor view. A drawable of
+// the game may still point at one; whatever is recorded with it from now on is left out.
+void retire_swapchain_wrappers_locked() {
+    std::lock_guard lock(g_swap_wrap_mtx);
+    g_swap_live_gen = g_swapchain_gen.load(std::memory_order_relaxed) + 1;
+    for (MlrMTLTexture* t : g_swap_wrappers) {
+        if (!t) continue;
+        t->vk_img.image = VK_NULL_HANDLE;
+        t->vk_img.view = VK_NULL_HANDLE;
+    }
 }
 
 // Frame rate limit (launcher / in-game panel, set_fps_limit): game frames start at least 1/limit apart. The wait
@@ -322,7 +346,7 @@ MlrCAMetalDrawable* next_drawable(MlrCAMetalLayer* l, MlrMTLTexture* own, const 
         }
     }
 
-    auto* tex = swapchain_texture_wrapper(img_idx, drw->swap_gen);
+    auto* tex = swapchain_texture_wrapper(img_idx, from);  // with the image and view of `from`, unless it is gone
     tex->is_swapchain_image = true;
     tex->swapchain_index = img_idx;
     // Consumed (waited on) by the first command buffer that writes or presents this image.
@@ -330,8 +354,6 @@ MlrCAMetalDrawable* next_drawable(MlrCAMetalLayer* l, MlrMTLTexture* own, const 
     tex->mtl_pixel_format = l ? l->pixel_format : 80;
     tex->width = sc_ext.width;
     tex->height = sc_ext.height;
-    tex->vk_img.image = from.image;
-    tex->vk_img.view = from.view;
     tex->vk_img.width = sc_ext.width;
     tex->vk_img.height = sc_ext.height;
     tex->vk_img.format = from.format;

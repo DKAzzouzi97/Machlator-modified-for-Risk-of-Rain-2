@@ -350,7 +350,10 @@ void store(MlrMTLCommandBuffer* cb, const MlrMTLRenderCommandEncoder::MsaaResolv
     const VkImageAspectFlags daspect = vk_attachment_aspect(di.format);
     const VkImageLayout src_home = tex_home_layout(src), dst_home = tex_home_layout(dst);
     VkCommandBuffer cmd = cb->cmd;
-    if (dst->is_swapchain_image) cb->swapchain_transitioned = true;
+    if (dst->is_swapchain_image) {
+        if (!cb_uses_swapchain_locked(cb, dst)) return skip("the drawable's swapchain is gone");
+        cb->swapchain_transitioned = true;
+    }
     g_stat_layout_site[kLaySiteTexCopy].fetch_add(2, std::memory_order_relaxed);
     {
         ScopedBarrierBatch both(cmd);
@@ -820,6 +823,9 @@ void* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrMTLRenderPassDescriptor
     ui_audit::on_pass_begin(enc, catts.data(), sig, da, sa, dsv != VK_NULL_HANDLE ? ds_tex : nullptr, ext);
     if (swap_tex) {
         HeldExclusively ex(lock);
+        // The views above were taken before this lock: the swapchain may have gone while this thread waited for it
+        // (surface_lost on the activity's thread). Then the pass is left out, like one without attachments.
+        if (!cb_uses_swapchain_locked(cb, swap_tex)) return enc;
         ++cb->swap_passes;
         // The first command buffer writing the drawable must wait for vkAcquireNextImageKHR,
         // even when presentDrawable: is issued on a different command buffer.

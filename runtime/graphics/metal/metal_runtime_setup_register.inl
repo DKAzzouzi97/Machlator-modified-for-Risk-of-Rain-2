@@ -2712,6 +2712,7 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
             // Recording mode unless dst is a swapchain image (blit_needs_exclusive).
             RecOrExclusive cmd_lock(be->cmd_buf, blit_needs_exclusive(dst), kExBlitUpload);
             MlrMTLCommandBuffer* cb = be->cmd_buf;
+            if (dst->is_swapchain_image && !cb_uses_swapchain_locked(cb, dst)) return;  // its swapchain is gone
             g_stat_uploads.fetch_add(1, std::memory_order_relaxed);
             if (cb->last_upload_image == dst->vk_img.image) {
                 g_stat_uploads_same_image.fetch_add(1, std::memory_order_relaxed);
@@ -2914,6 +2915,7 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
         heapmem::back_blit_dst(dst->vk_buf, doff, need - doff);
         // Recording mode unless src is a swapchain image (blit_needs_exclusive).
         RecOrExclusive cmd_lock(be->cmd_buf, blit_needs_exclusive(src), kExBlitReadback);
+        if (src->is_swapchain_image && !cb_uses_swapchain_locked(be->cmd_buf, src)) return;  // its swapchain is gone
         g_stat_layout_site[kLaySiteReadback].fetch_add(2, std::memory_order_relaxed);
         flush_compute_writes_locked(be->cmd_buf);  // deferred buffer copies: ordered like before
         VkCommandBuffer cmd = be->cmd_buf->cmd;
@@ -3181,6 +3183,11 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
             (!same_image && !d3d && dmip == 0 && dlayer == 0 && dst->view_levels == 0) ? tex_cpu_shadow_wanted(dst) : nullptr;
         // Recording mode unless either texture is a swapchain image (blit_needs_exclusive).
         RecOrExclusive cmd_lock(be->cmd_buf, blit_needs_exclusive(src, dst), kExBlitTexCopy);
+        // A drawable whose swapchain went away (while this thread waited for the lock, or earlier): the copy is left out.
+        if ((src->is_swapchain_image && !cb_uses_swapchain_locked(be->cmd_buf, src)) ||
+            (dst->is_swapchain_image && !cb_uses_swapchain_locked(be->cmd_buf, dst))) {
+            return;
+        }
         if (dst->is_swapchain_image) {
             // A command buffer field: set under the lock (up to 0.1.214 before taking it).
             be->cmd_buf->swapchain_transitioned = true;

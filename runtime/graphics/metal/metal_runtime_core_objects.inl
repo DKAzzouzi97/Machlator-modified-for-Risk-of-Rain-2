@@ -82,6 +82,9 @@ struct MlrMTLTexture : objc::ObjcObject {
     bool img_3d = false;        // VK_IMAGE_TYPE_3D (also at depth 1: vk_img.depth > 1 alone does not say it)
     bool cube_traced = false;   // cube image larger than 1x1 (cube_trace, diagnostic); views inherit it
     uint32_t swapchain_index = 0;
+    // Swapchain only (views of such a texture inherit it): g_swapchain_gen of the swapchain the image belongs to. Once
+    // that swapchain is gone, nothing is recorded with the image (swap_image_gone, metal_runtime_present_layer.inl).
+    uint64_t swap_gen = 0;
     // Swapchain only: acquire semaphore not yet waited on by any submitted command buffer
     // (guarded by g_vk_cmd_mtx).
     VkSemaphore pending_acquire_sem = VK_NULL_HANDLE;
@@ -606,6 +609,13 @@ struct MlrMTLCommandBuffer : objc::ObjcObject {
         int32_t x0, y0, z0, x1, y1, z1;
     } upload_boxes[16]{};
     uint32_t swap_passes = 0;  // render passes targeting a swapchain image in this command buffer
+    // Something was recorded into `cmd` (or an earlier chunk) with a swapchain image's own handles: a pass into it, a
+    // copy, a resolve. swap_direct_gen: g_swapchain_gen then. A commit after that swapchain is gone submits nothing
+    // (cb_swapchain_gone). swap_direct_open: counted in g_swap_direct_open until the commit or the dtor. Written under
+    // the recording lock, like swap_passes.
+    bool swap_direct = false;
+    bool swap_direct_open = false;
+    uint64_t swap_direct_gen = 0;
     // Render pass statistics: encoders opened since the last render pass of this command buffer ended (0 = the
     // next pass directly follows it) and that pass's attachment hash.
     uint32_t enc_since_rp = 1;

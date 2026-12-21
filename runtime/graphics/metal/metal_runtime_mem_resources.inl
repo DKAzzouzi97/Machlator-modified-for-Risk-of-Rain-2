@@ -416,7 +416,12 @@ void purge_fb_cache_views(const std::vector<VkImageView>& views) {
     }
 }
 
+void retire_swapchain_wrappers_locked();  // metal_runtime_present_drawable.inl
+
+// In front of every swapchain change (the swapchain is destroyed, replaced or made anew), with g_vk_cmd_mtx held
+// exclusively and the GPU idle: nothing made of the outgoing swapchain's images stays usable.
 void purge_swapchain_fb_cache_locked() MLR_REQUIRES(g_vk_cmd_mtx) {
+    retire_swapchain_wrappers_locked();
     if (!g_vk) return;
     std::vector<VkImageView> views = g_vk->swapchain_views();
     if (views.empty()) return;

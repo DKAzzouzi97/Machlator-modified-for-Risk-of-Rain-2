@@ -261,7 +261,9 @@ void surface_lost() {
     std::lock_guard rel(g_surface_release_mtx);
     if (g_surface_closing || !g_vk || g_vk->device() == VK_NULL_HANDLE) return;
     const int64_t t0 = mono_now_ns();
-    const bool released = release_lost_swapchain();
+    // Up to 100 ms for a frame the game is drawing straight into a swapchain image to be committed (g_swap_direct_open:
+    // no wait at all on the usual phone, whose drawables are composited).
+    const bool released = release_lost_swapchain(100'000'000);
     MLR_LOGI(kTag, "Surface lost (app in background): swapchain %s before surfaceDestroyed returned (%.1f ms on the "
              "activity's thread), rendering continues without presenting; drawable requests wait up to 1 s each",
              released ? "released" : "already gone", static_cast<double>(mono_now_ns() - t0) / 1e6);
