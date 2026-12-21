@@ -443,6 +443,13 @@ public:
     bool hdr_refused() const { return hdr_refused_.load(std::memory_order_acquire); }
     bool hdr_output_wanted() const { return want_hdr_.load(std::memory_order_acquire); }
     bool hdr_output_active() const { return hdr_active_.load(std::memory_order_acquire); }
+    // sRGB SDR swapchain (BGRA8_SRGB / RGBA8_SRGB): set when the game's CAMetalLayer uses an sRGB pixelFormat
+    // (MTLPixelFormatBGRA8Unorm_sRGB / RGBA8Unorm_sRGB) so direct draws into swapchain images perform hardware
+    // linear->sRGB encoding instead of writing raw linear values into a UNORM swapchain.
+    bool srgb_surface() const { return srgb_surface_.load(std::memory_order_acquire); }
+    void set_srgb_swapchain(bool on) { want_srgb_.store(on, std::memory_order_release); }
+    bool srgb_swapchain_wanted() const { return want_srgb_.load(std::memory_order_acquire); }
+    bool srgb_swapchain_active() const { return srgb_active_.load(std::memory_order_acquire); }
     void set_hdr_luminance(float max_nits, float max_avg_nits, float min_nits) {
         hdr_max_nits_ = max_nits;
         hdr_max_avg_nits_ = max_avg_nits;
@@ -698,6 +705,10 @@ private:
     std::atomic<bool> want_hdr_{false};
     std::atomic<bool> hdr_refused_{false};
     std::atomic<bool> hdr_active_{false};
+    // sRGB SDR swapchain (set_srgb_swapchain): surface offers BGRA8/RGBA8_SRGB + SRGB_NONLINEAR.
+    std::atomic<bool> srgb_surface_{false};
+    std::atomic<bool> want_srgb_{false};
+    std::atomic<bool> srgb_active_{false};
     ANativeWindow* window_ = nullptr;  // the surface's window (init / replace_surface): HDR10 dataspace check
     bool has_hdr_metadata_ = false;
     PFN_vkSetHdrMetadataEXT set_hdr_metadata_ = nullptr;

@@ -24,6 +24,7 @@ std::atomic<bool> g_hdr_allowed{false};
 std::atomic<float> g_hdr_sdr_white_nits{203.0f};
 std::atomic<float> g_hdr_max_nits{1000.0f};
 std::atomic<bool> g_hdr_dirty{false};  // the wanted swapchain kind changed: apply_surface_changes rebuilds it
+std::atomic<bool> g_srgb_dirty{false};  // layer sRGB pixelFormat changed: apply_surface_changes rebuilds swapchain
 // set_hdr_output changed g_hdr_allowed while the game runs (overlay "HDR output"): the next nextDrawable runs
 // update_layer_hdr on its layer, so the swapchain follows without waiting for the game to touch the layer.
 std::atomic<bool> g_hdr_reeval{false};
@@ -69,11 +70,31 @@ void update_layer_hdr(MlrCAMetalLayer* l) {
 }
 
 // --- CAMetalLayer & Drawable ---
+void update_layer_srgb(MlrCAMetalLayer* l) {
+    if (!l || !g_vk) return;
+    const VkFormat vk_fmt = mtl_pixel_format_to_vk(l->pixel_format);
+    const bool want_srgb = vk_fmt != VK_FORMAT_UNDEFINED && srgb_to_unorm(vk_fmt) != vk_fmt;
+    if (want_srgb == g_vk->srgb_swapchain_wanted()) return;
+    g_vk->set_srgb_swapchain(want_srgb);
+    if (g_vk->srgb_surface()) {
+        g_srgb_dirty.store(true, std::memory_order_release);
+    }
+    MLR_LOGI(kTag, "CAMetalLayer pixelFormat %s (%llu, VkFormat %d): SDR swapchain sRGB %s (surface %s sRGB)",
+             mtl_pixel_format_name(l->pixel_format), static_cast<unsigned long long>(l->pixel_format),
+             static_cast<int>(vk_fmt), want_srgb ? "requested" : "off",
+             g_vk->srgb_surface() ? "offers" : "lacks; will composite");
+}
 void layer_set_device(MlrCAMetalLayer* l, objc::SEL, MlrMTLDevice* d) { if (l) l->device = d; }
 void layer_set_fmt(MlrCAMetalLayer* l, objc::SEL, uint64_t fmt) {
     if (!l) return;
+    static std::atomic<uint32_t> s_logs{0};
+    if (s_logs.fetch_add(1, std::memory_order_relaxed) < 8) {
+        MLR_LOGI(kTag, "CAMetalLayer setPixelFormat: %s (%llu, was %llu)", mtl_pixel_format_name(fmt),
+                 static_cast<unsigned long long>(fmt), static_cast<unsigned long long>(l->pixel_format));
+    }
     l->pixel_format = fmt;
     update_layer_hdr(l);
+    update_layer_srgb(l);
 }
 void layer_set_wants_edr(MlrCAMetalLayer* l, objc::SEL, bool v) {
     if (!l) return;
@@ -301,6 +322,26 @@ void apply_surface_changes() {
         }
         MLR_LOGI(kTag, "HDR output: swapchain %s, VkFormat %d, HDR10 %s", ok ? "recreated" : "FAILED",
                  static_cast<int>(g_vk->swapchain_format()), g_vk->hdr_output_active() ? "ON" : "off");
+        return;
+    }
+    if (g_srgb_dirty.exchange(false, std::memory_order_acq_rel) && !g_surface_lost.load(std::memory_order_acquire) &&
+        g_vk->swapchain() != VK_NULL_HANDLE && !g_vk->hdr_output_active() &&
+        g_vk->srgb_surface() && g_vk->srgb_swapchain_wanted() != g_vk->srgb_swapchain_active()) {
+        // The layer's pixelFormat switched between sRGB and UNORM (update_layer_srgb): rebuild the SDR swapchain in
+        // the matching format so direct draws into the swapchain encode sRGB in hardware with no extra composite pass.
+        bool ok = false;
+        {
+            ExclusiveRec lock(g_vk_cmd_mtx, kExSwapchain);
+            std::lock_guard slock(g_swapchain_op_mtx);
+            std::lock_guard qlock(g_vk->queue_mutex());
+            if (g_surface_lost.load(std::memory_order_acquire) || g_vk->swapchain() == VK_NULL_HANDLE) return;
+            vkDeviceWaitIdle(g_vk->device());
+            purge_swapchain_fb_cache_locked();
+            ok = g_vk->recreate_swapchain(g_vk->swapchain_extent().width, g_vk->swapchain_extent().height);
+            g_swapchain_gen.fetch_add(1, std::memory_order_relaxed);
+        }
+        MLR_LOGI(kTag, "sRGB swapchain: %s, VkFormat %d, sRGB %s", ok ? "recreated" : "FAILED",
+                 static_cast<int>(g_vk->swapchain_format()), g_vk->srgb_swapchain_active() ? "ON" : "off");
         return;
     }
     if (g_present_mode_dirty.exchange(false, std::memory_order_acq_rel) && !g_surface_lost.load(std::memory_order_acquire) &&

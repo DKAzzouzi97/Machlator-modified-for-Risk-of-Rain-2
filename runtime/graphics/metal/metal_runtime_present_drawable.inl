@@ -324,11 +324,17 @@ MlrCAMetalDrawable* next_drawable(MlrCAMetalLayer* l, MlrMTLTexture* own, const 
     // needs the offscreen drawable even when the sizes match (one copy into the swapchain per presented image). So
     // does a pre-rotated swapchain (portrait images holding the picture turned: the present pass turns it), and an
     // HDR10 swapchain (the game draws scRGB, the present pass PQ-encodes it), and a PQ frame on an SDR swapchain (the
-    // present pass tone-maps it).
+    // present pass tone-maps it), and an sRGB/UNORM mismatch between the layer's pixelFormat and the swapchain (e.g.
+    // a surface that only offers UNORM while the game's layer is BGRA8Unorm_sRGB: direct draws would write linear
+    // values without hardware sRGB encoding, producing a severely darkened picture).
+    const VkFormat layer_vk = l ? mtl_pixel_format_to_vk(l->pixel_format) : VK_FORMAT_UNDEFINED;
+    const bool srgb_mismatch =
+        layer_vk != VK_FORMAT_UNDEFINED &&
+        (srgb_to_unorm(layer_vk) != layer_vk) != (srgb_to_unorm(from.format) != from.format);
     if (own || lw != sc_ext.width || lh != sc_ext.height || framegen::wanted() || fsr_present_on() ||
         g_vk->swapchain_rotation() != 0 ||
         g_vk->hdr_output_active() || g_layer_pq.load(std::memory_order_acquire) ||
-        g_drawable_own_format.load(std::memory_order_relaxed)) {
+        g_drawable_own_format.load(std::memory_order_relaxed) || srgb_mismatch) {
         if (MlrMTLTexture* backing = own ? own : composite_backing_texture(l, lw, lh, sc_ext, img_idx)) {
             backing->fg_drawable = true;
             __atomic_store_n(&backing->fg_base_seq, uint64_t{0}, __ATOMIC_RELAXED);
