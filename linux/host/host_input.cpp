@@ -46,9 +46,14 @@ xcb_atom_t intern(xcb_connection_t* c, const char* name) {
     return a;
 }
 
-// gamescope's frame rate limit: the Steam QAM frame limit slider sets this CARDINAL property on the root window of
-// gamescope's first Xwayland server (0 = no limit).
+// gamescope's frame rate limit properties on the first Xwayland root window:
+// - GAMESCOPE_FPS_LIMIT is the legacy X11 target FPS (0 = no limit).
+// - GAMESCOPE_LIMITER_FEEDBACK is gamescope's authoritative limiter state (0 = off, 1 = active). When Steam uses the
+//   dynamic Wayland limiter (STEAM_GAMESCOPE_DYNAMIC_FPSLIMITER=1), Steam can leave a stale remembered value (e.g. 60)
+//   in GAMESCOPE_FPS_LIMIT even while frame limiting is disabled, so gate GAMESCOPE_FPS_LIMIT on the feedback atom
+//   whenever gamescope publishes it.
 constexpr char kFpsLimitAtom[] = "GAMESCOPE_FPS_LIMIT";
+constexpr char kLimiterFeedbackAtom[] = "GAMESCOPE_LIMITER_FEEDBACK";
 
 // Reads a 32-bit CARDINAL from a window property. False when the property is absent or has another type.
 bool read_cardinal(xcb_connection_t* c, xcb_window_t w, xcb_atom_t atom, uint32_t& out) {
@@ -59,6 +64,17 @@ bool read_cardinal(xcb_connection_t* c, xcb_window_t w, xcb_atom_t atom, uint32_
     if (ok) out = *static_cast<const uint32_t*>(xcb_get_property_value(r));
     std::free(r);
     return ok;
+}
+
+// Effective gamescope FPS limit: 0 when GAMESCOPE_LIMITER_FEEDBACK is present and 0 (limiter disabled), otherwise
+// GAMESCOPE_FPS_LIMIT (0 when absent).
+uint32_t read_gamescope_fps_limit(xcb_connection_t* c, xcb_window_t root, xcb_atom_t limit_atom,
+                                  xcb_atom_t feedback_atom) {
+    uint32_t feedback = 1;
+    if (read_cardinal(c, root, feedback_atom, feedback) && feedback == 0) return 0;
+    uint32_t limit = 0;
+    read_cardinal(c, root, limit_atom, limit);
+    return limit;
 }
 
 // The X server's current refresh rate for the display Machlator is on, from XRandR.  libX11 and libXrandr are
@@ -198,12 +214,12 @@ bool HostWindow::open(const std::string& title, uint32_t width, uint32_t height)
         }
         if (watch_conn) {
             fps_limit_atom_ = intern(watch_conn, kFpsLimitAtom);
+            fps_feedback_atom_ = intern(watch_conn, kLimiterFeedbackAtom);
             fps_root_ = watch_root;
             if (fps_limit_atom_ != XCB_ATOM_NONE) {
-                uint32_t initial = 0;
-                if (read_cardinal(watch_conn, fps_root_, fps_limit_atom_, initial)) {
-                    fps_limit_.store(initial, std::memory_order_relaxed);
-                }
+                const uint32_t initial =
+                    read_gamescope_fps_limit(watch_conn, fps_root_, fps_limit_atom_, fps_feedback_atom_);
+                fps_limit_.store(initial, std::memory_order_relaxed);
                 const uint32_t root_mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
                 xcb_change_window_attributes(watch_conn, fps_root_, XCB_CW_EVENT_MASK, &root_mask);
                 if (watch_on_input_conn) {
@@ -369,10 +385,9 @@ void HostWindow::input_loop() {
             }
             case XCB_PROPERTY_NOTIFY: {
                 auto* p = reinterpret_cast<xcb_property_notify_event_t*>(ev);
-                if (fps_watch_on_input_conn_ && p->window == fps_root_ && p->atom == fps_limit_atom_) {
-                    uint32_t limit = 0;
-                    if (p->state == XCB_PROPERTY_NEW_VALUE) read_cardinal(c, fps_root_, fps_limit_atom_, limit);
-                    update_fps_limit(limit);
+                if (fps_watch_on_input_conn_ && p->window == fps_root_ &&
+                    (p->atom == fps_limit_atom_ || (fps_feedback_atom_ != XCB_ATOM_NONE && p->atom == fps_feedback_atom_))) {
+                    update_fps_limit(read_gamescope_fps_limit(c, fps_root_, fps_limit_atom_, fps_feedback_atom_));
                 }
                 break;
             }
@@ -396,10 +411,9 @@ void HostWindow::fps_watch_loop() {
         if (!ev) break;  // the X server connection is gone
         if ((ev->response_type & 0x7F) == XCB_PROPERTY_NOTIFY) {
             auto* p = reinterpret_cast<xcb_property_notify_event_t*>(ev);
-            if (p->window == fps_root_ && p->atom == fps_limit_atom_) {
-                uint32_t limit = 0;
-                if (p->state == XCB_PROPERTY_NEW_VALUE) read_cardinal(c, fps_root_, fps_limit_atom_, limit);
-                update_fps_limit(limit);
+            if (p->window == fps_root_ &&
+                (p->atom == fps_limit_atom_ || (fps_feedback_atom_ != XCB_ATOM_NONE && p->atom == fps_feedback_atom_))) {
+                update_fps_limit(read_gamescope_fps_limit(c, fps_root_, fps_limit_atom_, fps_feedback_atom_));
             }
         }
         std::free(ev);

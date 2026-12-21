@@ -46,6 +46,7 @@ private:
     void* fps_conn_ = nullptr;              // xcb_connection_t* of the watch display when it is another one (:0)
     uint32_t fps_root_ = 0;                 // xcb_window_t whose property is watched
     uint32_t fps_limit_atom_ = 0;           // xcb_atom_t GAMESCOPE_FPS_LIMIT
+    uint32_t fps_feedback_atom_ = 0;        // xcb_atom_t GAMESCOPE_LIMITER_FEEDBACK
     void (*fps_limit_cb_)(uint32_t) = nullptr;
 };
 
