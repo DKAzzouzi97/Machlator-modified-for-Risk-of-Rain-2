@@ -20,6 +20,23 @@
 
 namespace machlator::gfx::metal::air {
 
+namespace {
+
+// Whether `cname` holds the built-in `name` as a whole name: followed by its type suffix (".f32", ".v4f16") or by the
+// end of the string. A plain substring test also accepts every longer name that starts the same way, and until
+// 2026-12-21 that gave air.fmax3.* (three operands) to the air.fma entry, a * b + c instead of max(a, b, c), and
+// air.fast_fmin3.* / air.fast_fmax3.* to the two-operand entries, which dropped the third operand.
+bool is_builtin_name(const std::string& cname, const char* name) {
+    const size_t len = std::strlen(name);
+    for (size_t p = cname.find(name); p != std::string::npos; p = cname.find(name, p + 1)) {
+        const size_t end = p + len;
+        if (end == cname.size() || cname[end] == '.') return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 // The built-in function table, in matching order: lower_call gives a call to the first entry that accepts it.
 // Each entry checks the callee name and its other conditions itself; the order is that of the if / else
 // chain it replaced (0.1.231) and matters where conditions overlap (fast_ / plain variants, substring
@@ -886,9 +903,9 @@ bool AirLowering::call_fast_fract(const AirInst& inst, const std::string& cname)
     return true;
 }
 
-// air.fast_fmin
+// air.fast_fmin (the two-operand form only: air.fast_fmin3 goes to call_generic_math)
 bool AirLowering::call_fast_fmin(const AirInst& inst, const std::string& cname) {
-    if (!(cname.find("air.fast_fmin") != std::string::npos && inst.args.size() >= 2)) return false;
+    if (!(is_builtin_name(cname, "air.fast_fmin") && inst.args.size() >= 2)) return false;
     uint32_t rt = map_type(inst.explicit_type);
     uint32_t res = spv.alloc_id();
     spv.emit_op(12, {rt, res, glsl_ext, 37 /* FMin */, get_val(inst.args[0]), get_val(inst.args[1])});
@@ -897,9 +914,9 @@ bool AirLowering::call_fast_fmin(const AirInst& inst, const std::string& cname) 
     return true;
 }
 
-// air.fast_fmax
+// air.fast_fmax (the two-operand form only: air.fast_fmax3 goes to call_generic_math)
 bool AirLowering::call_fast_fmax(const AirInst& inst, const std::string& cname) {
-    if (!(cname.find("air.fast_fmax") != std::string::npos && inst.args.size() >= 2)) return false;
+    if (!(is_builtin_name(cname, "air.fast_fmax") && inst.args.size() >= 2)) return false;
     uint32_t rt = map_type(inst.explicit_type);
     uint32_t res = spv.alloc_id();
     spv.emit_op(12, {rt, res, glsl_ext, 40 /* FMax */, get_val(inst.args[0]), get_val(inst.args[1])});
@@ -908,9 +925,9 @@ bool AirLowering::call_fast_fmax(const AirInst& inst, const std::string& cname) 
     return true;
 }
 
-// air.fma
+// air.fma (not air.fmax3, which starts with the same letters and takes three operands too)
 bool AirLowering::call_fma(const AirInst& inst, const std::string& cname) {
-    if (!(cname.find("air.fma") != std::string::npos && inst.args.size() >= 3)) return false;
+    if (!(is_builtin_name(cname, "air.fma") && inst.args.size() >= 3)) return false;
     uint32_t rt = map_type(inst.explicit_type);
     uint32_t res = spv.alloc_id();
     spv.emit_op(12, {rt, res, glsl_ext, 50 /* Fma */, get_val(inst.args[0]), get_val(inst.args[1]), get_val(inst.args[2])});
@@ -1934,6 +1951,7 @@ bool AirLowering::call_generic_math(const AirInst& inst, const std::string& cnam
     // two-operand NMin / NMax, so the third operand goes through a second one — the same NaN rule as fmin / fmax above
     // (an NaN operand answers the other one), which the shaders that use these rely on. No Man's Sky's stageMain calls
     // air.fmin3.f16 and air.fmin3.v4f16, and until 2026-12-17 the whole fragment shader failed to translate.
+    // The fast_ forms come here too (base is without the prefix): NMin / NMax is one of the answers they allow.
     if (!is_llvm && inst.args.size() >= 3 && (base == "fmin3" || base == "fmax3")) {
         const uint16_t glsl = base == "fmin3" ? 79 /* NMin */ : 80 /* NMax */;
         const uint32_t ab = ext(glsl, {get_val(inst.args[0]), get_val(inst.args[1])});
