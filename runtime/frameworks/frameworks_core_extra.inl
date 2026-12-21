@@ -1959,17 +1959,19 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
         if (!blk || !blk->invoke || v.size() < 2) return;
         std::stable_sort(v.begin(), v.end(), [blk](void* x, void* y) { return blk->invoke(blk, x, y) < 0; });
     };
+    // The sorted array retains its values (Foundation), like -copy above: until 2026-12-21 it kept them by plain
+    // pointer, so a value the game then took out of the array it had sorted was gone in the sorted one.
     M(a, "sortedArrayUsingComparator:", +[](CFArrayObj* self, SEL, void* cmp) -> void* {
         auto* r = new_array();
         if (self) r->items = self->items;
         sort_items(r->items, cmp);
-        return r;
+        return own_if_mutable(r);
     });
     M(a, "sortedArrayWithOptions:usingComparator:", +[](CFArrayObj* self, SEL, uint64_t, void* cmp) -> void* {
         auto* r = new_array();
         if (self) r->items = self->items;
         sort_items(r->items, cmp);
-        return r;
+        return own_if_mutable(r);
     });
     ObjcClass* ma = g_cls_nsmutable_array;
     M(ma, "sortUsingComparator:", +[](CFArrayObj* self, SEL, void* cmp) {
@@ -2038,10 +2040,12 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
         if (self) for (auto& [k, v] : self->kv) r->items.push_back(key_object(k));
         return r;
     });
+    // The array retains the values (Foundation; see NSArray -copy): a game takes this snapshot to walk it while it
+    // removes entries from the dictionary, and until 2026-12-21 a value the dictionary let go was gone in the snapshot.
     M(d, "allValues", +[](CFDictObj* self, SEL) -> void* {
         auto* r = new_array();
         if (self) for (auto& [k, v] : self->kv) r->items.push_back(v);
-        return r;
+        return own_if_mutable(r);
     });
     M(d, "valueForKey:", &nsdict_objectForKey);
     // Retains its values like the dictionary it was made from (see NSArray -copy).
