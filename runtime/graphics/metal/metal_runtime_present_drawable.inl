@@ -249,6 +249,7 @@ MlrCAMetalDrawable* next_drawable(MlrCAMetalLayer* l, MlrMTLTexture* own, const 
     }
     if (!g_vk || g_vk->device() == VK_NULL_HANDLE) return nullptr;
     if (g_hdr_reeval.exchange(false, std::memory_order_acq_rel)) update_layer_hdr(l);
+    update_srgb_swapchain(own != nullptr);
     apply_surface_changes();
     if (g_surface_lost.load(std::memory_order_acquire) || g_vk->swapchain() == VK_NULL_HANDLE) {
         // No surface: wait for one up to 1 s like Metal, then nil (wait_for_surface).

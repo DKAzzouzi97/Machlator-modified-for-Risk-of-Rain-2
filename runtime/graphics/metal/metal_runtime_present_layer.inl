@@ -24,7 +24,8 @@ std::atomic<bool> g_hdr_allowed{false};
 std::atomic<float> g_hdr_sdr_white_nits{203.0f};
 std::atomic<float> g_hdr_max_nits{1000.0f};
 std::atomic<bool> g_hdr_dirty{false};  // the wanted swapchain kind changed: apply_surface_changes rebuilds it
-std::atomic<bool> g_srgb_dirty{false};  // layer sRGB pixelFormat changed: apply_surface_changes rebuilds swapchain
+std::atomic<bool> g_srgb_dirty{false};  // the wanted swapchain format changed: apply_surface_changes rebuilds it
+std::atomic<bool> g_layer_srgb{false};  // the pixelFormat last set on a layer is an sRGB one
 // set_hdr_output changed g_hdr_allowed while the game runs (overlay "HDR output"): the next nextDrawable runs
 // update_layer_hdr on its layer, so the swapchain follows without waiting for the game to touch the layer.
 std::atomic<bool> g_hdr_reeval{false};
@@ -70,19 +71,31 @@ void update_layer_hdr(MlrCAMetalLayer* l) {
 }
 
 // --- CAMetalLayer & Drawable ---
-void update_layer_srgb(MlrCAMetalLayer* l) {
-    if (!l || !g_vk) return;
-    const VkFormat vk_fmt = mtl_pixel_format_to_vk(l->pixel_format);
-    const bool want_srgb = vk_fmt != VK_FORMAT_UNDEFINED && srgb_to_unorm(vk_fmt) != vk_fmt;
-    if (want_srgb == g_vk->srgb_swapchain_wanted()) return;
-    g_vk->set_srgb_swapchain(want_srgb);
-    if (g_vk->srgb_surface()) {
-        g_srgb_dirty.store(true, std::memory_order_release);
-    }
-    MLR_LOGI(kTag, "CAMetalLayer pixelFormat %s (%llu, VkFormat %d): SDR swapchain sRGB %s (surface %s sRGB)",
-             mtl_pixel_format_name(l->pixel_format), static_cast<unsigned long long>(l->pixel_format),
-             static_cast<int>(vk_fmt), want_srgb ? "requested" : "off",
-             g_vk->srgb_surface() ? "offers" : "lacks; will composite");
+// An sRGB layer's swapchain is sRGB too, so that a game drawing straight into its images has them encoded by the
+// hardware. Only while nothing else writes or reads those images as they are stored:
+//   - generated frames (LSFG, FSR 3.1) and the frames of a game that calls Vulkan itself hold encoded values already; an
+//     sRGB image would encode them a second time;
+//   - on Android the screen recorder blits the swapchain image into a UNORM one, which would decode it (a dark video), and
+//     most phones composite anyway (pre-rotation).
+// Without it next_drawable composites the sRGB layer into the UNORM swapchain (srgb_mismatch); the copy shader encodes it.
+// Asked before every drawable, not in setPixelFormat: alone: frame generation is switched while the game runs.
+bool fsr_present_on();  // metal_runtime_mtlfx.inl
+bool srgb_swapchain_fits(bool own_frame) {
+#ifdef __ANDROID__
+    (void)own_frame;
+    return false;
+#else
+    return !own_frame && g_layer_srgb.load(std::memory_order_acquire) && !framegen::wanted() && !fsr_present_on();
+#endif
+}
+void update_srgb_swapchain(bool own_frame) {
+    const bool want = srgb_swapchain_fits(own_frame);
+    if (!g_vk || want == g_vk->srgb_swapchain_wanted()) return;
+    g_vk->set_srgb_swapchain(want);
+    if (g_vk->srgb_surface()) g_srgb_dirty.store(true, std::memory_order_release);
+    MLR_LOGI(kTag, "sRGB swapchain %s (the layer is %s, frame generation %s, the surface %s sRGB)",
+             want ? "asked for" : "no longer asked for", g_layer_srgb.load(std::memory_order_relaxed) ? "sRGB" : "not sRGB",
+             framegen::wanted() || fsr_present_on() ? "on" : "off", g_vk->srgb_surface() ? "offers" : "does not offer");
 }
 void layer_set_device(MlrCAMetalLayer* l, objc::SEL, MlrMTLDevice* d) { if (l) l->device = d; }
 void layer_set_fmt(MlrCAMetalLayer* l, objc::SEL, uint64_t fmt) {
@@ -94,7 +107,8 @@ void layer_set_fmt(MlrCAMetalLayer* l, objc::SEL, uint64_t fmt) {
     }
     l->pixel_format = fmt;
     update_layer_hdr(l);
-    update_layer_srgb(l);
+    const VkFormat vk_fmt = mtl_pixel_format_to_vk(fmt);
+    g_layer_srgb.store(srgb_to_unorm(vk_fmt) != vk_fmt, std::memory_order_release);
 }
 void layer_set_wants_edr(MlrCAMetalLayer* l, objc::SEL, bool v) {
     if (!l) return;
@@ -327,7 +341,7 @@ void apply_surface_changes() {
     if (g_srgb_dirty.exchange(false, std::memory_order_acq_rel) && !g_surface_lost.load(std::memory_order_acquire) &&
         g_vk->swapchain() != VK_NULL_HANDLE && !g_vk->hdr_output_active() &&
         g_vk->srgb_surface() && g_vk->srgb_swapchain_wanted() != g_vk->srgb_swapchain_active()) {
-        // The layer's pixelFormat switched between sRGB and UNORM (update_layer_srgb): rebuild the SDR swapchain in
+        // The layer's pixelFormat or frame generation changed (update_srgb_swapchain): rebuild the SDR swapchain in
         // the matching format so direct draws into the swapchain encode sRGB in hardware with no extra composite pass.
         bool ok = false;
         {

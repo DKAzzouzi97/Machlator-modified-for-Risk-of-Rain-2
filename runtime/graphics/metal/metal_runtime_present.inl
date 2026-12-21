@@ -1026,6 +1026,9 @@ void plan(MlrMTLCommandBuffer* cb, Frame& out) {
         }
     }
     if (!d || !d->composite || (!fsr && !framegen::armed())) return;
+    // Generated frames hold encoded values and an sRGB swapchain would encode them again. next_drawable has it rebuilt
+    // as UNORM (update_srgb_swapchain); this is the one frame acquired before that.
+    if (g_vk->srgb_swapchain_active()) return;
     const char* const engine = fsr ? "FSR 3.1" : framegen::engine_name();
     const auto reset_engines = [] {
         framegen::reset_history();
