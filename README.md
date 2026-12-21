@@ -225,7 +225,8 @@ it as `machlator-linux-arm64.tar.gz`; extract it into Steam's `compatibilitytool
   deleted files in `windows-cloud-deleted` there (from the last 5 syncs that deleted any). After Steam's Exit Game the
   saves go up at the next start, unless the system provides a helper (below). The mode stays on, also without the launch
   option, until `cloud.autocloud` is deleted from the game's `machlator` folder. Whether the Mac and Windows builds read
-  each other's saves depends on the game: try it first with a save you can lose.
+  each other's saves depends on the game: try it first with a save you can lose. Some games (Lies of P) keep their
+  Mac and Windows saves apart in Steam Cloud, so progress from a PC does not carry over.
 - `MACHLATOR_CLOUD_HELPER=<program>`, set by the system rather than in launch options, lets a two-way sync finish after
   Exit Game: the game hands it a command line to start outside its processes (for example with
   `systemd-run --user --collect --expand-environment=no -- "$@"`), which waits for the game to end, then syncs and logs
