@@ -389,7 +389,7 @@ struct RtCtx {
                 v = it->second;
             }
             const uint32_t local = m.values[v].local_alloca_elem_air_type;
-            if (local == 0 || local >= m.types.size()) continue;  // not a local of the kernel: nothing to compare
+            if (local >= m.types.size()) continue;  // not a local of the kernel: nothing to compare
             const AirType& have = m.types[local];
             if (have.kind != AirType::Struct || have.elems.size() != 2) continue;
             for (uint32_t view : c.param_views[p]) {
@@ -427,7 +427,7 @@ bool rt_inline(RtCtx& x, uint32_t key, size_t pos, const RtCallable& c, std::str
     for (uint32_t id = local0; id < s.values.size(); ++id) {  // the callee's own constants and instruction values
         AirValue v = s.values[id];
         v.type_id = xt(v.type_id);
-        if (v.local_alloca_elem_air_type != 0) v.local_alloca_elem_air_type = xt(v.local_alloca_elem_air_type);
+        if (v.local_alloca_elem_air_type != UINT32_MAX) v.local_alloca_elem_air_type = xt(v.local_alloca_elem_air_type);
         for (uint32_t& e : v.elems) e = xv(e);
         if (v.ce_src_elem_ty != UINT32_MAX) v.ce_src_elem_ty = xt(v.ce_src_elem_ty);
         x.m.values.push_back(std::move(v));
@@ -445,7 +445,7 @@ bool rt_inline(RtCtx& x, uint32_t key, size_t pos, const RtCallable& c, std::str
         AirInst in = si;
         const uint32_t b = bk[si.bb_idx];
         in.explicit_type = xt(si.explicit_type);
-        if (si.rec_code == 19 /* ALLOCA */ && si.op_kind != 0) in.op_kind = xt(si.op_kind);
+        if (si.rec_code == 19 /* ALLOCA */) in.op_kind = xt(si.op_kind);
         if (si.val_idx != ~0u) in.val_idx = xv(si.val_idx);
         if (si.callee_val_idx != ~0u) in.callee_val_idx = xv(si.callee_val_idx);
         switch (si.rec_code) {

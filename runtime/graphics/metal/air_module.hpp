@@ -82,7 +82,7 @@ struct AirValue {
     // redirected into the null buffer (keeps root + offset inside its zero region). 0 = unknown (no dynamic path).
     uint32_t guard_mask = 0;
     bool is_physical_ptr = false;
-    uint32_t local_alloca_elem_air_type = 0;
+    uint32_t local_alloca_elem_air_type = UINT32_MAX;  // an alloca's element type; UINT32_MAX for other values
     uint32_t ce_rec_code = 0;            // Non-zero for CONSTANTS_BLOCK_ID ConstantExprs (CE_BINOP/CE_CAST/CE_GEP)
     uint32_t ce_opcode = 0;              // CE_BINOP / CE_CAST sub-opcode
     uint32_t ce_src_elem_ty = UINT32_MAX;  // CE_GEP source element type or CE_CAST source type
