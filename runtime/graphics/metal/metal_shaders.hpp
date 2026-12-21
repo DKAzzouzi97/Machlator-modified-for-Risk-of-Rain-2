@@ -537,7 +537,10 @@ bool translate_linked_vertex_to_spirv(
 //      BlockBegin wrappers on all stages (not only compute shaders with a grid clip), and promote read-only local
 //      allocas copied from constant-buffer parameters directly to those parameters (promote_const_buffer_allocas),
 //      their dynamic array indices still clamped to the array.
-constexpr uint32_t kShaderCacheVersion = 70;
+// v71 (2026-12-20, Len's Island / general): prove non-negative <=32-bit scalar allocas in is_nonneg() so MSL loop
+//      counters keep 32-bit unsigned dynamic constant-buffer offsets (ldg.a.u32, no 64-bit carry ops), and fold
+//      (x * C) / C -> x for Unity HLSLcc instanced shaders.
+constexpr uint32_t kShaderCacheVersion = 71;
 
 // Compute [[stage_in]] (a kernel fetching through the MTLStageInputOutputDescriptor of its pipeline: UE4's and
 // Unity's hull kernels). The descriptor is pipeline state: specialization constants SpecId kStageInSpecBase +

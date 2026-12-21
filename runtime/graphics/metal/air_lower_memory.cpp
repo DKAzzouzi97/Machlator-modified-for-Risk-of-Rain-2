@@ -732,6 +732,44 @@ bool AirLowering::is_nonneg(uint32_t vid) {
             return a < n && mod.values[a].kind == AirValue::Const && mod.values[a].ce_rec_code == 0 &&
                    mod.values[a].elems.empty() && !mod.values[a].is_undef && mod.values[a].i_val >= lo;
         };
+        // Scalar local allocas (MSL `int u_xlati9 = 0; while (...) { ... u_xlati9 += 1; }`): a single-word alloca
+        // that never escapes (only direct LOAD / STORE) is non-negative if every stored value is non-negative.
+        std::vector<std::vector<uint32_t>> alloca_stores;
+        std::vector<uint8_t> alloca_scalar_ok;
+        if (!alloca_vars.empty()) {
+            alloca_stores.resize(n);
+            alloca_scalar_ok.assign(n, 0);
+            for (const auto& [av, _] : alloca_vars) {
+                if (av < n) {
+                    const uint32_t et = mod.values[av].local_alloca_elem_air_type;
+                    if (et < mod.types.size() && mod.types[et].kind == AirType::Int && mod.types[et].bits <= 32) {
+                        alloca_scalar_ok[av] = 1;
+                    }
+                }
+            }
+            for (const AirInst& in : mod.insts) {
+                if (in.rec_code == 20 /* LOAD */ && !in.args.empty() && in.args[0] < n && alloca_scalar_ok[in.args[0]]) {
+                    continue;
+                }
+                if ((in.rec_code == 44 || in.rec_code == 24) /* STORE */ && in.args.size() >= 2) {
+                    uint32_t p = in.args[0], val = in.args[1];
+                    if (p < n && !alloca_scalar_ok[p] && val < n && alloca_scalar_ok[val]) std::swap(p, val);
+                    if (p < n && alloca_scalar_ok[p] && val < n) {
+                        alloca_stores[p].push_back(val);
+                        if (alloca_scalar_ok[val]) alloca_scalar_ok[val] = 0;  // stored as a pointer -> escaped
+                        continue;
+                    }
+                }
+                for (uint32_t arg : in.args) {
+                    if (arg < n && alloca_scalar_ok[arg]) alloca_scalar_ok[arg] = 0;
+                }
+                for (const auto& inc : in.phi_incoming) {
+                    if (inc.first >= 0 && static_cast<size_t>(inc.first) < n && alloca_scalar_ok[inc.first]) {
+                        alloca_scalar_ok[inc.first] = 0;
+                    }
+                }
+            }
+        }
         for (bool changed = true; changed;) {
             changed = false;
             for (const AirInst& in : mod.insts) {
@@ -740,6 +778,13 @@ bool AirLowering::is_nonneg(uint32_t vid) {
                 const auto& a = in.args;
                 bool ok = false;
                 switch (in.rec_code) {
+                    case 20: /* LOAD */
+                        if (!a.empty() && a[0] < n && !alloca_scalar_ok.empty() && alloca_scalar_ok[a[0]] &&
+                            !alloca_stores[a[0]].empty()) {
+                            ok = true;
+                            for (uint32_t sv : alloca_stores[a[0]]) ok = ok && nn(sv);
+                        }
+                        break;
                     case 3: /* CAST */
                         // 0 trunc, 1 zext, 2 sext, 3 fptoui
                         ok = in.op_kind == 1 || in.op_kind == 3 ||

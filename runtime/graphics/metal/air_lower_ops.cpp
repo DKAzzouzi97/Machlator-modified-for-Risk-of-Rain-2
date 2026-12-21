@@ -64,6 +64,65 @@ void AirLowering::lower_binop(const AirInst& inst) {
                    !mod.types[inst.explicit_type].elems.empty() &&
                    (mod.types[mod.types[inst.explicit_type].elems[0]].kind == AirType::Float ||
                     mod.types[mod.types[inst.explicit_type].elems[0]].kind == AirType::Half)));
+    if (is_fp == false && (inst.op_kind == 3 || inst.op_kind == 4) && inst.args.size() >= 2 &&
+        inst.args[1] < mod.values.size() && mod.values[inst.args[1]].kind == AirValue::Const &&
+        mod.values[inst.args[1]].ce_rec_code == 0 && mod.values[inst.args[1]].elems.empty() &&
+        !mod.values[inst.args[1]].is_undef) {
+        // Algebraic fold: `(x * C) / C -> x` for a non-zero integer constant C (Unity HLSLcc instanced shaders emit
+        // `u_xlati0 = u_xlati0 * 6; ... arr[u_xlati0 / 6]`, which otherwise compiles to a ~20-instruction software
+        // integer divide per pixel on Adreno). Trace through direct single-block scalar alloca store->load pairs.
+        const int64_t c_div = mod.values[inst.args[1]].i_val;
+        if (c_div != 0 && c_div != -1) {
+            auto trace_mul_c = [&](uint32_t vid) -> uint32_t {
+                const AirInst* d = def_of(vid);
+                if (d && d->rec_code == 20 /* LOAD */ && !d->args.empty()) {
+                    const uint32_t ptr = d->args[0];
+                    if (alloca_vars.count(ptr)) {
+                        // Find the most recent store to `ptr` in the same basic block before `d`.
+                        uint32_t found = ~0u;
+                        for (const AirInst& prev : mod.insts) {
+                            if (&prev == d) break;
+                            if (prev.bb_idx != d->bb_idx) {
+                                found = ~0u;
+                                continue;
+                            }
+                            if ((prev.rec_code == 44 || prev.rec_code == 24) && prev.args.size() >= 2) {
+                                uint32_t p = prev.args[0], v = prev.args[1];
+                                if (p != ptr && v == ptr) std::swap(p, v);
+                                if (p == ptr) found = v;
+                            }
+                        }
+                        if (found != ~0u) d = def_of(found);
+                    }
+                }
+                if (!d || d->rec_code != 2 /* BINOP */ || d->op_kind != 2 /* MUL */ || d->args.size() < 2) return ~0u;
+                for (int side = 0; side < 2; ++side) {
+                    const uint32_t cv = d->args[side];
+                    const uint32_t xv = d->args[1 - side];
+                    if (cv < mod.values.size() && mod.values[cv].kind == AirValue::Const &&
+                        mod.values[cv].ce_rec_code == 0 && mod.values[cv].elems.empty() &&
+                        !mod.values[cv].is_undef && mod.values[cv].i_val == c_div &&
+                        xv < mod.values.size() && mod.values[xv].type_id == inst.explicit_type) {
+                        return xv;
+                    }
+                }
+                return ~0u;
+            };
+            const uint32_t x_vid = trace_mul_c(inst.args[0]);
+            if (x_vid != ~0u && mod.values[x_vid].spv_id != 0 &&
+                !(struct_spill && x_vid < spill_escapes.size() && spill_escapes[x_vid] &&
+                  spill_def_bb[x_vid] != spill_cur_bb)) {
+                uint32_t x = mod.values[x_vid].spv_id;
+                const uint32_t x_spv = mod.values[x_vid].spv_type ? mod.values[x_vid].spv_type
+                                                                  : map_type(mod.values[x_vid].type_id);
+                if (x_spv == rt) {
+                    mod.values[inst.val_idx].spv_id = x;
+                    mod.values[inst.val_idx].spv_type = rt;
+                    return;
+                }
+            }
+        }
+    }
     if (!is_fp) {
         // Same width, other signedness: a bitcast (OpUConvert between two equal widths is invalid SPIR-V). A narrower
         // operand of a signed operation (SDIV, SREM, ASHR) widens by its sign. Until 2026-12-09 every case was
