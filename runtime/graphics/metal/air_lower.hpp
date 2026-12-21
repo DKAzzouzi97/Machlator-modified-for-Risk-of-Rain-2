@@ -86,6 +86,7 @@ inline void copy_guard(AirValue& d, const AirValue& s) {
     d.guarded_root = s.guarded_root;
     d.guarded_dyn = s.guarded_dyn;
     d.guarded_dyn_signed = s.guarded_dyn_signed;
+    d.guarded_dyn_align16 = s.guarded_dyn_align16;
     d.guarded_dyn_base = s.guarded_dyn_base;
     d.guard_mask = s.guard_mask;
 }
@@ -695,7 +696,9 @@ private:
     uint32_t ubo_slot_var[kPcInlineBufs]{};  // declared in declare_stage_interface (interface list), 0 = none
     void declare_ubo_blocks();
     uint32_t t_ptr_ubo_u32{};  // Uniform uint* (scalar layout, ArrayStride 4)
+    uint32_t t_ptr_ubo_v4u32{};  // Uniform uvec4* (std140/scalar layout, ArrayStride 16)
     uint32_t ubo_block_ptr_t{};
+    bool ubo_vec4_layout = false;  // true in selective-UBO mode: block is uvec4[kUboWords/4] for 128-bit ldc.u.4
     uint32_t ubo_loads = 0;  // loads that went through a block (statistics)
     // The block of `slot` and the word delta of the parameter's address `bda_u64` ({} = the slot has no block).
     UboRoot make_ubo_root(uint32_t slot, uint32_t bda_u64);
@@ -870,7 +873,7 @@ private:
     uint32_t emit_phys_load(uint32_t spv_val_type, uint64_t align, uint32_t addr_u64, bool already_guarded = false, bool read_only = false);
     uint32_t emit_stage_args_load(uint32_t spv_val_type, uint64_t align, uint32_t addr_u64);
     uint32_t emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t root, uint32_t off, uint32_t dyn = 0, bool read_only = false,
-                            uint64_t align = 4);
+                            uint64_t align = 4, bool dyn_align16 = false);
     std::pair<uint32_t, uint32_t> first_leaf_ptr(const LocalPtrRef& lp, uint32_t want_bits = 0, uint32_t* steps = nullptr);
     uint32_t multi_elem(const MultiLocalPtr& m);
     std::vector<uint32_t> multi_chains(const MultiLocalPtr& m);

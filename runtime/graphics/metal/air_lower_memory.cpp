@@ -282,7 +282,7 @@ uint32_t AirLowering::emit_stage_args_load(uint32_t spv_val_type, uint64_t align
 // `align`: what the AIR load promises for the address of word 0; used only with aligned_word_loads() (Mali), where word
 // k states the largest power of two dividing both it and 4k (at most 16), so the driver may join the words.
 uint32_t AirLowering::emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t root, uint32_t off, uint32_t dyn, bool read_only,
-                                     uint64_t align) {
+                                     uint64_t align, bool dyn_align16) {
     if (root == 0 || (off & 3u) != 0 || air_t >= mod.types.size()) return 0;
     const uint64_t a0 = aligned_word_loads() ? std::clamp<uint64_t>(align & (~align + 1), 4, 16) : 4;
     auto word_align = [a0](uint32_t k) -> uint32_t {
@@ -302,34 +302,72 @@ uint32_t AirLowering::emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t ro
         if ((et.kind == AirType::Float || et.kind == AirType::Int) && et.bits == 32) words = at.count;
     }
     if (words == 0 || spv.numeric_type_bits(res_t) != words * 32) return 0;
-    // EXP kExpQcomUboCbuffers: a constant offset off a `constant` [[buffer(0..7)]] root that stays inside the bound
-    // 64 KiB (less the up to 63 words of delta) is read from its uniform block.
-    if (read_only && dyn == 0 && !ubo_roots.empty() && off / 4 + words <= kUboWords - kUboAlign / 4) {
+    // EXP kExpQcomUboCbuffers: a `constant` [[buffer(0..7)]] root whose loads stay inside the bound 64 KiB
+    // (less the up to 63 words of delta) is read from its uniform block (ldc.u32 on Adreno/Turnip).
+    // In ubo_vec4_layout (selective loop-UBO mode on Turnip), the block is uvec4[kUboWords/4] (16-byte stride):
+    // 16-byte-aligned vec4 dynamic/constant loads emit a single OpLoad<uvec4> -> one 128-bit `ldc.u.4` in IR3,
+    // while sub-vec4/unaligned loads fall back cleanly to PSB `ldg`.
+    if (read_only && !ubo_roots.empty() && off / 4 + words <= kUboWords - kUboAlign / 4 &&
+        (dyn == 0 || ubo_vec4_layout)) {
         if (auto it = ubo_roots.find(root); it != ubo_roots.end()) {
-            std::vector<uint32_t> w;
-            for (uint32_t k = 0; k < words; ++k) {
-                const uint32_t idx = spv.alloc_id();
-                spv.emit_op(128 /* OpIAdd */, {t_u32, idx, it->second.delta, spv.const_u32(off / 4 + k)});
-                const uint32_t elem_ptr = spv.alloc_id();
-                spv.emit_op(65 /* OpAccessChain */, {t_ptr_ubo_u32, elem_ptr, it->second.var, spv.const_u32(0), idx});
-                const uint32_t v = spv.alloc_id();
-                spv.emit_op(61 /* OpLoad */, {t_u32, v, elem_ptr});
-                w.push_back(v);
+            if (ubo_vec4_layout) {
+                // In selective-UBO mode (uvec4[kUboWords / 4], 16-byte stride):
+                // - Dynamic loads (`dyn != 0`): only when `dyn` is a provable multiple of 4 words (`dyn_align16`),
+                //   `off` is 16-byte aligned, and `words == 4`, emitting one 128-bit `OpLoad<uvec4>` -> `ldc.u.4`.
+                //   Safety: push_ubo_descriptors_locked requires 16-byte buffer-address alignment when binding
+                //   vec4-layout UBOs (Metal setVertexBuffer/setVertexBytes/Unity cbuffers are >= 16-byte aligned).
+                // - Constant-offset loads (`dyn == 0`): stay on the preamble PSB path (already hoisted once per wave).
+                if (dyn != 0 && dyn_align16 && words == 4 && (off & 15u) == 0) {
+                    const uint32_t delta_v4 = spv.alloc_id();
+                    spv.emit_op(194 /* OpShiftRightLogical */, {t_u32, delta_v4, it->second.delta, spv.const_u32(2)});
+                    const uint32_t dyn_v4 = spv.alloc_id();
+                    spv.emit_op(194 /* OpShiftRightLogical */, {t_u32, dyn_v4, dyn, spv.const_u32(2)});
+                    const uint32_t sum0 = spv.alloc_id();
+                    spv.emit_op(128 /* OpIAdd */, {t_u32, sum0, delta_v4, dyn_v4});
+                    const uint32_t sum = off != 0 ? spv.alloc_id() : sum0;
+                    if (off != 0) {
+                        spv.emit_op(128 /* OpIAdd */, {t_u32, sum, sum0, spv.const_u32(off / 16)});
+                    }
+                    const uint32_t clamped = spv.alloc_id();
+                    spv.emit_op(12 /* OpExtInst */,
+                                {t_u32, clamped, glsl_ext, 38 /* UMin */, sum, spv.const_u32(kUboWords / 4 - 1)});
+                    const uint32_t elem_ptr = spv.alloc_id();
+                    spv.emit_op(65 /* OpAccessChain */,
+                                {t_ptr_ubo_v4u32, elem_ptr, it->second.var, spv.const_u32(0), clamped});
+                    const uint32_t raw = spv.alloc_id();
+                    spv.emit_op(61 /* OpLoad */, {t_v4u32, raw, elem_ptr});
+                    ++ubo_loads;
+                    if (t_v4u32 == res_t) return raw;
+                    const uint32_t out = spv.alloc_id();
+                    spv.emit_op(124 /* OpBitcast */, {res_t, out, raw});
+                    return out;
+                }
+            } else {
+                std::vector<uint32_t> w;
+                for (uint32_t k = 0; k < words; ++k) {
+                    const uint32_t idx = spv.alloc_id();
+                    spv.emit_op(128 /* OpIAdd */, {t_u32, idx, it->second.delta, spv.const_u32(off / 4 + k)});
+                    const uint32_t elem_ptr = spv.alloc_id();
+                    spv.emit_op(65 /* OpAccessChain */, {t_ptr_ubo_u32, elem_ptr, it->second.var, spv.const_u32(0), idx});
+                    const uint32_t v = spv.alloc_id();
+                    spv.emit_op(61 /* OpLoad */, {t_u32, v, elem_ptr});
+                    w.push_back(v);
+                }
+                ++ubo_loads;
+                uint32_t raw = w[0];
+                uint32_t raw_t = t_u32;
+                if (words > 1) {
+                    raw_t = spv.type_vector(t_u32, words);
+                    raw = spv.alloc_id();
+                    Words ops{raw_t, raw};
+                    ops.insert(ops.end(), w.begin(), w.end());
+                    spv.emit_op(80 /* OpCompositeConstruct */, ops);
+                }
+                if (raw_t == res_t) return raw;
+                const uint32_t out = spv.alloc_id();
+                spv.emit_op(124 /* OpBitcast */, {res_t, out, raw});
+                return out;
             }
-            ++ubo_loads;
-            uint32_t raw = w[0];
-            uint32_t raw_t = t_u32;
-            if (words > 1) {
-                raw_t = spv.type_vector(t_u32, words);
-                raw = spv.alloc_id();
-                Words ops{raw_t, raw};
-                ops.insert(ops.end(), w.begin(), w.end());
-                spv.emit_op(80 /* OpCompositeConstruct */, ops);
-            }
-            if (raw_t == res_t) return raw;
-            const uint32_t out = spv.alloc_id();
-            spv.emit_op(124 /* OpBitcast */, {res_t, out, raw});
-            return out;
         }
     }
     if (t_ptr_psb_u32_s4 == 0) {
@@ -1698,10 +1736,12 @@ void AirLowering::lower_gep(const AirInst& inst) {
         struct {
             uint32_t guarded_off, guarded_root, guarded_dyn, guard_mask;
             bool dyn_signed;
+            bool dyn_align16;
             uint32_t dyn_base;
         } const bv{mod.values[base_vi].guarded_off,        mod.values[base_vi].guarded_root,
                    mod.values[base_vi].guarded_dyn,        mod.values[base_vi].guard_mask,
-                   mod.values[base_vi].guarded_dyn_signed, mod.values[base_vi].guarded_dyn_base};
+                   mod.values[base_vi].guarded_dyn_signed, mod.values[base_vi].guarded_dyn_align16,
+                   mod.values[base_vi].guarded_dyn_base};
         // Root-relative dynamic path: guarded base with a known root mask, every runtime index a 32/64-bit
         // integer times a stride that is a whole number of words, and a non-negative constant part.
         // Constant addends of an index (i + 1, (i << 2) | 3) move into the constant part, so arr[i] and
@@ -1790,16 +1830,19 @@ void AirLowering::lower_gep(const AirInst& inst) {
         // The word offset is unsigned (root-relative loads: Turnip zero-extends their 32-bit offset) when
         // every index is provably non-negative; otherwise it is sign-extended into a 64-bit base.
         bool dyn_signed = bv.dyn_signed;
+        bool dyn_align16 = bv.guarded_dyn == 0 ? true : bv.dyn_align16;
         for (const auto& [idx_vid, stride, known_nonneg, spv_u32, bytes4] : peeled_terms) {
             if (!dyn_ok) break;
             if (spv_u32 != 0) {  // u32, non-negative
                 dyn_ok = stride != 0 && (stride % 4) == 0 && stride / 4 <= 0x7FFFFFFFull;
+                if ((stride % 16) != 0) dyn_align16 = false;
                 continue;
             }
             const uint32_t itid = mod.values[idx_vid].type_id;
             const bool int_ok = itid < mod.types.size() && mod.types[itid].kind == AirType::Int &&
                                 (mod.types[itid].bits == 32 || mod.types[itid].bits == 64);
             dyn_ok = int_ok && (bytes4 || (stride != 0 && (stride % 4) == 0 && stride / 4 <= 0x7FFFFFFFull));
+            if (bytes4 || (stride % 16) != 0) dyn_align16 = false;
             if (dyn_ok && !known_nonneg && !is_nonneg(idx_vid)) dyn_signed = true;
         }
         if (dyn_ok) {
@@ -1869,6 +1912,7 @@ void AirLowering::lower_gep(const AirInst& inst) {
             dst_v.guarded_root = root;
             dst_v.guarded_dyn = masked;
             dst_v.guarded_dyn_signed = dyn_signed;
+            dst_v.guarded_dyn_align16 = dyn_align16;
             dst_v.guarded_dyn_base = dyn_base;
             dst_v.guard_mask = mask;
             dst_v.spv_type = t_u64;
@@ -1906,10 +1950,12 @@ void AirLowering::lower_gep(const AirInst& inst) {
             dst_v.guarded_root = bv.guarded_root;
             dst_v.guarded_dyn = bv.guarded_dyn;
             dst_v.guarded_dyn_signed = bv.dyn_signed;
+            dst_v.guarded_dyn_align16 = bv.dyn_align16;
             dst_v.guarded_dyn_base = bv.dyn_base;
             dst_v.guard_mask = bv.guard_mask;
         } else {
             dst_v.guarded_dyn_signed = false;
+            dst_v.guarded_dyn_align16 = false;
             dst_v.guarded_dyn_base = 0;
             uint32_t gaddr = guard_addr(addr, &dst_v.guard_mask);
             dst_v.spv_id = gaddr;
@@ -2248,7 +2294,7 @@ void AirLowering::lower_load(const AirInst& inst) {
                           ? emit_root_load(inst.explicit_type, res_t, pv.guarded_dyn_base, pv.guarded_off, 0,
                                            ro, align)
                           : emit_root_load(inst.explicit_type, res_t, pv.guarded_root, pv.guarded_off,
-                                           pv.guarded_dyn, ro, align);
+                                           pv.guarded_dyn, ro, align, pv.guarded_dyn_align16);
         }
         if (root_id != 0) {
             out_id = root_id;

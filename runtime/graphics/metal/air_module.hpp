@@ -77,6 +77,7 @@ struct AirValue {
     // Then guarded_dyn_base = guarded_root + sext64(4 * guarded_dyn) (u64 id) and loads use it as their base
     // (Turnip zero-extends the 32-bit offset of a root-relative access).
     bool guarded_dyn_signed = false;
+    bool guarded_dyn_align16 = false;  // guarded_dyn is provably a multiple of 4 words (16-byte stride)
     uint32_t guarded_dyn_base = 0;
     // u32 mask of the root's dynamic word offsets: ~0 when the root is a real address, kDynNullWordMask when it was
     // redirected into the null buffer (keeps root + offset inside its zero region). 0 = unknown (no dynamic path).
