@@ -24,6 +24,7 @@ TESTS = {
     "present_pacing": ["tests/test_metal_logic/present_pacing_test.cpp"],
     "pso_wait": ["tests/test_metal_logic/pso_wait_test.cpp"],
     "scene_rule": ["tests/test_metal_logic/scene_rule_test.cpp"],
+    "span_index": ["tests/test_metal_logic/span_index_test.cpp"],
     "spirv_undef": ["tests/test_metal_logic/spirv_undef_test.cpp"],
     "split_pass": ["tests/test_metal_logic/split_pass_test.cpp"],
     "turnip_patch": ["tests/test_metal_logic/turnip_patch_test.cpp"],

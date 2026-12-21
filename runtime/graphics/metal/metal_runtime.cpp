@@ -1,4 +1,5 @@
 #include "metal_api.hpp"
+#include "../../game/boot_milestones.hpp"
 #include "metal_shaders.hpp"
 #include "function_index.hpp"
 #include "spirv_relaxed.hpp"
@@ -12,6 +13,7 @@
 #include "metal_runtime_particles.hpp"
 #include "metal_runtime_pso_wait.hpp"
 #include "metal_runtime_present_pacing.hpp"
+#include "metal_runtime_span_index.hpp"
 #include "present_fit.hpp"
 #include "metal_runtime_scene_rule.hpp"
 #include "bake_skip.hpp"

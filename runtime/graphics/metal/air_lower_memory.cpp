@@ -659,6 +659,53 @@ std::string AirLowering::multi_shape(const std::vector<uint32_t>& vals, MultiLoc
         }
     }
     if (uniform) {
+        std::vector<std::vector<uint8_t>> struct_step(vals.size());
+        for (size_t i = 0; i < vals.size(); ++i) {
+            const LocalPtrPath& p = local_paths[vals[i]];
+            struct_step[i].assign(p.idxs.size(), 0);
+            uint32_t cur_t = p.root_type;
+            for (size_t j = 0; j < p.idxs.size(); ++j) {
+                uint32_t op = 0;
+                std::vector<uint32_t> ops;
+                if (cur_t == 0 || !spv.find_decl(cur_t, op, ops)) break;
+                if (op == 30 /* OpTypeStruct */) {
+                    struct_step[i][j] = 1;
+                    uint32_t cop = 0;
+                    std::vector<uint32_t> cv;
+                    if (!spv.find_decl(p.idxs[j], cop, cv) || cop != 43 /* OpConstant */ || cv.empty() ||
+                        cv[0] >= ops.size()) {
+                        return "struct member index is not a constant";
+                    }
+                    cur_t = ops[cv[0]];
+                } else if ((op == 28 || op == 29 || op == 23 || op == 24) && !ops.empty()) {
+                    cur_t = ops[0];
+                } else {
+                    cur_t = 0;
+                }
+            }
+        }
+        for (size_t j = 0; j < struct_step[0].size(); ++j) {
+            bool at_struct = false;
+            for (size_t i = 0; i < vals.size(); ++i) {
+                if (j >= struct_step[i].size() || struct_step[i][j] != struct_step[0][j]) {
+                    uniform = false;
+                    break;
+                }
+                at_struct = at_struct || struct_step[i][j] != 0;
+            }
+            if (!uniform) break;
+            if (!at_struct) continue;
+            const uint32_t first = local_paths[vals[0]].idxs[j];
+            for (size_t i = 1; i < vals.size(); ++i) {
+                if (local_paths[vals[i]].idxs[j] != first) {
+                    uniform = false;
+                    break;
+                }
+            }
+            if (!uniform) break;
+        }
+    }
+    if (uniform) {
         for (size_t i = 0; i < vals.size(); ++i) {
             const uint32_t root = local_paths[vals[i]].root;
             auto it = std::find(m.roots.begin(), m.roots.end(), root);
@@ -731,9 +778,14 @@ uint32_t AirLowering::static_local_root(uint32_t vid, int depth) {
                 if (lr != ~0u) return finish(lr);
             }
         }
-        for (int k = 0; k < 2; ++k) {
-            if (static_local_root(di.args[k], depth + 1) != ~0u) r = ~1u;
-        }
+        // Both arms local pointers into the SAME root: transparent for root resolution — a phi incoming that
+        // selects one of several indices into one alloca (Cronos UE5 compute, 256 modules of the SM5 corpus:
+        // if-else-if chains picking lookup-table rows of one local array). Different roots stay unsupported:
+        // the phi machinery would need a run-time root selection on the edge, which it does not implement.
+        const uint32_t ra = static_local_root(di.args[0], depth + 1);
+        const uint32_t rb = static_local_root(di.args[1], depth + 1);
+        if (ra != ~0u && ra != ~1u && ra == rb) return finish(ra);
+        if (ra != ~0u || rb != ~0u) r = ~1u;
     }
     return finish(r);
 }

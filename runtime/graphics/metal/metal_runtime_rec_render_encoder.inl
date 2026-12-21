@@ -41,6 +41,61 @@ struct PassAttList {
     const T* end() const { return items.data() + n; }
 };
 
+// probe_skip/off960x (OdinPunk P25 + P27, measured in Cyberpunk 2077's braindance AS-12): the braindance renders
+// small probe views at 256x256 / 512x512 (color[0] RGBA8, depth, several colours) and, next to the main 853x480 scene
+// view, a second full scene view at 960x540 (color[0] A2R10G10B10) followed by its lighting / composite passes and
+// compute work. No visible use of their output was found; skipping them took the benchmark's worst1s 24.6 -> 37.3 fps
+// there in the two steps. The exact signatures are Cyberpunk's, so only its profile turns this on
+// (set_probe_skip_off960x). A skipped encoder returns before the Vulkan render pass begins: in_render_pass stays
+// false, its draws drop themselves, and endEncoding no-ops.
+namespace probe_skip {
+std::atomic<bool> g_on{false};
+std::atomic<uint64_t> g_seen{0}, g_skipped{0};
+// Present count + 1 of the last frame whose 960x540 G-buffer view was skipped (0 = never). The rest of that view's
+// 960x540 work is skipped only while this is recent: in a frame without that view nothing is touched.
+std::atomic<uint64_t> g_v960_at1{0};
+std::atomic<uint64_t> g_x_pass{0}, g_x_disp{0};
+
+bool on() { return g_on.load(std::memory_order_relaxed); }
+void set_on(bool v) { g_on.store(v, std::memory_order_relaxed); }
+
+bool v960_recent() {
+    const uint64_t a = g_v960_at1.load(std::memory_order_relaxed);
+    return a != 0 && g_present_count.load(std::memory_order_relaxed) + 1 <= a + 2;
+}
+
+// The other render passes of the view: any 960x540 pass that cannot itself be the frame going to the screen.
+// Upstream's frame generation / composite path may use an offscreen drawable backing instead of a swapchain image,
+// so "not swapchain" alone is no longer a safe invisibility test here.
+bool skip_x_pass(bool frame_target, VkExtent2D ext, const RtSignature& sig, uint32_t n_color) {
+    if (!on() || frame_target || ext.width != 960 || ext.height != 540 || !v960_recent()) return false;
+    const uint64_t n = g_x_pass.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 24 || (n & 0xFFFu) == 0) {
+        MLR_LOGI(kTag, "probe_skip(off960x): pass #%llu skipped: 960x540 fmt0=%d n_color=%u ds=%d",
+                 static_cast<unsigned long long>(n), static_cast<int>(sig.color[0]), n_color, static_cast<int>(sig.ds));
+    }
+    return true;
+}
+
+bool skip_pass(MlrMTLRenderPassColorAttachment* const* catts, const RtSignature& sig, uint32_t n_color, bool has_ds,
+               bool swap, VkExtent2D ext) {
+    if (!on() || swap || !has_ds || n_color < 3 || !catts[0] || !catts[0]->texture) return false;
+    const bool small = sig.color[0] == VK_FORMAT_R8G8B8A8_UNORM &&
+                       ((ext.width == 256 && ext.height == 256) || (ext.width == 512 && ext.height == 512));
+    const bool v960 = sig.color[0] == VK_FORMAT_A2R10G10B10_UNORM_PACK32 && ext.width == 960 && ext.height == 540;
+    if (!small && !v960) return false;
+    if (v960) g_v960_at1.store(g_present_count.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    const uint64_t n = g_seen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t k = g_skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 4 || (n & 0xFFFu) == 0) {
+        MLR_LOGI(kTag, "probe_skip(off960x): %llu G-buffer passes seen, %llu skipped | last %ux%u fmt0=%d load=%llu",
+                 static_cast<unsigned long long>(n), static_cast<unsigned long long>(k), ext.width, ext.height,
+                 static_cast<int>(sig.color[0]), static_cast<unsigned long long>(catts[0]->load_action));
+    }
+    return true;
+}
+}  // namespace probe_skip
+
 // Occlusion query pools (VisQueryPool, see enc_set_visibility_result_mode): free list under g_vis_mtx, which also
 // guards the encoders' vis_slots lists. Lock order: a recording lock (RecGuard) before g_vis_mtx.
 std::mutex g_vis_mtx;
@@ -705,6 +760,14 @@ void* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrMTLRenderPassDescriptor
     }
     // Skinning statistics (skin_stats): G-buffer = depth + 3 or more colors, depth only = shadow maps / depth passes.
     enc->pass_kind = (dsv != VK_NULL_HANDLE && n_color >= 3) ? 1 : (dsv != VK_NULL_HANDLE && n_color == 0) ? 2 : 0;
+    // probe_skip/off960x: before any Vulkan or frame-generation state of this pass is mutated. The encoder object is
+    // still returned; with no render pass begun, every draw on it drops itself and endEncoding no-ops.
+    if (probe_skip::skip_pass(catts.data(), sig, n_color, dsv != VK_NULL_HANDLE, swap_tex != nullptr, ext)) return enc;
+    bool frame_target = swap_tex != nullptr;
+    for (uint32_t i = 0; i < kMaxColorAttachments && !frame_target; ++i) {
+        frame_target = catts[i] && catts[i]->texture && catts[i]->texture->fg_drawable;
+    }
+    if (probe_skip::skip_x_pass(frame_target, ext, sig, n_color)) return enc;
     // Auto-HUDLess: what this pass leaves in its colour texture (fsr_note_pass_end). A drawable counts with a depth
     // attachment too: the scene may be drawn straight into it.
     if (catts[0] && catts[0]->texture && catts[0]->level == 0 &&

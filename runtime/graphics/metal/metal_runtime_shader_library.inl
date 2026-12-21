@@ -51,6 +51,14 @@ void* dev_new_library_with_data(MlrMTLDevice*, objc::SEL, void* dispatch_data, v
             return nullptr;
         }
     }
+    if (boot::g_milestone.load(std::memory_order_acquire) < boot::M09_FIRST_SHADER_LIBRARY) {
+        char det[96];
+        std::snprintf(det, sizeof(det), "library %p: %zu functions, %zu bytes", static_cast<void*>(lib),
+                      lib->parsed.functions.size(), size);
+        boot::milestone(boot::M09_FIRST_SHADER_LIBRARY, det);
+        MLR_LOGI(kTag, "MILESTONE M09 first shader library: %zu functions from %zu bytes of memory data",
+                 lib->parsed.functions.size(), size);
+    }
     return lib;
 }
 

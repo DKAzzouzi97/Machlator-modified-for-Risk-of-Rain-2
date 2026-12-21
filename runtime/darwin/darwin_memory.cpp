@@ -396,6 +396,26 @@ extern "C" void darwin_pthread_jit_write_protect_np(int enabled) {
 // pthread_jit_write_protect_supported_np(): 1, as on Apple silicon.
 extern "C" int darwin_pthread_jit_write_protect_supported_np() { return 1; }
 
+// An anonymous mapping placed by the kernel starts on a 16 KiB boundary on macOS arm64 (its page size), and games rely
+// on it: UE5's FMallocBinned3 asks the OS for 16 KiB-aligned blocks and stops with "FMallocBinned3 alignment was too
+// large for OS. Alignment=16384 Ptr=0x754a801000" (Cronos, MallocBinned3.cpp:804) when a 4 KiB-aligned one comes back.
+// So the span is mapped with room to spare and trimmed to a 16 KiB-aligned start; the length stays the caller's.
+constexpr uintptr_t kApplePageSize = 16384;
+static void* mmap_apple_aligned(size_t len, int prot, int lflags) {
+    const auto page = static_cast<uintptr_t>(getpagesize());
+    const size_t extra = kApplePageSize - page;
+    if (page >= kApplePageSize || len == 0 || len > SIZE_MAX - extra - page) return ::mmap(nullptr, len, prot, lflags, -1, 0);
+    const size_t span = ((len + page - 1) & ~(page - 1)) + extra;
+    void* raw = ::mmap(nullptr, span, prot, lflags, -1, 0);
+    if (raw == MAP_FAILED) return raw;
+    const auto lo = reinterpret_cast<uintptr_t>(raw);
+    const uintptr_t start = (lo + kApplePageSize - 1) & ~(kApplePageSize - 1);
+    const uintptr_t stop = start + span - extra, end = lo + span;
+    if (start > lo) ::munmap(raw, start - lo);
+    if (end > stop) ::munmap(reinterpret_cast<void*>(stop), end - stop);
+    return reinterpret_cast<void*>(start);
+}
+
 extern "C" void* darwin_mmap(void* addr, size_t len, int prot, int flags, int fd, off_t offset) {
     if ((flags & kDarwinMapFixed) && in_art_low_range(addr, len)) {
         log_low_range_refused("mmap MAP_FIXED", addr, len);
@@ -438,7 +458,9 @@ extern "C" void* darwin_mmap(void* addr, size_t len, int prot, int flags, int fd
             return MAP_FAILED;
         }
     }
-    void* p = ::mmap(addr, len, effective_prot, lflags, fd, offset);
+    void* p = (!addr && (lflags & MAP_ANONYMOUS) && !(lflags & MAP_FIXED))
+                  ? mmap_apple_aligned(len, effective_prot, lflags)
+                  : ::mmap(addr, len, effective_prot, lflags, fd, offset);
     if (p == MAP_FAILED) {
         sync_darwin_errno_from_host();
         MLR_LOGW(kTag, "mmap FAILED(addr=%p, len=%zu [0x%zx], prot=0x%x, flags=0x%x, fd=%d) errno=%d",

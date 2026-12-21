@@ -55,6 +55,7 @@ const AirLowering::Builtin AirLowering::kBuiltins[] = {
     {"air.dfdx", &AirLowering::call_dfdx},
     {"air.dfdy", &AirLowering::call_dfdy},
     {"air.fwidth", &AirLowering::call_fwidth},
+    {"air.get_sample_position.", &AirLowering::call_get_sample_position},
     {"air.fast_sqrt", &AirLowering::call_fast_sqrt},
     {"air.fast_rsqrt", &AirLowering::call_fast_rsqrt},
     {"air.fast_sin", &AirLowering::call_fast_sin},
@@ -553,12 +554,22 @@ bool AirLowering::waterfall_bf(const AirInst& bf) {
         };
         const int64_t ea = on_entry(ha), eb = on_entry(hb);
         if (ea < 0 || eb < 0 || term[p] < 0) return false;
-        const AirInst& pbr = mod.insts[static_cast<size_t>(term[p])];
-        if (pbr.rec_code != 11 || pbr.args.size() < 3 || pbr.args[0] == pbr.args[1]) return false;
-        const AirInst* g = pbr.args[2] < mod.values.size() ? def_of(pbr.args[2]) : nullptr;
+        // The guard is on the edge into H, or (OdinPunk's wf_preheader, release-validated on the Odin 3) on the edge
+        // into an unconditional preheader p whose only predecessor branches on it (Cyberpunk's cs:03cb: lightList != 0,
+        // then %2348 -> H). kTranslatorAbLegacyWfGuard keeps the preheader form unrecognized.
+        uint32_t target = H;
+        const AirInst* pbr = &mod.insts[static_cast<size_t>(term[p])];
+        if (pbr->rec_code == 11 && pbr->args.size() == 1 && pred[p].size() == 1 &&
+            !(translator_ab() & kTranslatorAbLegacyWfGuard) && term[pred[p][0]] >= 0 && pred[p][0] != p) {
+            target = p;
+            pbr = &mod.insts[static_cast<size_t>(term[pred[p][0]])];
+        }
+        if (pbr->rec_code != 11 || pbr->args.size() < 3 || pbr->args[0] == pbr->args[1]) return false;
+        if (pbr->args[0] != target && pbr->args[1] != target) return false;
+        const AirInst* g = pbr->args[2] < mod.values.size() ? def_of(pbr->args[2]) : nullptr;
         if (!g || g->rec_code != 28 || g->args.size() < 2 || g->op_kind < 32 || g->op_kind > 41) return false;
         const Fact need = norm(lc->op_kind, static_cast<uint32_t>(ea), static_cast<uint32_t>(eb), cont_true);
-        const Fact have = norm(g->op_kind, g->args[0], g->args[1], pbr.args[0] == H);
+        const Fact have = norm(g->op_kind, g->args[0], g->args[1], pbr->args[0] == target);
         if (!same_fact(need, have)) return false;
     }
     return true;
@@ -829,6 +840,33 @@ bool AirLowering::call_fwidth(const AirInst& inst, const std::string& cname) {
     uint32_t res = spv.alloc_id();
     spv.emit_op(209 /* OpFwidth */, {rt, res, get_val(inst.args[0])});
     mod.values[inst.val_idx].spv_id = res;
+    mod.values[inst.val_idx].spv_type = rt;
+    return true;
+}
+
+// air.get_sample_position.v2f32(sample_index, render_target_index) -> float2, fragment-only in Metal.
+// The choice of lowering, for the commit message and the next reader:
+// - SPIR-V's BuiltIn SamplePosition names the position of the sample being shaded, so it cannot represent a query
+//   of an arbitrary (possibly dynamic) sample index of the color attachment; there is no SPIR-V equivalent of the
+//   Metal intrinsic to lower to.
+// - The constant (0.5, 0.5) is still exactly correct here: this runtime creates multisampled targets
+//   single-sampled (MSAA is not implemented, air.get_num_samples_texture_2d_ms answers 1), and for a
+//   single-sampled attachment Metal defines the one sample position as the pixel center. Whatever the shader
+//   passes as sample_index / render_target_index is therefore immaterial, so the intrinsic constant-folds.
+// The intrinsic is side-effect-free, so a call whose result is unused lowers to nothing.
+bool AirLowering::call_get_sample_position(const AirInst& inst, const std::string& cname) {
+    if (cname.rfind("air.get_sample_position.", 0) != 0) return false;
+    const AirType* rt_air = inst.explicit_type < mod.types.size() ? &mod.types[inst.explicit_type] : nullptr;
+    const bool v2f32 = rt_air && rt_air->kind == AirType::Vector && rt_air->count == 2 && !rt_air->elems.empty() &&
+                       rt_air->elems[0] < mod.types.size() && mod.types[rt_air->elems[0]].kind == AirType::Float;
+    if (fn.stage != ShaderStage::Fragment || inst.args.size() != 2 || !v2f32) {
+        fail_reason = "Unsupported call " + cname + " (argc=" + std::to_string(inst.args.size()) + ")";
+        return true;
+    }
+    if (inst.val_idx == ~0u) return true;  // unused result of a pure intrinsic: nothing to emit
+    const uint32_t rt = map_type(inst.explicit_type);
+    const uint32_t half = spv.const_f32(0.5f);
+    mod.values[inst.val_idx].spv_id = spv.const_composite(rt, {half, half});
     mod.values[inst.val_idx].spv_type = rt;
     return true;
 }
@@ -2188,9 +2226,11 @@ bool AirLowering::atomic_load_store(const AirInst& inst, const std::string& cnam
 }
 
 // air.atomic.<space>.cmpxchg.weak.i32(ptr, thread expected*, new, order, fail order, scope, volatile):
-// atomic_compare_exchange_weak_explicit. *expected receives the value that was there (the same value on success). The
-// exchange here never fails spuriously, which "weak" allows. Its i32 result was used by no shader seen so far, so what it
-// means is not known: a use fails the translation instead of guessing.
+// atomic_compare_exchange_weak_explicit. *expected receives the value that was there (the same value on success); the
+// i32 result is that same old value (Metal Shader Converter compares it with the expected value). The operation is
+// per invocation, not SIMD-wide; an inactive dispatchThreads lane takes the neutralized write path of
+// emit_compare_exchange. OpAtomicCompareExchange is strong: it never fails spuriously, which "weak" permits (spurious
+// failure is allowed, not required), so it is a correct implementation of the weak operation.
 bool AirLowering::atomic_cmpxchg(const AirInst& inst, const std::string& cname) {
     if (inst.args.size() < 3) return false;
     const uint32_t evi = inst.args[1];
@@ -2200,16 +2240,6 @@ bool AirLowering::atomic_cmpxchg(const AirInst& inst, const std::string& cname) 
     if (!int_t || ep == local_ptrs.end() || ep->second.storage == kSpvStorageWorkgroup) {
         fail_reason = "Unsupported call " + cname + " (argc=" + std::to_string(inst.args.size()) + ")";
         return true;
-    }
-    if (inst.val_idx != ~0u) {
-        for (const AirInst& in : mod.insts) {
-            bool used = std::find(in.args.begin(), in.args.end(), inst.val_idx) != in.args.end();
-            for (const auto& pi : in.phi_incoming) used = used || pi.first == static_cast<int64_t>(inst.val_idx);
-            if (used) {
-                fail_reason = "Unsupported call " + cname + " (its result is used)";
-                return true;
-            }
-        }
     }
     uint32_t ptr = ep->second.spv_ptr, pt = ep->second.elem_spv_type;
     if (spv.numeric_type_bits(pt) != 32) std::tie(ptr, pt) = first_leaf_ptr(ep->second, 32);

@@ -635,6 +635,29 @@ void AirLowering::lower_select(const AirInst& inst) {
                 spv.emit_op(169 /* OpSelect */, {m.idx_types[j], s, cond, pa[j], pb[j]});
                 m.idxs.push_back(s);
             }
+            if (m.roots.size() == 1) {
+                // One root shared by both arms: the merged value is also just a plain local pointer with dynamic
+                // indices. Register it as one alongside the multi — the structured-CFG phi machinery reads only
+                // local_ptrs/local_paths for its incomings (Cronos UE5 compute: if-else-if chains picking rows
+                // of one local lookup table, the SM5 corpus's 256 "Phi of local pointers" failures).
+                LocalPtrRef lp;
+                lp.storage = m.storage;
+                lp.elem_spv_type = m.elem_spv_type;
+                lp.elem_air_type = m.elem_air_type;
+                const uint32_t ac = spv.alloc_id();
+                Words ops{spv.type_pointer(lp.storage, lp.elem_spv_type), ac, m.roots[0]};
+                ops.insert(ops.end(), m.idxs.begin(), m.idxs.end());
+                spv.emit_op(65 /* OpAccessChain */, ops);
+                lp.spv_ptr = ac;
+                LocalPtrPath p;
+                p.root = m.roots[0];
+                p.root_type = m.root_type;
+                p.idxs = m.idxs;
+                p.idx_types = m.idx_types;
+                p.last_count = m.last_count;
+                local_ptrs[inst.val_idx] = lp;
+                local_paths[inst.val_idx] = std::move(p);
+            }
         } else {
             m.sel = spv.alloc_id();
             spv.emit_op(169 /* OpSelect */,

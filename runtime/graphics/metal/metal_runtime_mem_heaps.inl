@@ -1153,7 +1153,8 @@ void note_bda(uint64_t handle, uint64_t addr) {
 // Placement heap overlaps (0.4.48, Death Stranding's distant terrain and cliffs blinking): the game's own plan of a
 // placement heap, buffers at its offsets and textures at theirs (textures have memory of their own here, so a texture
 // and a buffer the game put over the same bytes do not share them as on a Mac). Each new range is checked against the
-// live ones of its heap: texture over buffer, buffer over texture, texture over texture, buffer over buffer; the buffers
+// live ones of the other kind, and textures against textures. Buffer over buffer is the game's own explicit placement
+// plan, so it is not counted in normal runs; MACHLATOR_HEAP_OVERLAP_BB=1 turns that exact diagnostic on. The buffers
 // that span (most of) the heap are left out (every range lies inside them). Counted, and the first ones logged.
 struct Span {
     VkDeviceSize off = 0, end = 0;
@@ -1162,9 +1163,11 @@ struct Span {
     bool whole = false;  // a buffer over half the heap or more
 };
 struct SpanSet {
-    std::multimap<VkDeviceSize, uint64_t> by_off;  // offset -> handle
-    std::unordered_map<uint64_t, Span> spans;     // handle -> range
-    VkDeviceSize max_len = 0;                     // longest non-whole range (how far back an overlap can start)
+    // (offset, handle), one ordered index per kind. The handle in the key makes removal exact at duplicate offsets;
+    // keeping buffers and textures apart means a new buffer never scans the heap's other buffers in a normal run.
+    SpanOffsetIndex buf_by_off;
+    SpanOffsetIndex tex_by_off;
+    std::unordered_map<uint64_t, Span> spans;  // handle -> range
 };
 std::unordered_map<uint32_t, SpanSet> g_spans;        // heap id -> its live ranges (under g_mtx)
 std::unordered_map<uint64_t, uint32_t> g_span_heap;   // handle -> heap id
@@ -1175,6 +1178,14 @@ struct OverlapStats {
 };
 OverlapStats g_ov;
 
+bool overlap_bb_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("MACHLATOR_HEAP_OVERLAP_BB");
+        return v && std::strcmp(v, "1") == 0;
+    }();
+    return on;
+}
+
 void remove_span_locked(uint64_t handle) {
     auto hit = g_span_heap.find(handle);
     if (hit == g_span_heap.end()) return;
@@ -1183,12 +1194,10 @@ void remove_span_locked(uint64_t handle) {
         SpanSet& ss = sit->second;
         auto it = ss.spans.find(handle);
         if (it != ss.spans.end()) {
-            auto [b, e] = ss.by_off.equal_range(it->second.off);
-            for (auto i = b; i != e; ++i) {
-                if (i->second == handle) {
-                    ss.by_off.erase(i);
-                    break;
-                }
+            const Span& sp = it->second;
+            if (!sp.whole) {
+                auto& ix = sp.kind == 'T' ? ss.tex_by_off : ss.buf_by_off;
+                ix.erase(sp.off, handle);
             }
             ss.spans.erase(it);
         }
@@ -1209,40 +1218,48 @@ void add_span_locked(const Heap& h, uint64_t handle, VkDeviceSize off, VkDeviceS
     s.desc.kind = kind;
     s.whole = kind == 'B' && size >= h.declared / 2;
     if (!s.whole) {
-        auto it = ss.by_off.lower_bound(off > ss.max_len ? off - ss.max_len : 0);
-        for (; it != ss.by_off.end() && it->first < s.end; ++it) {
-            auto oit = ss.spans.find(it->second);
-            if (oit == ss.spans.end()) continue;
-            const Span& o = oit->second;
-            if (o.whole || o.end <= off) continue;
-            const VkDeviceSize ov = std::min(o.end, s.end) - std::max(o.off, off);
-            if (kind == 'T' && o.kind == 'B') {
-                ++g_ov.tb;
-                g_ov.tb_bytes += ov;
-            } else if (kind == 'B' && o.kind == 'T') {
-                ++g_ov.bt;
-                g_ov.bt_bytes += ov;
-            } else if (kind == 'T' && o.kind == 'T') {
-                ++g_ov.tt;
-                g_ov.tt_bytes += ov;
-            } else {
-                ++g_ov.bb;
-            }
-            if (kind != o.kind || kind == 'T') {
-                if (g_ov.logged < 40) {
-                    ++g_ov.logged;
-                    MLR_LOGI(kTag, "Placement heap overlap #%llu: heap %u (%.1f MiB) new %s at +0x%llx over %s at +0x%llx "
-                             "(%llu B shared)%s", static_cast<unsigned long long>(g_ov.logged), h.id,
-                             static_cast<double>(h.declared) / (1024.0 * 1024.0), desc_str(s.desc, size).c_str(),
-                             static_cast<unsigned long long>(off), desc_str(o.desc, o.end - o.off).c_str(),
-                             static_cast<unsigned long long>(o.off), static_cast<unsigned long long>(ov),
-                             kind != o.kind ? " - TEXTURE AND BUFFER: separate memory here, the same bytes on a Mac" : "");
+        auto scan = [&](const SpanOffsetIndex& ix) {
+            ix.for_overlap_candidates(off, s.end, [&](uint64_t, uint64_t other) {
+                auto oit = ss.spans.find(other);
+                if (oit == ss.spans.end()) return;
+                const Span& o = oit->second;
+                if (o.end <= off) return;
+                const VkDeviceSize ov = std::min(o.end, s.end) - std::max(o.off, off);
+                if (kind == 'T' && o.kind == 'B') {
+                    ++g_ov.tb;
+                    g_ov.tb_bytes += ov;
+                } else if (kind == 'B' && o.kind == 'T') {
+                    ++g_ov.bt;
+                    g_ov.bt_bytes += ov;
+                } else if (kind == 'T' && o.kind == 'T') {
+                    ++g_ov.tt;
+                    g_ov.tt_bytes += ov;
+                } else {
+                    ++g_ov.bb;
                 }
-            }
+                if (kind != o.kind || kind == 'T') {
+                    if (g_ov.logged < 40) {
+                        ++g_ov.logged;
+                        MLR_LOGI(kTag, "Placement heap overlap #%llu: heap %u (%.1f MiB) new %s at +0x%llx over %s at +0x%llx "
+                                 "(%llu B shared)%s", static_cast<unsigned long long>(g_ov.logged), h.id,
+                                 static_cast<double>(h.declared) / (1024.0 * 1024.0), desc_str(s.desc, size).c_str(),
+                                 static_cast<unsigned long long>(off), desc_str(o.desc, o.end - o.off).c_str(),
+                                 static_cast<unsigned long long>(o.off), static_cast<unsigned long long>(ov),
+                                 kind != o.kind ? " - TEXTURE AND BUFFER: separate memory here, the same bytes on a Mac" : "");
+                    }
+                }
+            });
+        };
+        if (kind == 'T') {
+            scan(ss.buf_by_off);
+            scan(ss.tex_by_off);
+        } else {
+            scan(ss.tex_by_off);
+            if (overlap_bb_on()) scan(ss.buf_by_off);
         }
-        ss.max_len = std::max(ss.max_len, size);
+        auto& ix = kind == 'T' ? ss.tex_by_off : ss.buf_by_off;
+        ix.insert(off, size, handle);
     }
-    ss.by_off.emplace(off, handle);
     ss.spans.emplace(handle, s);
     g_span_heap[handle] = h.id;
 }
@@ -1399,6 +1416,7 @@ void cancel(void*, uint64_t handle) {
     std::unique_lock<std::mutex> bl;
     if (g_vk && g_vk->sparse_heaps()) bl = std::unique_lock<std::mutex>(g_bind_mtx);
     std::lock_guard lk(g_mtx);
+    remove_span_locked(handle);  // the overlap audit goes with the cancelled placement
     auto it = g_placed.find(handle);
     if (it == g_placed.end()) return;
     Placed p = std::move(it->second);
@@ -1898,10 +1916,11 @@ void log_stats(double secs) {
     if (ov.textures) {
         MLR_LOGI(kTag, "Placement heap overlaps (run): %llu textures at the game's offsets | new texture over a live buffer "
                  "%llu (%.1f MiB), new buffer over a live texture %llu (%.1f MiB) - those share bytes on a Mac, not here | "
-                 "texture over texture %llu (%.1f MiB), buffer over buffer %llu (whole-heap buffers left out)",
+                 "texture over texture %llu (%.1f MiB), buffer over buffer %llu%s (whole-heap buffers left out)",
                  static_cast<unsigned long long>(ov.textures), static_cast<unsigned long long>(ov.tb), mib(ov.tb_bytes),
                  static_cast<unsigned long long>(ov.bt), mib(ov.bt_bytes), static_cast<unsigned long long>(ov.tt),
-                 mib(ov.tt_bytes), static_cast<unsigned long long>(ov.bb));
+                 mib(ov.tt_bytes), static_cast<unsigned long long>(ov.bb),
+                 overlap_bb_on() ? "" : " (counting off: MACHLATOR_HEAP_OVERLAP_BB=1 for the exact diagnostic)");
     }
     if (s.pheaps || s.pplaced) {
         MLR_LOGI(kTag, "Placement heaps %.1fs: %llu alive, %llu blocks %.1f MiB | buffers at the game's offsets alive "

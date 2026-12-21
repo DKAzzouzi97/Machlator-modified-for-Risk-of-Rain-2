@@ -4328,6 +4328,54 @@ void spare_left_out_bakes() {
                                   : "every level painted and compressed (no texture size limit)");
 }
 
+void set_probe_skip_off960x(bool on) {
+    const char* e = std::getenv("MACHLATOR_PROBE_SKIP");
+    bool overridden = false;
+    if (e && *e) {
+        if (std::strcmp(e, "off960x") == 0 || std::strcmp(e, "on") == 0 || std::strcmp(e, "1") == 0) {
+            on = true;
+            overridden = true;
+        } else if (std::strcmp(e, "off") == 0 || std::strcmp(e, "0") == 0) {
+            on = false;
+            overridden = true;
+        } else {
+            MLR_LOGW(kTag, "MACHLATOR_PROBE_SKIP='%s' not known (off960x/on/1 or off/0): the profile default is used", e);
+        }
+    }
+    probe_skip::set_on(on);
+    if (on) {
+        MLR_LOGI(kTag, "probe_skip/off960x: on%s -- 256x256 / 512x512 probe G-buffers, the 960x540 second scene "
+                 "view's G-buffer, its same-extent passes and exact-grid dispatches are skipped",
+                 overridden ? " (MACHLATOR_PROBE_SKIP)" : "");
+    } else if (overridden) {
+        MLR_LOGI(kTag, "probe_skip/off960x: off (MACHLATOR_PROBE_SKIP): no passes or dispatches are skipped");
+    }
+}
+
+void set_ao_tile(bool on) {
+    const char* e = std::getenv("MACHLATOR_AO_TILE");
+    bool overridden = false;
+    if (e && *e) {
+        if (std::strcmp(e, "on") == 0 || std::strcmp(e, "1") == 0) {
+            on = true;
+            overridden = true;
+        } else if (std::strcmp(e, "off") == 0 || std::strcmp(e, "0") == 0) {
+            on = false;
+            overridden = true;
+        } else {
+            MLR_LOGW(kTag, "MACHLATOR_AO_TILE='%s' not known (on/1 or off/0): the profile default is used", e);
+        }
+    }
+    ao_tile::set_on(on);
+    if (on) {
+        MLR_LOGI(kTag, "ao_tile: on%s -- cs:600416aa9a98 (16x16 groups, no threadgroup memory or ids) is retiled to "
+                 "8x8 groups, twice the groups per axis",
+                 overridden ? " (MACHLATOR_AO_TILE)" : "");
+    } else if (overridden) {
+        MLR_LOGI(kTag, "ao_tile: off (MACHLATOR_AO_TILE): no dispatch is retiled");
+    }
+}
+
 void set_split_pass(const SplitPass& pass) {
     const char* v = std::getenv("MACHLATOR_SPLIT_PASS");
     const bool off = v && *v == '0';

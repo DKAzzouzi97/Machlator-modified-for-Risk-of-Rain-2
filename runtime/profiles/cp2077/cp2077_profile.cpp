@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../audio/audio_shim.hpp"
+#include "../../core/device_info.hpp"
 #include "../../core/logger.hpp"
 #include "../../darwin/darwin_abi.hpp"
 #include "gog_services.hpp"
@@ -773,6 +774,13 @@ public:
         darwin::add_logged_dir_listing("/archive", ".archive");
         serve_user_ini(cfg.data_dir);
         register_engine_hooks();
+        // OdinPunk's braindance dead-view skip and AO retile, release-validated on the AYN Odin 3 (Snapdragon 8
+        // Elite). Keep them default-on only on that SoC; on every other device MACHLATOR_PROBE_SKIP=off960x /
+        // MACHLATOR_AO_TILE=on makes them an explicit experiment.
+        const std::string& soc = device::info().soc_model;
+        const bool odin3_soc = soc.rfind("SM8750", 0) == 0 || soc == "CQ8725S";
+        gfx::metal::set_probe_skip_off960x(odin3_soc);
+        gfx::metal::set_ao_tile(odin3_soc);
         // Phantom Liberty (GOG product 1256837418) copied without Contents/Resources: its archives prove it.
         for (const char* f : {"archive/mac/ep1/ep1.addcont_keystone", "archive/pc/ep1/ep1.addcont_keystone",
                               "archive/mac/ep1/ep1_2_gamedata.archive", "archive/pc/ep1/ep1_2_gamedata.archive"}) {
