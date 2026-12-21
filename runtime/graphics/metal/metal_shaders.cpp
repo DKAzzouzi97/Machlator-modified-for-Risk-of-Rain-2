@@ -284,6 +284,14 @@ bool parse_metallib(const uint8_t* data, size_t size, ParsedMetallib& out, std::
             rpos += plen;
         }
 
+        // A metallib without MDSZ (an older one: SDL 2's built-in shaders) has each module's size only in the header of
+        // its bitcode wrapper.
+        if (sub_bc_sz == 0 && bc_total_sz >= 20 && sub_bc_off <= bc_total_sz - 20) {
+            const uint8_t* wrapper = data + bc_base_off + sub_bc_off;
+            if (read_u32(wrapper) == kBitcodeWrapperMagic) {
+                sub_bc_sz = static_cast<uint64_t>(read_u32(wrapper + 8)) + read_u32(wrapper + 12);
+            }
+        }
         if (sub_bc_sz == 0 && fn_count == 1) {
             sub_bc_sz = bc_total_sz - sub_bc_off;
         }

@@ -641,6 +641,10 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
     std::vector<AirValue> init_values;
     bool init_after_entry = false;  // a static initializer after the entry function: not decoded (logged)
     std::string pending_struct_name;
+    // LLVM 3.x OLD_NODE operands that are values: they have no metadata id of their own, so they become value nodes
+    // after the module's nodes once the walk is done; until then a node names one as kOldNodeValue | its index here.
+    constexpr uint32_t kOldNodeValue = 1u << 31;
+    std::vector<AirMdNode> old_node_values;
     uint32_t cur_const_type = 0;
     bool in_func = false;
     bool entry_func_decoded = false;
@@ -1090,6 +1094,27 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                     mn.elems.reserve(ops.size());
                     for (uint64_t e : ops) mn.elems.push_back(static_cast<uint32_t>(e));
                     mod.md_nodes.push_back(std::move(mn));
+                } else if (rc == 8 /* OLD_NODE: [n x (type, value)] */) {
+                    // A metadata type names a node by its id (not id + 1), void none, any other type a value.
+                    AirMdNode mn;
+                    for (size_t i = 0; i + 1 < ops.size(); i += 2) {
+                        const uint32_t ty = static_cast<uint32_t>(ops[i]);
+                        const uint32_t val = static_cast<uint32_t>(ops[i + 1]);
+                        const AirType::Kind kind = ty < mod.types.size() ? mod.types[ty].kind : AirType::Void;
+                        if (kind == AirType::Metadata) {
+                            mn.elems.push_back(val + 1);
+                        } else if (kind == AirType::Void) {
+                            mn.elems.push_back(0);
+                        } else {
+                            AirMdNode vn;
+                            vn.is_val = true;
+                            vn.val_type = ty;
+                            vn.val_idx = val;
+                            mn.elems.push_back(kOldNodeValue | static_cast<uint32_t>(old_node_values.size()));
+                            old_node_values.push_back(std::move(vn));
+                        }
+                    }
+                    mod.md_nodes.push_back(std::move(mn));
                 } else if (rc == 4 /* NAME */) {
                     pending_struct_name.clear();
                     for (uint64_t c : ops) pending_struct_name.push_back(static_cast<char>(c));
@@ -1102,7 +1127,7 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                 } else if (rc == 6 /* KIND */ || rc == 11 /* ATTACHMENT */ || rc == 36 /* GLOBAL_DECL_ATTACHMENT */ ||
                            rc == 38 /* INDEX_OFFSET */ || rc == 39 /* INDEX */) {
                     // No metadata id of their own.
-                } else if (rc == 7 /* LOCATION */ || rc == 8 /* OLD_NODE */ || rc == 9 /* OLD_FN_NODE */ ||
+                } else if (rc == 7 /* LOCATION */ || rc == 9 /* OLD_FN_NODE */ ||
                            (rc >= 12 && rc <= 34) /* GENERIC_DEBUG .. MACRO_FILE */ || rc == 37 /* GLOBAL_VAR_EXPR */ ||
                            rc == 40 /* LABEL */ || rc == 41 /* STRING_TYPE */ || (rc >= 44 && rc <= 47)
                            /* COMMON_BLOCK, GENERIC_SUBRANGE, ARG_LIST, ASSIGN_ID */) {
@@ -1162,6 +1187,49 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                     if (id < mod.values.size()) return mod.values[id].type_id;
                     auto it = mod.fwd_ref_types.find(id);
                     return it != mod.fwd_ref_types.end() ? it->second : 0u;
+                };
+                // The type a pointer points to, which LLVM 3.x records leave out (kUnknown: 0 is a type id): an
+                // alloca's or a global's own type, a GEP's source element type walked through its indices, else the
+                // typed pointer's pointee.
+                constexpr uint32_t kUnknown = UINT32_MAX;
+                auto pointee_of = [&](uint32_t id) -> uint32_t {
+                    for (auto it = mod.insts.rbegin(); it != mod.insts.rend(); ++it) {
+                        if (it->val_idx != id) continue;
+                        if (it->rec_code == 19 /* ALLOCA */) {
+                            return id < mod.values.size() ? mod.values[id].local_alloca_elem_air_type : kUnknown;
+                        }
+                        if (it->rec_code != 43 /* GEP */) break;
+                        uint32_t cur = it->explicit_type;
+                        for (size_t k = 2; k < it->args.size(); ++k) {
+                            if (cur >= mod.types.size() || mod.types[cur].elems.empty()) return kUnknown;
+                            const AirType& ct = mod.types[cur];
+                            if (ct.kind == AirType::Struct) {
+                                const uint32_t arg = it->args[k];
+                                const uint64_t f = arg < mod.values.size() ? mod.values[arg].u_val : ~0ull;
+                                if (f >= ct.elems.size()) return kUnknown;
+                                cur = ct.elems[f];
+                            } else if (ct.kind == AirType::Array || ct.kind == AirType::Vector) {
+                                cur = ct.elems[0];
+                            } else {
+                                return kUnknown;
+                            }
+                        }
+                        return cur;
+                    }
+                    if (id < mod.values.size() && mod.values[id].kind == AirValue::Global) {
+                        return mod.values[id].type_id;
+                    }
+                    const uint32_t t = type_of(id);
+                    const bool is_ptr = t < mod.types.size() && mod.types[t].kind == AirType::Pointer;
+                    return is_ptr ? mod.types[t].pointee : kUnknown;
+                };
+                // The pointee an LLVM 3.x record needs; unknown fails the translation rather than guess a type.
+                auto required_pointee = [&](uint32_t id) -> uint32_t {
+                    const uint32_t t = pointee_of(id);
+                    if (t == kUnknown && record_error.empty()) {
+                        record_error = "Record " + std::to_string(rc) + ": the type its pointer points to is unknown";
+                    }
+                    return t;
                 };
 
                 switch (rc) {
@@ -1280,21 +1348,28 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                         break;
                     }
                     case 19: /* ALLOCA */ {
+                        // [elem ty, size ty, size, flags]; without the explicit-type bit (LLVM 3.x), ops[0] is the
+                        // pointer type.
+                        uint32_t elem = kUnknown;
                         if (ops.size() >= 4) {
-                            inst.explicit_type = static_cast<uint32_t>(ops[1]);  // pointer type or elem type
-                            uint32_t flags = static_cast<uint32_t>(ops[3]);
-                            if (flags & (1u << 6)) {
-                                // Explicit elem type stored in ops[0]
-                                inst.op_kind = static_cast<uint32_t>(ops[0]);
+                            inst.explicit_type = static_cast<uint32_t>(ops[1]);
+                            if (ops[3] & (1u << 6)) {
+                                elem = static_cast<uint32_t>(ops[0]);
+                            } else if (ops[0] < mod.types.size() && mod.types[ops[0]].kind == AirType::Pointer) {
+                                elem = mod.types[ops[0]].pointee;
                             }
                         }
+                        if (elem == kUnknown && record_error.empty()) {
+                            record_error = "Record 19: an alloca without its element type";
+                        }
+                        inst.op_kind = elem;
                         break;
                     }
                     case 20: /* LOAD */ {
-                        // [ptr(vt), ty, align, vol]
-                        if (ops.size() >= 4) {
+                        // [ptr(vt), ty, align, vol]; LLVM 3.x has no ty: the type is the pointer's pointee.
+                        if (ops.size() >= 3) {
                             inst.args.push_back(vt());
-                            inst.explicit_type = lit();
+                            inst.explicit_type = ops.size() - pos >= 3 ? lit() : required_pointee(inst.args[0]);
                             inst.align = align_lit();
                         }
                         break;
@@ -1386,6 +1461,16 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                             inst.op_kind = lit();        // inbounds
                             inst.explicit_type = lit();  // source element type
                             while (pos < ops.size()) inst.args.push_back(vt());
+                        }
+                        break;
+                    }
+                    case 30: /* INBOUNDS_GEP_OLD: [operands(vt)...] (LLVM 3.x AIR: SDL 2's built-in shaders) */ {
+                        // The modern GEP without its source element type, which is the base pointer's pointee.
+                        if (!ops.empty()) {
+                            inst.rec_code = 43;
+                            inst.op_kind = 1;  // inbounds
+                            while (pos < ops.size()) inst.args.push_back(vt());
+                            inst.explicit_type = required_pointee(inst.args[0]);
                         }
                         break;
                     }
@@ -1484,8 +1569,8 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                     inst.val_idx = real_id;
                     AirValue iv;
                     iv.kind = AirValue::Inst;
-                    iv.type_id = (rc == 19 /* ALLOCA */) ? inst.explicit_type : inst.explicit_type;
-                    if (rc == 19) iv.local_alloca_elem_air_type = inst.op_kind ? inst.op_kind : inst.explicit_type;
+                    iv.type_id = inst.explicit_type;
+                    if (rc == 19) iv.local_alloca_elem_air_type = inst.op_kind;
                     if (rc == 28 /* CMP2 */) {
                         // explicit_type holds the operand type; the value itself is i1 / <N x i1>.
                         uint32_t n = 0;
@@ -1513,6 +1598,15 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
         },
         out_error);
 
+    if (!old_node_values.empty()) {
+        const uint32_t base = static_cast<uint32_t>(mod.md_nodes.size());
+        for (AirMdNode& n : mod.md_nodes) {
+            for (uint32_t& e : n.elems) {
+                if (e & kOldNodeValue) e = base + (e & ~kOldNodeValue) + 1;
+            }
+        }
+        for (AirMdNode& v : old_node_values) mod.md_nodes.push_back(std::move(v));
+    }
     if (ok && mod.version == 0) {
         // Version 0 numbers operands absolutely; every instruction reader here takes them as relative (version 1+).
         out_error = "Bitcode module version 0 (absolute value ids) is not supported";
