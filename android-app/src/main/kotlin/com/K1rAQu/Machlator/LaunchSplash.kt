@@ -160,7 +160,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
             gravity = if (landscape) Gravity.START else Gravity.CENTER
         }
         val subtitleView = TextView(ctx).apply {
-            text = tr("Apple Silicon games on Android", "Игры для Apple Silicon на Android", "Ігри для Apple Silicon на Android", pt = "Jogos Apple Silicon no Android", es = "Juegos de Apple Silicon en Android")
+            text = str(R.string.apple_silicon_games_on_android)
             setTextColor(Ui.MUTED)
             textSize = 14f
             typeface = Ui.REGULAR

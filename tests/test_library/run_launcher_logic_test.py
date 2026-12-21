@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import toolchain  # noqa: E402
 import host_load  # noqa: E402
 import steam_libs  # noqa: E402
+import launcher_strings  # noqa: E402
 
 WORK = ROOT / "work" / "test_launcher_logic"
 KT = ROOT / "android-app" / "src" / "main" / "kotlin" / "com" / "K1rAQu" / "Machlator"
@@ -53,7 +54,10 @@ def main() -> int:
     libs = sep.join(str(steam_libs.one(a)) for a in ("xz", "zstd-jni"))  # NpuPacks.kt unpacks with them
     args = WORK / "kotlinc.args"  # kotlinc.bat takes a ";" on its command line for a separator
     args.write_text('-classpath "' + libs.replace("\\", "\\\\") + '"\n', encoding="utf-8")
-    cmd = [str(tc.kotlinc), "-jvm-target", "17", "-nowarn", f"@{args}", "-d", str(jar), *[str(s) for s in SOURCES]]
+    strings_kt = WORK / "R.kt"  # R.string, str() and the launcher's texts (RunningGameNotice's words)
+    launcher_strings.test_kotlin(strings_kt)
+    cmd = [str(tc.kotlinc), "-jvm-target", "17", "-nowarn", f"@{args}", "-d", str(jar),
+           *[str(s) for s in SOURCES + [strings_kt]]]
     print(">>", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, env=tc.env())
     java = Path(tc.env()["JAVA_HOME"]) / "bin" / ("java.exe" if sys.platform == "win32" else "java")

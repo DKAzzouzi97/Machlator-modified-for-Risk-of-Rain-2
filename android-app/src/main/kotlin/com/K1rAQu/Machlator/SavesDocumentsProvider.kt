@@ -157,9 +157,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
     /** Writes are refused while the game process runs (its files would change under it). */
     private fun ensureGameStopped() {
         if (SavesUi.gameRunning(appCtx)) {
-            throw IllegalStateException(tr("Close the game first: files cannot be changed while it runs",
-                "Сначала закройте игру: пока она запущена, файлы менять нельзя",
-                "Спочатку закрийте гру: поки її запущено, файли змінювати не можна", pt = "Feche o jogo primeiro: os arquivos não podem ser alterados durante a execução", es = "Primero cierra el juego: los archivos no se pueden cambiar mientras se ejecuta"))
+            throw IllegalStateException(str(R.string.close_the_game_first_files_cannot))
         }
     }
 
@@ -190,9 +188,7 @@ class SavesDocumentsProvider : DocumentsProvider() {
         val name = SavesTree.freeName(parent.file, displayName)
         val rel = if (parent.rel.isEmpty()) name else "${parent.rel}/$name"
         if (SavesTree.isHidden(rel, dir)) {
-            throw IllegalArgumentException(tr("This name is reserved for caches, logs or sign-in data: $name",
-                "Это имя занято под кэши, логи или данные входа: $name",
-                "Цю назву зайнято під кеші, логи або дані входу: $name", pt = "Este nome é reservado para caches, registros ou dados de acesso: ${name}", es = "Este nombre está reservado para cachés, registros o datos de inicio de sesión: $name"))
+            throw IllegalArgumentException(str(R.string.this_name_is_reserved_for_caches, name))
         }
         val id = SavesTree.childId(parentDocumentId, name)
         val n = SavesTree.resolve(gamesDir, id) ?: throw FileNotFoundException("Bad name: $name")
@@ -222,15 +218,11 @@ class SavesDocumentsProvider : DocumentsProvider() {
         val dir = n.file.isDirectory
         val to = SavesTree.resolve(gamesDir, newId)
         if (to == null || SavesTree.isHidden(to.rel, dir)) {
-            throw IllegalArgumentException(tr("This name is reserved for caches, logs or sign-in data: $displayName",
-                "Это имя занято под кэши, логи или данные входа: $displayName",
-                "Цю назву зайнято під кеші, логи або дані входу: $displayName", pt = "Este nome é reservado para caches, registros ou dados de acesso: ${displayName}", es = "Este nombre está reservado para cachés, registros o datos de inicio de sesión: $displayName"))
+            throw IllegalArgumentException(str(R.string.this_name_is_reserved_for_caches, displayName))
         }
-        if (to.file.exists()) throw IllegalStateException(tr("Already exists: $displayName", "Уже есть: $displayName", "Уже є: $displayName", pt = "Já existe: ${displayName}", es = "Ya existe: $displayName"))
+        if (to.file.exists()) throw IllegalStateException(str(R.string.already_exists, displayName))
         if (dir && SavesTree.containsHidden(n)) {
-            throw IllegalStateException(tr("This folder holds caches or sign-in data and is not renamed",
-                "В этой папке лежат кэши или данные входа, её не переименовать",
-                "У цій папці лежать кеші або дані входу, її не перейменувати", pt = "Esta pasta contém caches ou dados de acesso e não será renomeada", es = "Esta carpeta contiene cachés o datos de inicio de sesión y no se le cambia el nombre."))
+            throw IllegalStateException(str(R.string.this_folder_holds_caches_or_sign))
         }
         if (!n.file.renameTo(to.file)) throw FileNotFoundException("Cannot rename ${n.file.name}")
         notifyChildren(parentId)

@@ -32,7 +32,7 @@ import android.widget.TextView
 class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store: String = "") : LinearLayout(ctx) {
     companion object {
         /** The stage line of a store's sign-in: "Steam sign-in". */
-        fun signInTitle(store: String) = tr("$store sign-in", "Авторизация $store", "Авторизація $store", pt = "Login ${store}", es = "Iniciar sesión $store")
+        fun signInTitle(store: String) = str(R.string.sign_in, store)
     }
 
     /** A rounded progress bar: a fraction, or a block sliding back and forth while there is no number to show. */
@@ -279,11 +279,11 @@ class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store
      */
     private fun offerSkip(skip: () -> Unit) {
         skipState = SkipState.OFFERED
-        showChoices(listOf(tr("Skip compiling", "Пропустить компиляцию", "Пропустити компіляцію", pt = "Pular compilação", es = "Saltar compilación") to {
+        showChoices(listOf(str(R.string.skip_compiling) to {
             if (skipState == SkipState.OFFERED) {
                 skipState = SkipState.TAKEN
                 actions.addView(TextView(context).apply {
-                    text = tr("Skipping…", "Пропускаю…", "Пропускаю…", pt = "Ignorando…", es = "Saltando…")
+                    text = str(R.string.skipping)
                     textSize = 14f
                     typeface = Ui.MEDIUM
                     gravity = Gravity.CENTER
@@ -324,50 +324,36 @@ class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store
             stageSince = now
             stageDone = done
         }
-        stageText.text = if (ending) tr("Finishing what is in work", "Завершение начатой сборки", "Завершення початої збірки", pt = "Terminando o que está em trabalho", es = "Terminando lo que está en el trabajo.") else when (stage) {
-            1 -> tr("Preparing shaders", "Подготовка шейдеров", "Підготовка шейдерів", pt = "Preparando sombreadores", es = "Preparando sombreadores")
-            2, 6 -> tr("Compiling pipelines", "Компиляция пайплайнов", "Компіляція пайплайнів", pt = "Compilando pipelines", es = "Compilando tuberías")
-            5 -> tr("Preparing effects", "Подготовка эффектов", "Підготовка ефектів", pt = "Preparando efeitos", es = "Preparando efectos")
-            3 -> tr("Loading the game", "Загрузка игры", "Завантаження гри", pt = "Carregando o jogo", es = "Cargando el juego")
-            4 -> tr("The game is starting", "Игра запускается", "Гра запускається", pt = "O jogo está iniciando", es = "el juego esta comenzando")
-            else -> tr("Starting", "Запуск", "Запуск", pt = "Iniciando", es = "Comenzando")
+        stageText.text = if (ending) str(R.string.finishing_what_is_in_work) else when (stage) {
+            1 -> str(R.string.preparing_shaders)
+            2, 6 -> str(R.string.compiling_pipelines)
+            5 -> str(R.string.preparing_effects)
+            3 -> str(R.string.loading_the_game)
+            4 -> str(R.string.the_game_is_starting)
+            else -> str(R.string.starting)
         }
         bar.fraction = if (counted) done.toFloat() / total else -1f
         val time = duration(secs)
         // No "0 s": the first second looks exactly like the launcher's own picture of the start ([starting]).
         detailText.text = if (stage == 5 && counted) "${done * 100L / total} % · $done / $total" + timeLeft(done, total)
             else if (counted) "${done * 100L / total} % · $done / $total · $time" else if (secs > 0) time else ""
-        hintText.text = if (ending) tr("The game starts as soon as the current shaders and pipelines are done.",
-            "Игра запустится, как только достроятся текущие шейдеры и пайплайны.",
-            "Гра запуститься, щойно добудуються поточні шейдери та пайплайни.", pt = "O jogo inicia assim que os shaders e pipelines atuais terminarem.", es = "El juego comienza tan pronto como se terminan los sombreadores y canalizaciones actuales.")
+        hintText.text = if (ending) str(R.string.the_game_starts_as_soon_as)
         else when (stage) {
             // heat: the compile governor's level (compile_gov): 2+ = fewer compile threads and rests between jobs.
-            1, 2, 5, 6 -> if (heat >= 2) tr("The phone is hot: compiling slower so it can cool down (setting: Game → Shaders).",
-                "Телефон нагрелся: компиляция замедлена, чтобы он остыл (настройка: Игра → Шейдеры).",
-                "Телефон нагрівся: компіляцію сповільнено, щоб він охолов (налаштування: Гра → Шейдери).", pt = "O telefone está quente. A compilação será mais lenta para resfriá-lo (configuração: Jogo → Shaders).", es = "El teléfono está caliente: compilando más lento para que pueda enfriarse (configuración: Juego → Shaders).")
-            else if (stage == 6) tr("First what the game would stand still for. Done once.",
-                "Сначала то, ради чего игра бы останавливалась. Делается один раз.",
-                "Спочатку те, заради чого гра б зупинялася. Робиться один раз.", pt = "Primeiro para que o jogo ficaria parado. Feito uma vez.", es = "Primero, por qué se detendría el juego. Hecho una vez.")
-            else if (stage == 5) tr("Done once, so that fire, smoke and sparks do not stop the game when they first appear.",
-                "Делается один раз, чтобы огонь, дым и искры не останавливали игру при первом появлении.",
-                "Робиться один раз, щоб вогонь, дим та іскри не зупиняли гру під час першої появи.", pt = "Feito uma vez, para que fogo, fumaça e faíscas não parem o jogo quando aparecerem pela primeira vez.", es = "Se hace una vez, para que el fuego, el humo y las chispas no detengan el juego cuando aparecen por primera vez.") +
-                if (skip != null) tr(" Five minutes per start at most, the rest later.", " Не дольше 5 минут за один запуск, остальное потом.",
-                    " Не довше 5 хвилин за один запуск, решта потім.", pt = "No máximo cinco minutos por largada, o resto depois.", es = " Cinco minutos por salida como máximo, el resto después.") else ""
-            else if (skip == null) tr("Done once for what the game has shown so far: afterwards it runs without these stutters.",
-                "Делается один раз для того, что игра уже показывала: дальше она идёт без этих рывков.",
-                "Робиться один раз для того, що гра вже показувала: далі вона йде без цих ривків.", pt = "Feito uma vez pelo que o jogo mostrou até agora: depois ele roda sem essas gagueiras.", es = "Hecho una vez por lo que el juego ha mostrado hasta ahora: luego se ejecuta sin estos tartamudeos.")
-            else tr("Done once, for a game without stutters. It can be skipped: the rest is compiled while you play.",
-                "Делается один раз, чтобы в игре не было рывков. Можно пропустить: остальное соберётся во время игры.",
-                "Робиться один раз, щоб у грі не було ривків. Можна пропустити: решта збереться під час гри.", pt = "Feito uma vez, para um jogo sem travamentos. Pode ser ignorado: o resto é compilado enquanto você joga.", es = "Hecho una vez, para un juego sin tartamudeos. Se puede omitir: el resto se compila mientras juegas.")
-            3, 4 -> if (secs >= 20) tr("A large game takes a minute or two to start.", "Большая игра запускается минуту-две.",
-                "Велика гра запускається хвилину-дві.", pt = "Um jogo grande leva um ou dois minutos para começar.", es = "Un juego grande tarda uno o dos minutos en comenzar.") else ""
+            1, 2, 5, 6 -> if (heat >= 2) str(R.string.the_phone_is_hot_compiling_slower)
+            else if (stage == 6) str(R.string.first_what_the_game_would_stand)
+            else if (stage == 5) str(R.string.done_once_so_that_fire_smoke) +
+                if (skip != null) str(R.string.five_minutes_per_start_at_most) else ""
+            else if (skip == null) str(R.string.done_once_for_what_the_game)
+            else str(R.string.done_once_for_a_game_without)
+            3, 4 -> if (secs >= 20) str(R.string.a_large_game_takes_a_minute) else ""
             else -> ""
         }
     }
 
     private fun duration(secs: Long) =
-        if (secs >= 60) tr("${secs / 60} min ${secs % 60} s", "${secs / 60} мин ${secs % 60} с", "${secs / 60} хв ${secs % 60} с", pt = "${secs / 60} min ${secs % 60} s", es = "${secs / 60} min ${secs % 60} s")
-        else tr("$secs s", "$secs с", "$secs с", pt = "${secs}s", es = "$secs s")
+        if (secs >= 60) str(R.string.min_s, secs / 60, secs % 60)
+        else str(R.string.s_3, secs)
 
     /** " · about 2 min left", from the pace of this stage so far; "" in its first seconds, when that says little yet. */
     private fun timeLeft(done: Int, total: Int): String {
@@ -375,8 +361,8 @@ class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store
         val made = done - stageDone
         if (ms < 5000 || made < 5) return ""
         val secs = ms * (total - done) / made / 1000
-        val left = if (secs >= 90) tr("${(secs + 30) / 60} min", "${(secs + 30) / 60} мин", "${(secs + 30) / 60} хв", pt = "${(secs + 30) / 60} min", es = "${(secs + 30) / 60} mín.") else duration((secs / 10 + 1) * 10)
-        return tr(" · about $left left", " · осталось около $left", " · залишилося близько $left", pt = "· cerca de ${left} restantes", es = " · queda aproximadamente $left")
+        val left = if (secs >= 90) str(R.string.min, (secs + 30) / 60) else duration((secs / 10 + 1) * 10)
+        return str(R.string.about_left, left)
     }
 
     /** The launcher's picture of a start that has just been asked for: the stage line and the empty bar, nothing moving. */
@@ -404,7 +390,7 @@ class LoadingView(ctx: Context, gameName: String, iconFile: java.io.File?, store
     fun closing(detail: String, hint: String = "") {
         closing = true
         animate().cancel()
-        stageText.text = tr("Closing the game", "Закрытие игры", "Закриття гри", pt = "Fechando o jogo", es = "cerrando el juego")
+        stageText.text = str(R.string.closing_the_game)
         detailText.text = detail
         hintText.text = hint
         showChoices(emptyList())

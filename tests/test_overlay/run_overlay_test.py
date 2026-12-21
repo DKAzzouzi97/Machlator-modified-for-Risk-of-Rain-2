@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import host_load  # noqa: E402
+import launcher_strings  # noqa: E402
 import toolchain  # noqa: E402
 
 WORK = ROOT / "work" / "test_overlay"
@@ -32,7 +33,9 @@ def main() -> int:
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True)
     jar = WORK / "overlay_test.jar"
-    cmd = [str(tc.kotlinc), "-jvm-target", "17", "-nowarn", "-d", str(jar), *[str(s) for s in SOURCES]]
+    strings_kt = WORK / "R.kt"  # R.string, str() and the launcher's texts (res/values*/strings.xml)
+    launcher_strings.test_kotlin(strings_kt)
+    cmd = [str(tc.kotlinc), "-jvm-target", "17", "-nowarn", "-d", str(jar), *[str(s) for s in SOURCES + [strings_kt]]]
     print(">>", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, env=tc.env())
     java = Path(tc.env()["JAVA_HOME"]) / "bin" / ("java.exe" if sys.platform == "win32" else "java")

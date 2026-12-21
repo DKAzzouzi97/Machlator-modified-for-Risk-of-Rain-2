@@ -6,9 +6,10 @@ package com.K1rAQu.Machlator
 
 import kotlin.system.exitProcess
 
-/** The launcher's tr() lives in L10n.kt (Android); the test can read either language. */
-var russian = false
-fun tr(en: String, ru: String, @Suppress("UNUSED_PARAMETER") uk: String? = null): String = if (russian) ru else en
+/** The launcher's texts come from strings.xml (R.kt and str() of tools/launcher_strings.py); either language here. */
+var russian: Boolean
+    get() = stringsLanguage == "ru"
+    set(v) { stringsLanguage = if (v) "ru" else "en" }
 
 private var failed = 0
 private var passed = 0

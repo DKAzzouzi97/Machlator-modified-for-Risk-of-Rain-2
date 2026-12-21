@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import host_load  # noqa: E402
+import launcher_strings  # noqa: E402
 import steam_libs  # noqa: E402
 import toolchain  # noqa: E402
 import zink_libs  # noqa: E402
@@ -372,6 +373,8 @@ def package_apk(tag: str, package: str, label: str | None, out_apk: Path, base_p
         "-R",
         str(WORK / "res.zip"),
         "--auto-add-overlay",
+        "--stable-ids",
+        str(WORK / "R.ids"),  # the ids R.kt was made with
         "-A",
         str(WORK / "assets"),
         *extra,
@@ -607,6 +610,20 @@ def main() -> int:
     # 2. Compile Kotlin sources into one jar (a jar, not loose .class files: their paths would overflow the Windows
     # command line of the d8 wrapper).
     kt_sources = sorted((APP_DIR / "src" / "main" / "kotlin").rglob("*.kt"))
+    # The launcher's texts are Android string resources (res/values*/strings.xml): the resources are compiled first and
+    # an aapt2 link pass gives their ids (R.txt), which tools/launcher_strings.py writes as R.kt for kotlinc. The links
+    # of the APK variants take the same ids (--stable-ids R.ids).
+    run([AAPT2, "compile", "--dir", str(RES_DIR), "-o", str(WORK / "res.zip")])
+    run([AAPT2, "link", "-I", str(PLATFORM_JAR), "--manifest", str(MANIFEST), "--min-sdk-version", "31",
+         "--target-sdk-version", "35", "-R", str(WORK / "res.zip"), "--auto-add-overlay",
+         "--output-text-symbols", str(WORK / "R.txt"), "--emit-ids", str(WORK / "R.ids"), "-o", str(WORK / "r_ids.apk")])
+    (WORK / "r_ids.apk").unlink(missing_ok=True)
+    string_problems = launcher_strings.check(RES_DIR)
+    if string_problems:
+        raise SystemExit("launcher strings:\n  " + "\n  ".join(string_problems))
+    r_count = launcher_strings.r_kotlin(WORK / "R.txt", WORK / "gen" / "R.kt")
+    print(f"R.kt: {r_count} resource ids")
+    kt_sources.append(WORK / "gen" / "R.kt")
     classes_jar = WORK / "classes.jar"
     # EXPERIMENTAL (branch experimental/steam): the Steam client's Java libraries (tools/steam_libs.py: pinned
     # versions, each file checked against its SHA-256). The class path goes through an argument file, because the
@@ -657,8 +674,7 @@ def main() -> int:
     JAVA_RESOURCES.clear()
     JAVA_RESOURCES.update(java_resources)
 
-    # 4. Resources (launcher icon) and the licence texts that travel inside the APK.
-    run([AAPT2, "compile", "--dir", str(RES_DIR), "-o", str(WORK / "res.zip")])
+    # 4. The licence texts that travel inside the APK (the resources were compiled before the Kotlin step).
     # The Kotlin standard library is dexed into the APK (Apache-2.0, sections 4(a) and 4(d)): its licence and NOTICE
     # come from the compiler distribution this build uses (kotlinc/license/), so they always match the stdlib.
     kotlin_licenses = [

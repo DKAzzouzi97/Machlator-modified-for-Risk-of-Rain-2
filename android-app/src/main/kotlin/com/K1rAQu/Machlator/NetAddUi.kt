@@ -131,42 +131,33 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
 
     private fun showHosts() {
         page.removeAllViews()
-        title(tr("Games from a PC", "Игры с ПК", "Ігри з ПК", pt = "Jogos de um PC", es = "Juegos desde una PC"), tr("over the local network", "по локальной сети", "локальною мережею", pt = "pela rede local", es = "a través de la red local"))
-        page.addView(ui.body(tr("On the PC, run Machlator Host with the folder of your Mac games:\n" +
-            "python tools\\machlator_host.py \"D:\\Games\"\nThe games stay on the PC and are only read; the phone keeps " +
-            "a cache of what was played.",
-            "На ПК запустите Machlator Host с папкой Mac-игр:\npython tools\\machlator_host.py \"D:\\Games\"\n" +
-                "Игры остаются на ПК и только читаются; на телефоне хранится кэш того, во что играли.",
-            "На ПК запустіть Machlator Host із папкою Mac-ігор:\npython tools\\machlator_host.py \"D:\\Games\"\nІгри " +
-            "залишаються на ПК і лише читаються; на телефоні зберігається кеш того, у що грали.", pt = "No PC, execute o Machlator Host com a pasta dos seus jogos do Mac:\n", es = "En la PC, ejecuta Machlator Host con la carpeta de juegos de tu Mac:\n"), Ui.MUTED, 12.5f)
+        title(str(R.string.games_from_a_pc), str(R.string.over_the_local_network))
+        page.addView(ui.body(str(R.string.on_the_pc_run_machlator_host), Ui.MUTED, 12.5f)
             .apply { setTextIsSelectable(true); setPadding(0, dp(12), 0, 0) })
         if (!NetHosts.onLocalNetwork(ctx)) {
-            page.addView(ui.body(tr("The phone is not on Wi-Fi: PCs on the home network cannot be found.",
-                "Телефон не в Wi-Fi: ПК домашней сети не найти.",
-                "Телефон не у Wi-Fi: ПК домашньої мережі не знайти.", pt = "O telefone não está no Wi-Fi. Não é possível encontrar PCs na rede doméstica.", es = "El teléfono no está conectado a Wi-Fi: no se pueden encontrar las PC en la red doméstica."), Ui.WARN, 12.5f))
+            page.addView(ui.body(str(R.string.the_phone_is_not_on_wi), Ui.WARN, 12.5f))
         }
 
         val paired = NetHosts.load(ctx)
         if (paired.isNotEmpty()) {
-            page.addView(ui.label(tr("Paired PCs", "Сопряжённые ПК", "Спарені ПК", pt = "PCs pareados", es = "PC emparejadas"), top = 14))
+            page.addView(ui.label(str(R.string.paired_pcs), top = 14))
             for (h in paired) {
                 page.addView(row(h.name.ifEmpty { h.id }, "${h.addr}:${h.port}",
                     onLong = { forget(h) }) { showBrowse(h) })
             }
         }
 
-        page.addView(ui.label(tr("On this network", "В этой сети", "У цій мережі", pt = "Nesta rede", es = "en esta red"), top = 14))
+        page.addView(ui.label(str(R.string.on_this_network), top = 14))
         val found = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val status = ui.body(tr("Searching…", "Поиск…", "Пошук…", pt = "Pesquisando…", es = "Buscando…"), Ui.DIM, 12.5f)
+        val status = ui.body(str(R.string.searching), Ui.DIM, 12.5f)
         page.addView(found)
         page.addView(status)
 
-        val addr = ui.input("", mono = false).apply { hint = tr("PC address, e.g. 192.168.1.20", "Адрес ПК, например 192.168.1.20",
-            "Адреса ПК, наприклад 192.168.1.20", pt = "Endereço do PC, por ex. 192.168.1.20", es = "Dirección de PC, p.e. 192.168.1.20") }
+        val addr = ui.input("", mono = false).apply { hint = str(R.string.pc_address_e_g_192_168) }
         page.addView(addr, ui.full(View(activity), 10))
 
         fun search(direct: String) {
-            status.text = tr("Searching…", "Поиск…", "Пошук…", pt = "Pesquisando…", es = "Buscando…")
+            status.text = str(R.string.searching)
             status.visibility = View.VISIBLE
             found.removeAllViews()
             Thread({
@@ -177,7 +168,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
                     for (f in list) {
                         val known = pairedIds[f.id]
                         found.addView(row(f.name.ifEmpty { f.id }, "${f.addr}:${f.port}",
-                            if (known != null) tr("paired", "сопряжён", "спарено", pt = "pareado", es = "emparejado") else "") {
+                            if (known != null) str(R.string.paired) else "") {
                             if (known != null) {
                                 val now = known.copy(addr = f.addr, port = f.port)
                                 if (now != known) NetHosts.put(ctx, now)
@@ -187,11 +178,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
                             }
                         })
                     }
-                    status.text = if (list.isEmpty()) tr("No PC answered. Is Machlator Host running? Enter its address " +
-                        "below if the network drops broadcasts.", "Ни один ПК не ответил. Запущен ли Machlator Host? Если " +
-                        "сеть не пропускает широковещательные запросы, введите адрес ниже.",
-                            "Жоден ПК не відповів. Чи запущено Machlator Host? Якщо мережа не пропускає широкомовні " +
-                            "запити, введіть адресу нижче.", pt = "Nenhum PC respondeu. O Machlator Host está em execução? Digite seu endereço ", es = "Ninguna computadora respondió. ¿Se está ejecutando Machlator Host? Introduzca su dirección ") else ""
+                    status.text = if (list.isEmpty()) str(R.string.no_pc_answered_is_machlator_host) else ""
                     status.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
                 }
             }, "mlr-net-discover").start()
@@ -200,13 +187,13 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
         page.addView(NetHosts.cacheSizeBlock(activity, ui), ui.full(View(activity), 14))
 
         buttons(
-            tr("Close", "Закрыть", "Закрити", pt = "Fechar", es = "Cerrar") to { dialog.dismiss() },
-            tr("By address", "По адресу", "За адресою", pt = "Por endereço", es = "Por dirección") to {
+            str(R.string.close) to { dialog.dismiss() },
+            str(R.string.by_address) to {
                 val a = addr.text.toString().trim()
-                if (a.isEmpty()) Toast.makeText(activity, tr("Enter the PC's address", "Введите адрес ПК", "Введіть адресу ПК", pt = "Digite o endereço do PC", es = "Ingrese la dirección de la PC"), Toast.LENGTH_SHORT).show()
+                if (a.isEmpty()) Toast.makeText(activity, str(R.string.enter_the_pc_s_address), Toast.LENGTH_SHORT).show()
                 else search(a)
             },
-            tr("Search again", "Искать снова", "Шукати знову", pt = "Pesquisar novamente", es = "Buscar de nuevo") to { search(addr.text.toString().trim()) },
+            str(R.string.search_again) to { search(addr.text.toString().trim()) },
         )
         search("")
     }
@@ -214,16 +201,12 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
     private fun forget(h: NetHost) {
         val games = GameLibrary.load(ctx).filter { it.netHost == h.id }
         AlertDialog.Builder(activity)
-            .setTitle(tr("Forget ${h.name}?", "Забыть ${h.name}?", "Забути ${h.name}?", pt = "Esqueceu ${h.name}?", es = "¿Olvidaste ${h.name}?"))
-            .setMessage(if (games.isEmpty()) tr("The phone will have to be paired with this PC again.",
-                "Телефон придётся сопрягать с этим ПК заново.",
-                "Телефон доведеться спаровувати з цим ПК заново.", pt = "O telefone precisará ser pareado novamente com este PC.", es = "El teléfono deberá volver a vincularse con esta PC.")
-            else tr("Its games stay in the library but will not start until the PC is paired again: ",
-                "Его игры останутся в библиотеке, но не запустятся, пока ПК не будет сопряжён снова: ",
-                "Його ігри залишаться в бібліотеці, але не запустяться, доки ПК не буде спарено знову: ", pt = "Seus jogos permanecem na biblioteca, mas não serão iniciados até que o PC seja emparelhado novamente:", es = "Sus juegos permanecen en la biblioteca pero no se iniciarán hasta que la PC se vuelva a emparejar: ") +
+            .setTitle(str(R.string.forget, h.name))
+            .setMessage(if (games.isEmpty()) str(R.string.the_phone_will_have_to_be)
+            else str(R.string.its_games_stay_in_the_library) +
                 games.joinToString { it.name })
-            .setNegativeButton(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar"), null)
-            .setPositiveButton(tr("Forget", "Забыть", "Забути", pt = "Esquecer", es = "olvidar")) { _, _ ->
+            .setNegativeButton(str(R.string.cancel), null)
+            .setPositiveButton(str(R.string.forget_2)) { _, _ ->
                 NetHosts.forget(ctx, h.id)
                 showHosts()
             }
@@ -234,7 +217,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
 
     private fun showPairing(f: FoundHost) {
         page.removeAllViews()
-        title(tr("Pairing", "Сопряжение", "Спарювання", pt = "Pareamento", es = "Emparejamiento"), f.name.ifEmpty { f.addr })
+        title(str(R.string.pairing), f.name.ifEmpty { f.addr })
         val code = TextView(activity).apply {
             text = "…"
             setTextColor(Ui.TEXT); textSize = 40f; typeface = Ui.BOLD
@@ -243,9 +226,9 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
             setPadding(0, dp(18), 0, dp(6))
         }
         page.addView(code)
-        val info = ui.body(tr("Connecting…", "Подключение…", "Підключення…", pt = "Conectando…", es = "Conectando…"), Ui.MUTED, 13f).apply { gravity = Gravity.CENTER }
+        val info = ui.body(str(R.string.connecting), Ui.MUTED, 13f).apply { gravity = Gravity.CENTER }
         page.addView(info)
-        buttons(tr("Cancel", "Отмена", "Скасувати", pt = "Cancelar", es = "Cancelar") to {
+        buttons(str(R.string.cancel) to {
             val h = pairHandle
             pairHandle = 0
             if (h > 0) Thread { MachlatorJni.nativeNetPairCancel(h) }.start()
@@ -271,12 +254,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
             val digits = begin[2]
             onUi {
                 code.text = if (digits.length == 6) digits.substring(0, 3) + " " + digits.substring(3) else digits
-                info.text = tr("Type this code in the Machlator Host window on $hostName. The code is the proof that " +
-                    "this phone talks to that PC and nobody in between.",
-                    "Введите этот код в окне Machlator Host на $hostName. Код подтверждает, что телефон говорит " +
-                        "именно с этим ПК, без посредников.",
-                    "Введіть цей код у вікні Machlator Host на $hostName. Код підтверджує, що телефон говорить саме з цим " +
-                    "ПК, без посередників.", pt = "Digite este código na janela Machlator Host em $hostName. O código é a prova de que ", es = "Escriba este código en la ventana de Machlator Host en $hostName. El código es la prueba de que ")
+                info.text = str(R.string.type_this_code_in_the_machlator, hostName)
             }
             val fin = MachlatorJni.nativeNetPairFinish(handle, 180_000).split('\t')
             if (pairHandle == handle) pairHandle = 0
@@ -289,7 +267,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
             val host = NetHost(hostId, hostName, f.addr, f.port, fin[1], fin[2])
             NetHosts.put(ctx, host)
             onUi {
-                Toast.makeText(activity, tr("Paired with $hostName", "Сопряжено с $hostName", "Спарено з $hostName", pt = "Pareado com ${hostName}", es = "Emparejado con $hostName"), Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, str(R.string.paired_with, hostName), Toast.LENGTH_SHORT).show()
                 showBrowse(host)
             }
         }, "mlr-net-pair").start()
@@ -307,11 +285,11 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
     private fun showBrowse(h: NetHost) {
         page.removeAllViews()
         title(h.name.ifEmpty { h.id }, "${h.addr}:${h.port}")
-        val status = ui.body(tr("Reading the PC's folders…", "Чтение папок ПК…", "Читання папок ПК…", pt = "Lendo as pastas do PC…", es = "Leyendo las carpetas del PC…"), Ui.DIM, 12.5f)
+        val status = ui.body(str(R.string.reading_the_pc_s_folders), Ui.DIM, 12.5f)
         page.addView(status)
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         page.addView(list)
-        buttons(tr("Back", "Назад", "Назад", pt = "Voltar", es = "Atrás") to { showHosts() })
+        buttons(str(R.string.back) to { showHosts() })
 
         Thread({
             val (host, why) = NetHosts.reach(ctx, h)
@@ -329,13 +307,9 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
                 val inLibrary = GameLibrary.load(ctx).filter { it.netHost == host.id }
                     .map { it.netRoot + "/" + (if (it.netBase.isEmpty()) "" else it.netBase + "/") + File(it.appDir).name }.toSet()
                 status.text = when {
-                    roots.isEmpty() -> tr("The PC shares no folder.", "ПК не открывает ни одной папки.", "ПК не відкриває жодної папки.", pt = "O PC não compartilha nenhuma pasta.", es = "La PC no comparte ninguna carpeta.")
-                    apps.isEmpty() -> tr("No .app found in the shared folders (four levels deep): ",
-                        "В открытых папках не найдено ни одной .app (до четырёх уровней вглубь): ",
-                        "У відкритих папках не знайдено жодної .app (до чотирьох рівнів углиб): ", pt = "Nenhum .app encontrado nas pastas compartilhadas (quatro níveis de profundidade):", es = "No se encontró ninguna aplicación .app en las carpetas compartidas (cuatro niveles de profundidad): ") + roots.joinToString()
-                    else -> tr("Tap a game to add it. Only Apple Silicon (arm64) builds can run.",
-                        "Нажмите на игру, чтобы добавить её. Запустятся только сборки для Apple Silicon (arm64).",
-                        "Натисніть на гру, щоб додати її. Запустяться лише збірки для Apple Silicon (arm64).", pt = "Toque em um jogo para adicioná-lo. Somente versões Apple Silicon (arm64) podem executar.", es = "Toca un juego para agregarlo. Solo se pueden ejecutar compilaciones de Apple Silicon (arm64).")
+                    roots.isEmpty() -> str(R.string.the_pc_shares_no_folder)
+                    apps.isEmpty() -> str(R.string.no_app_found_in_the_shared) + roots.joinToString()
+                    else -> str(R.string.tap_a_game_to_add_it)
                 }
                 for (r in roots) {
                     val mine = apps.filter { it.root == r }
@@ -343,7 +317,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
                     list.addView(ui.label(r, top = 12))
                     for (a in mine.sortedBy { it.shownName.lowercase() }) {
                         val added = (a.root + "/" + a.path) in inLibrary
-                        list.addView(row(a.shownName, a.path, if (added) tr("in library", "в библиотеке", "у бібліотеці", pt = "na biblioteca", es = "en la biblioteca") else "") {
+                        list.addView(row(a.shownName, a.path, if (added) str(R.string.in_library) else "") {
                             addGame(host, a)
                         })
                     }
@@ -357,14 +331,14 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
     private fun addGame(h: NetHost, a: RemoteApp) {
         page.removeAllViews()
         title(a.shownName, a.root + "/" + a.path)
-        val info = ui.body(tr("Reading the game's Info.plist…", "Чтение Info.plist игры…", "Читання Info.plist гри…", pt = "Lendo o Info.plist do jogo…", es = "Leyendo la lista de información del juego..."), Ui.MUTED, 13f)
+        val info = ui.body(str(R.string.reading_the_game_s_info_plist), Ui.MUTED, 13f)
         page.addView(info)
         val progress = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
         }
         page.addView(progress, ui.full(View(activity), 10))
-        buttons(tr("Back", "Назад", "Назад", pt = "Voltar", es = "Atrás") to { showBrowse(h) })
+        buttons(str(R.string.back) to { showBrowse(h) })
 
         Thread({
             fun fail(msg: String) = onUi {
@@ -375,9 +349,7 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
             val plistBytes = MachlatorJni.nativeNetReadFile(h.addr, h.port, h.clientId, h.keyHex, a.root,
                 a.path + "/Contents/Info.plist", 4 shl 20)
             if (plistBytes == null) {
-                fail(tr("The game's Contents/Info.plist could not be read from the PC.",
-                    "Не удалось прочитать Contents/Info.plist игры с ПК.",
-                    "Не вдалося прочитати Contents/Info.plist гри з ПК.", pt = "Não foi possível ler o Contents/Info.plist do jogo a partir do PC.", es = "El contenido/lista de información del juego no se pudo leer desde la PC."))
+                fail(str(R.string.the_game_s_contents_info_plist))
                 return@Thread
             }
             val plist = runCatching { Plist.parseDict(plistBytes) }.getOrNull()
@@ -385,16 +357,11 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
                 ?: ("noid." + a.shownName)
             val existing = GameLibrary.find(ctx, bundleId)
             if (existing != null && !existing.isNet) {
-                fail(tr("${existing.name} is already in the library from the phone's storage (same bundle id). Remove it " +
-                    "there first to play the PC's copy.", "${existing.name} уже есть в библиотеке с памяти телефона " +
-                    "(тот же bundle id). Чтобы играть копией с ПК, сначала уберите ту.",
-                        "${existing.name} уже є в бібліотеці з пам'яті телефона (той самий bundle id). Щоб грати копією з " +
-                        "ПК, спочатку приберіть ту.", pt = "${existing.name} já está na biblioteca do armazenamento do telefone (mesmo ID do pacote). Remova-o ", es = "${existing.name} ya está en la biblioteca desde el almacenamiento del teléfono (mismo ID de paquete). Quitarlo "))
+                fail(str(R.string.is_already_in_the_library_from, existing.name))
                 return@Thread
             }
             val gameDir = GameLibrary.gameDir(ctx, bundleId)
-            onUi { info.text = tr("Mirroring the game folder and fetching the executable…", "Зеркалирование папки игры и загрузка исполняемого файла…",
-                "Дзеркалювання папки гри і завантаження виконуваного файлу…", pt = "Espelhando a pasta do jogo e buscando o executável…", es = "Duplicando la carpeta del juego y obteniendo el ejecutable...") }
+            onUi { info.text = str(R.string.mirroring_the_game_folder_and_fetching) }
             // Progress of the bundle files the library reads (the executable is the large one).
             val poll = object : Runnable {
                 val p = LongArray(2)
@@ -416,25 +383,21 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
             val app = File(GameLibrary.netTreeDir(ctx, bundleId), a.appName)
             val bundle = runCatching { MacBundles.inspect(app) }.getOrNull()
             if (bundle == null) {
-                fail(tr("The bundle could not be read after mirroring it.", "Бандл не удалось прочитать после зеркалирования.",
-                    "Бандл не вдалося прочитати після дзеркалювання.", pt = "Não foi possível ler o pacote após copiá-lo.", es = "El paquete no se pudo leer después de duplicarlo."))
+                fail(str(R.string.the_bundle_could_not_be_read))
                 return@Thread
             }
             if (bundle.bundleId != bundleId) {
-                fail(tr("The bundle id changed while it was read; try again.", "Bundle id изменился при чтении; попробуйте снова.",
-                    "Bundle id змінився під час читання; спробуйте знову.", pt = "O identificador do pacote mudou durante a leitura. Tente novamente.", es = "La identificación del paquete cambió mientras se leía; intentar otra vez."))
+                fail(str(R.string.the_bundle_id_changed_while_it))
                 return@Thread
             }
             val entry = GameLibrary.addNet(ctx, bundle, h.id, a.root, a.base)
             onUi {
                 progress.progress = 1000
                 if (bundle.problem != null) {
-                    info.text = tr("Added, but it will not run: ", "Добавлена, но не запустится: ", "Додано, але вона не запуститься: ", pt = "Adicionado, mas não será executado:", es = "Agregado, pero no se ejecutará: ") + entry.shownProblem()
+                    info.text = str(R.string.added_but_it_will_not_run_2) + entry.shownProblem()
                     info.setTextColor(Ui.WARN)
                 } else {
-                    info.text = tr("Added. Its files are fetched from the PC while it runs; the first start reads more.",
-                        "Добавлена. Файлы подгружаются с ПК во время игры; первый запуск читает больше.",
-                        "Додано. Файли підвантажуються з ПК під час гри; перший запуск читає більше.", pt = "Adicionado. Seus arquivos são obtidos do PC enquanto ele é executado; a primeira partida lê mais.", es = "Añadido. Sus archivos se recuperan de la PC mientras se ejecuta; el primer comienzo lee más.")
+                    info.text = str(R.string.added_its_files_are_fetched_from)
                     info.setTextColor(Ui.OK)
                 }
                 onAdded()

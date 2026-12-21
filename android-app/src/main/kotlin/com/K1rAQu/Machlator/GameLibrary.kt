@@ -75,9 +75,7 @@ class GameEntry(
 
     /** [problem] for the player, in the interface language. */
     fun shownProblem(): String = when {
-        wrapper.isNotEmpty() -> tr("A Windows game in a $wrapper wrapper (eON, Cider or Wine): Machlator will not run it.",
-            "Windows-игра в обёртке $wrapper (eON, Cider или Wine): Machlator её не запустит.",
-            "Windows-гра в обгортці $wrapper (eON, Cider або Wine): Machlator її не запустить.", pt = "Um jogo do Windows em um wrapper ${wrapper} (eON, Cider ou Wine): Machlator não irá executá-lo.", es = "Un juego de Windows en un contenedor $wrapper (eON, Cider o Wine): Machlator no lo ejecutará.")
+        wrapper.isNotEmpty() -> str(R.string.a_windows_game_in_a_wrapper, wrapper)
         else -> localizedProblem(problem, problemRu, problemUk)
     }
 
@@ -310,7 +308,7 @@ object GameLibrary {
 
     /** What a game's line in the library says of it: version, engine, "CPU + GPU native" and, where asked for, the store. */
     fun about(e: GameEntry, store: Boolean = true): String = listOf(e.version, e.engine,
-        if (isNativeGpu(e)) tr("CPU + GPU native", "CPU + GPU нативно", "CPU + GPU нативно", pt = "CPU + GPU nativo", es = "CPU + GPU nativa") else "",
+        if (isNativeGpu(e)) str(R.string.cpu_gpu_native) else "",
         if (store) e.store else "").filter { it.isNotEmpty() }.joinToString(" · ")
 
     /** The runtime's profile id for a bundle id, "" for none (also when the native library cannot be loaded here). */
