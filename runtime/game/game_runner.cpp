@@ -2194,6 +2194,14 @@ bool init_vulkan(const RunnerConfig& cfg, const MarkerSettings& m, const gfx::vk
     // the report alone.
     const char* addr_report = std::getenv("MACHLATOR_ADDRESS_REPORT");
     vk_ctx.set_address_report_requested(cfg.gpu_breadcrumbs || (addr_report && std::strcmp(addr_report, "1") == 0));
+    // Variable rate shading test (launcher Debug, Runtime switches): MACHLATOR_VRS=1 2x2, MACHLATOR_VRS_4X4=1 4x4.
+    {
+        const auto on = [](const char* n) {
+            const char* v = std::getenv(n);
+            return v && std::strcmp(v, "1") == 0;
+        };
+        vk_ctx.set_vrs_requested(on("MACHLATOR_VRS_4X4") ? 4u : on("MACHLATOR_VRS") ? 2u : 0u);
+    }
     vk_ctx.set_robust_buffer_on((cfg.ab_flags & RunnerConfig::kExpRobustBuffer) != 0);
     vk_ctx.set_ubo_cbuffers_requested((cfg.ab_flags & RunnerConfig::kExpNoUboCbuffers) == 0);
     if ((cfg.ab_flags & RunnerConfig::kExpNoUboCbuffers) != 0) {

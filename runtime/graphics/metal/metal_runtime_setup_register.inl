@@ -2088,6 +2088,7 @@ void register_metal_framework(loader::SymbolResolver& resolver, vk::VkContext* v
         sub->is_swapchain_pass = root->is_swapchain_pass;
         sub->active_render_pass = root->active_render_pass;
         sub->active_sig = root->active_sig;
+        sub->vrs_rate = root->vrs_rate;
         sub->active_fb = root->active_fb;
         sub->fetch_set = root->fetch_set;
         sub->pass_redrawn = root->pass_redrawn;

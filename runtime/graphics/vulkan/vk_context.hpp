@@ -306,6 +306,11 @@ public:
     // lies for the GPU, so a fault report names images and freed memory too (gpu_addresses.hpp); read in init().
     void set_address_report_requested(bool on) { address_report_requested_ = on; }
     bool address_report_requested() const { return address_report_requested_; }
+    // Launcher Debug switches MACHLATOR_VRS / MACHLATOR_VRS_4X4 (test, 2026-12-21): one fragment shader invocation per
+    // `size` x `size` pixels in the game's 3D passes (VK_KHR_fragment_shading_rate, pipeline rate as dynamic state).
+    // 0 = off. Set before init(); vrs_size() is what the device allows (0 when it does not offer it).
+    void set_vrs_requested(uint32_t size) { vrs_requested_ = size; }
+    uint32_t vrs_size() const { return vrs_size_; }
     // The game itself calls Vulkan (it carries MoltenVK) and shares this device: mvk_direct.hpp. The device is then
     // created with everything MoltenVK offers on a Mac and this driver has. Set before init(); off changes nothing.
     void set_game_vulkan(bool on) { game_vulkan_ = on; }
@@ -619,6 +624,7 @@ private:
     // Address report (set_address_report_requested).
     void note_memory(VkDeviceMemory mem, VkDeviceSize size, uint32_t mem_type);
     bool address_report_requested_ = false, address_report_ = false;
+    uint32_t vrs_requested_ = 0, vrs_size_ = 0;  // set_vrs_requested
 
     std::string driver_label_;
 

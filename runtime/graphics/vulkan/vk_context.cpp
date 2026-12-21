@@ -665,6 +665,14 @@ bool VkContext::init(ANativeWindow* window, uint32_t width, uint32_t height, con
         *query_tail = &rao_feat;
         query_tail = &rao_feat.pNext;
     }
+    // Variable rate shading test (set_vrs_requested): only looked at when a switch asks for it.
+    const bool fsr_ext = vrs_requested_ != 0 && avail_set.count(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME) != 0;
+    VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsr_feat{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
+    if (fsr_ext) {
+        *query_tail = &fsr_feat;
+        query_tail = &fsr_feat.pNext;
+    }
     // Shader module identifiers (DXVK / vkd3d-proton): a stage names its module by the driver's identifier, so a
     // pipeline the cache already has is created without reading SPIR-V from disk (metal_runtime_pso_library.inl).
     const bool smi_ext = avail_set.count(VK_EXT_SHADER_MODULE_IDENTIFIER_EXTENSION_NAME) != 0;
@@ -1083,6 +1091,49 @@ bool VkContext::init(ANativeWindow* window, uint32_t width, uint32_t height, con
         enable_tail = &en_rao.pNext;
         dev_exts.push_back(rao_name);
         has_raster_order_color_ = true;
+    }
+    // Variable rate shading test (MACHLATOR_VRS / MACHLATOR_VRS_4X4): only the pipeline rate, set per pass as dynamic
+    // state (metal runtime apply_raster_state_locked). Taken only where the driver keeps the rate with what game shaders
+    // do (depth / stencil export, sample masks): then nothing has to be told apart per shader. Turnip: all three, up to
+    // 4x4 (tu_device.cc).
+    VkPhysicalDeviceFragmentShadingRateFeaturesKHR en_fsr{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
+    if (vrs_requested_ != 0) {
+        const char* why = nullptr;
+        VkPhysicalDeviceFragmentShadingRatePropertiesKHR fsr_props{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_PROPERTIES_KHR};
+        if (!fsr_ext) {
+            why = "no VK_KHR_fragment_shading_rate";
+        } else if (!fsr_feat.pipelineFragmentShadingRate) {
+            why = "no pipelineFragmentShadingRate";
+        } else {
+            VkPhysicalDeviceProperties2 fp2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            fp2.pNext = &fsr_props;
+            vkGetPhysicalDeviceProperties2(physical_device_, &fp2);
+            if (!fsr_props.fragmentShadingRateWithShaderDepthStencilWrites || !fsr_props.fragmentShadingRateWithSampleMask ||
+                !fsr_props.fragmentShadingRateWithShaderSampleMask) {
+                why = "the driver does not keep the rate with depth / stencil writes or sample masks";
+            }
+        }
+        if (!why) {
+            uint32_t size = vrs_requested_;
+            while (size > 1 && (fsr_props.maxFragmentSize.width < size || fsr_props.maxFragmentSize.height < size)) size /= 2;
+            if (size < 2) why = "maxFragmentSize below 2x2";
+            if (!why) {
+                en_fsr.pipelineFragmentShadingRate = VK_TRUE;
+                *enable_tail = &en_fsr;
+                enable_tail = &en_fsr.pNext;
+                dev_exts.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
+                vrs_size_ = size;
+            }
+        }
+        if (why) {
+            MLR_LOGW(kTag, "Variable rate shading %ux%u asked for: not available (%s)", vrs_requested_, vrs_requested_, why);
+        } else {
+            MLR_LOGW(kTag, "Variable rate shading: %ux%u asked for, %ux%u enabled (maxFragmentSize %ux%u)", vrs_requested_,
+                     vrs_requested_, vrs_size_, vrs_size_, fsr_props.maxFragmentSize.width,
+                     fsr_props.maxFragmentSize.height);
+        }
     }
     MLR_LOGI(kTag, "Framebuffer fetch: input attachments; rasterization order: %s (color=%u depth=%u stencil=%u)%s",
              rao_name ? rao_name : "no extension", rao_name ? rao_feat.rasterizationOrderColorAttachmentAccess : 0u,

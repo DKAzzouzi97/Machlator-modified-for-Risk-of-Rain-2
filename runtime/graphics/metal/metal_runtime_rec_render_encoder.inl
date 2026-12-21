@@ -402,6 +402,18 @@ void store(MlrMTLCommandBuffer* cb, const MlrMTLRenderCommandEncoder::MsaaResolv
 }
 }  // namespace msaa_resolve
 
+// Variable rate shading test (g_vrs_size): the rate a new render pass draws with. g_vrs_size where the test is on and the
+// pass has a depth attachment and colour targets and is not the screen's (the game's 3D scene); 1 otherwise, so
+// post-processing, 2D UI and the screen's pass stay sharp. Depth-only passes run few or no fragment shaders: left at 1.
+uint8_t vrs_rate_for_pass(const RtSignature& sig, bool swapchain_pass, uint32_t w, uint32_t h) {
+    if (g_vrs_size < 2 || swapchain_pass || !vk_format_has_depth(sig.ds) || sig.color_count() == 0) return 1;
+    if (g_vrs_passes.fetch_add(1, std::memory_order_relaxed) == 0) {
+        MLR_LOGW(kTag, "Variable rate shading: first pass at %ux%u (%ux%u, %u colour targets)", g_vrs_size, g_vrs_size, w,
+                 h, sig.color_count());
+    }
+    return static_cast<uint8_t>(g_vrs_size);
+}
+
 // parallel: root of a parallelRenderCommandEncoder. Its render pass is begun with SECONDARY_COMMAND_BUFFERS
 // contents: the sub-encoders record into secondary command buffers, executed in creation order at its end.
 void* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrMTLRenderPassDescriptor* rpd, bool parallel) {
@@ -1130,6 +1142,7 @@ void* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrMTLRenderPassDescriptor
     }
     enc->active_render_pass = rp;
     enc->active_sig = sig;
+    enc->vrs_rate = vrs_rate_for_pass(sig, enc->is_swapchain_pass, ext.width, ext.height);
     enc->fetch_set = VK_NULL_HANDLE;
     if (sig.fetch) {
         VkImageView in_views[kMaxColorAttachments]{};
@@ -1480,6 +1493,19 @@ void apply_raster_state_locked(MlrMTLRenderCommandEncoder* enc) MLR_REQUIRES_SHA
         }
     }
     enc->rec->raster_owner = enc;
+    // Variable rate shading test: the pass's rate, once per encoder and again whenever another encoder or an internal pass
+    // recorded into rec->cmd since (every game pipeline takes it as dynamic state, GfxFixedState).
+    if (g_vrs_size) {
+        const uint8_t want = enc->vrs_rate ? enc->vrs_rate : 1;
+        if (owner_changed || enc->vrs_sent != want) {
+            const VkExtent2D size{want, want};
+            const VkFragmentShadingRateCombinerOpKHR ops[2] = {VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+                                                                VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};
+            g_pfn_set_shading_rate(cmd, &size, ops);
+            enc->vrs_sent = want;
+            ++calls;
+        }
+    }
     if (!g_dyn_ds.ok || (!r.dirty && !owner_changed && enc->dyn_valid)) {
         if (calls) hot_add(kHotDynCalls, calls);
         return;

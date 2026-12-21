@@ -238,6 +238,9 @@ struct MlrMTLRenderCommandEncoder : objc::ObjcObject {
     // R4: the dynamic raster state this encoder last sent to rec->cmd (dyn_valid false = unknown: send everything).
     bool dyn_valid = false;
     DynRasterValues dyn_sent{};
+    // Variable rate shading test (g_vrs_size): the pass's fragment size (vrs_rate_for_pass; 0 = 1) and the one this
+    // encoder last sent to rec->cmd (0 = not sent; sent again when rec->raster_owner changed, apply_raster_state_locked).
+    uint8_t vrs_rate = 0, vrs_sent = 0;
     // Occlusion queries (MTLRenderPassDescriptor visibilityResultBuffer + setVisibilityResultMode:offset:), see
     // enc_set_visibility_result_mode. vis_slots: the result slots this pass enabled, one entry per Vulkan query (a
     // sub-encoder adds to its root's list under g_vis_mtx); after the pass resolve_visibility_results_locked copies

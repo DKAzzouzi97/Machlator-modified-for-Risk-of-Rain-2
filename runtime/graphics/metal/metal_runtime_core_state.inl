@@ -1121,6 +1121,14 @@ std::atomic<bool> g_depth_clamp_allowed{true};
 // saw broken lighting in the benchmark's bar on that driver). Set by init_dynamic_topology.
 bool g_static_depth_clamp = false;
 std::atomic<uint64_t> g_clamp_variants_built{0};
+// Variable rate shading test (launcher Debug: MACHLATOR_VRS 2x2, MACHLATOR_VRS_4X4 4x4; VkContext::vrs_size). Non-zero:
+// every game pipeline takes the fragment shading rate as dynamic state (GfxFixedState), and a pass with a depth
+// attachment that is not the screen's draws one fragment shader invocation per g_vrs_size x g_vrs_size pixels
+// (vrs_rate_for_pass, apply_raster_state_locked); every other pass keeps 1x1, so post-processing and 2D UI stay sharp.
+// Set by init_dynamic_topology; 0 also where the dynamic depth/stencil set is off (the rate rides on it).
+uint32_t g_vrs_size = 0;
+PFN_vkCmdSetFragmentShadingRateKHR g_pfn_set_shading_rate = nullptr;
+std::atomic<uint64_t> g_vrs_passes{0};  // passes begun with the coarse rate (vrs_rate_for_pass; the first is logged)
 
 void init_dynamic_topology() {
     VkPhysicalDeviceProperties props{};
@@ -1145,6 +1153,13 @@ void init_dynamic_topology() {
                       g_dyn_ds.depth_bias_enable;
     }
     g_static_depth_clamp = !g_dyn_ds.depth_clamp_enable && g_vk->depth_clamp_enabled();
+    if (g_vk->vrs_size() >= 2) {
+        g_pfn_set_shading_rate = reinterpret_cast<PFN_vkCmdSetFragmentShadingRateKHR>(
+            vkGetDeviceProcAddr(g_vk->device(), "vkCmdSetFragmentShadingRateKHR"));
+        g_vrs_size = (g_pfn_set_shading_rate && g_dyn_ds.ok) ? g_vk->vrs_size() : 0u;
+        MLR_LOGW(kTag, "Variable rate shading: %s", g_vrs_size ? "on in passes with a depth attachment (not the screen's)"
+                                                          : "off (no vkCmdSetFragmentShadingRateKHR or no dynamic state)");
+    }
     MLR_LOGI(kTag, "Dynamic depth/stencil/cull state: %s (depthClampDyn=%s)",
              g_dyn_ds.ok ? "on" : "OFF (depth test, stencil and culling disabled)",
              g_dyn_ds.depth_clamp_enable ? "on"
