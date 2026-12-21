@@ -554,13 +554,12 @@ bool AirLowering::waterfall_bf(const AirInst& bf) {
         };
         const int64_t ea = on_entry(ha), eb = on_entry(hb);
         if (ea < 0 || eb < 0 || term[p] < 0) return false;
-        // The guard is on the edge into H, or (OdinPunk's wf_preheader, release-validated on the Odin 3) on the edge
-        // into an unconditional preheader p whose only predecessor branches on it (Cyberpunk's cs:03cb: lightList != 0,
-        // then %2348 -> H). kTranslatorAbLegacyWfGuard keeps the preheader form unrecognized.
+        // The guard is on the edge into H, or on the edge into an unconditional preheader p whose only predecessor
+        // branches on it (Cyberpunk's cs:03cb: lightList != 0, then %2348 -> H; found by the OdinPunk project).
         uint32_t target = H;
         const AirInst* pbr = &mod.insts[static_cast<size_t>(term[p])];
-        if (pbr->rec_code == 11 && pbr->args.size() == 1 && pred[p].size() == 1 &&
-            !(translator_ab() & kTranslatorAbLegacyWfGuard) && term[pred[p][0]] >= 0 && pred[p][0] != p) {
+        if (pbr->rec_code == 11 && pbr->args.size() == 1 && pred[p].size() == 1 && term[pred[p][0]] >= 0 &&
+            pred[p][0] != p) {
             target = p;
             pbr = &mod.insts[static_cast<size_t>(term[pred[p][0]])];
         }
@@ -845,7 +844,6 @@ bool AirLowering::call_fwidth(const AirInst& inst, const std::string& cname) {
 }
 
 // air.get_sample_position.v2f32(sample_index, render_target_index) -> float2, fragment-only in Metal.
-// The choice of lowering, for the commit message and the next reader:
 // - SPIR-V's BuiltIn SamplePosition names the position of the sample being shaded, so it cannot represent a query
 //   of an arbitrary (possibly dynamic) sample index of the color attachment; there is no SPIR-V equivalent of the
 //   Metal intrinsic to lower to.

@@ -1,5 +1,5 @@
 #include "game_runner.hpp"
-#include "boot_milestones.hpp"
+#include "../core/boot_phase.hpp"
 #include "cpu_compat.hpp"
 #include "cpu_profiler.hpp"
 #include "engine_module.hpp"
@@ -624,9 +624,9 @@ void write_fault_report(int sig, void* info_raw, void* uctx_raw, const char* fol
     }
     emit_crash_line(hdr);
     {
-        char ms[160], msline[224];
-        std::snprintf(msline, sizeof(msline), "[last boot milestone: %s]\n", boot::milestone_describe(ms, sizeof(ms)));
-        emit_crash_line(msline);
+        char where[192], line[224];
+        std::snprintf(line, sizeof(line), "[start-up: %s]\n", boot::describe(where, sizeof(where)));
+        emit_crash_line(line);
     }
 #if defined(__aarch64__)
     // Every general register: a bad pointer usually sits in a callee-saved one (table base, loop cursor), and x0/x1
@@ -1551,13 +1551,12 @@ int spawn_prepare(const std::string& host, const std::vector<std::string>& argv)
 void run_game_on_stack(void* p) {
     auto* g = static_cast<GameStart*>(p);
     MLR_LOGI(kTag, "Running static initializers...");
-    boot::milestone(boot::M03_INITIALIZERS_STARTED);
     g->dyld->run_all_initializers();
-    boot::milestone(boot::M04_INITIALIZERS_DONE);
+    boot::phase(boot::Phase::kInitializersDone);
     MLR_LOGI(kTag, "Static initializers completed! Trampoline stubs: %zu", g->trampolines->stub_count());
     gfx::metal::set_startup_stage(gfx::metal::StartupStage::GameStarting);
     MLR_LOGI(kTag, "Calling LC_MAIN entry @ %p (64 MiB stack)...", reinterpret_cast<void*>(g->entry));
-    boot::milestone(boot::M05_ENTRY_ENTERED);
+    boot::phase(boot::Phase::kGameEntered);
     if (setjmp(g_exec.back) == 0) {
         g_exec.tid = gettid();
         g->ret = g->entry(g->argc, g->argv, g->envp, g->apple);
@@ -1862,12 +1861,6 @@ void configure_metal(const RunnerConfig& cfg, const MarkerSettings& m, GameProfi
     mdo.dump_all_fallback_air = cfg.shader_debug;
     mdo.swap_fullscreen_debug_vs = cfg.shader_debug;
     mdo.perf_diagnostics = cfg.perf_diagnostics;
-    if (const char* text = std::getenv("MACHLATOR_PERF_DIAG")) {
-        if (std::strcmp(text, "1") == 0) {
-            mdo.perf_diagnostics = true;
-            MLR_LOGI(kTag, "Performance diagnostics: on (MACHLATOR_PERF_DIAG)");
-        }
-    }
     apply_ab_switches(cfg, mdo);
 
     mdo.gpu_breadcrumbs = cfg.gpu_breadcrumbs;
@@ -1938,10 +1931,6 @@ void configure_metal(const RunnerConfig& cfg, const MarkerSettings& m, GameProfi
     if (!m.thermal_guard) {
         MLR_LOGW(kTag, "machlator_no_thermal_guard exists: the thermal guard is off whatever the game's settings say");
         gfx::metal::set_thermal_guard(false);
-    }
-    if (const char* v = std::getenv("MACHLATOR_THERMAL_GUARD"); v && (std::strcmp(v, "0") == 0 || std::strcmp(v, "1") == 0)) {
-        gfx::metal::set_thermal_guard(std::strcmp(v, "1") == 0);
-        MLR_LOGW(kTag, "Thermal guard: %s (MACHLATOR_THERMAL_GUARD)", std::strcmp(v, "1") == 0 ? "on" : "off");
     }
     if (cfg.ab_flags & RunnerConfig::kExpRtGpuFamily) gfx::metal::set_rt_gpu_family(true);
     MLR_LOGI("MLR_RUN", "MetalFX Frame Interpolation is reported as supported; the generator is a launcher / in-game "
@@ -2072,14 +2061,9 @@ gfx::vk::VkDriverConfig configure_driver(const RunnerConfig& cfg, const MarkerSe
             ::setenv("MESA_SHADER_CACHE_MAX_SIZE", "256M", 0);
         }
     }
-    // sg_fence_drop (OdinPunk P28, release-validated on Adreno 830): ir3 keeps shared loads/stores of one wave in
-    // order without them, so the Subgroup/WorkgroupMemory fences air.simdgroup.barrier lowers to cost fence.r.w
-    // instructions for nothing. Turnip only; MACHLATOR_SG_FENCE_DROP=0/1 overrides.
-    gfx::metal::set_sg_fence_drop(turnip);
-    // fence_merge (OdinPunk P14, release-validated on Adreno 830): a repeated same-block image fence orders nothing
-    // the first did not, but ir3 still pays fence.g.w + ccinv for each. Turnip only; MACHLATOR_FENCE_MERGE=0/1
-    // overrides.
-    gfx::metal::set_fence_merge(turnip);
+    // Debug switch, Turnip only (an argument about its compiler, see spirv_relaxed.hpp). Measured by its author in
+    // Cyberpunk 2077 on an Adreno 830: +0.3 fps, within the noise.
+    if (const char* v = std::getenv("MACHLATOR_SG_FENCE_DROP"); turnip && v && *v == '1') gfx::metal::set_sg_fence_drop(true);
     if (tu.trace_passes) {
         ::setenv("MESA_GPU_TRACES", "print", 1);
         // Only the render pass tracepoints (u_trace toggle of tu_tracepoints.py, env TU_GPU_TRACEPOINT): with all of
@@ -2128,47 +2112,7 @@ gfx::vk::VkDriverConfig configure_driver(const RunnerConfig& cfg, const MarkerSe
 // there). The PSO compile run presents nothing. Without the player's Lossless.dll frame generation is unavailable in
 // the run (the launcher and the in-game panel say so).
 void configure_frame_generation(const RunnerConfig& cfg) {
-    uint32_t frame_gen = cfg.frame_gen;
-    uint32_t flow_percent = cfg.fg_flow_percent;
-    bool performance = cfg.fg_performance;
-    auto env_long = [](const char* name, long lo, long hi, long& out) {
-        const char* text = std::getenv(name);
-        if (!text || !*text) return false;
-        char* end = nullptr;
-        const long value = std::strtol(text, &end, 10);
-        if (end == text || *end != '\0' || value < lo || value > hi) {
-            MLR_LOGW(kTag, "%s='%s' not in %ld..%ld: ignored", name, text, lo, hi);
-            return false;
-        }
-        out = value;
-        return true;
-    };
-    long value = 0;
-    if (env_long("MACHLATOR_FRAMEGEN", 0, 3, value) && (value == 0 || value == 2 || value == 3)) {
-        frame_gen = static_cast<uint32_t>(value);
-        MLR_LOGI(kTag, "Frame generation: multiplier %u (MACHLATOR_FRAMEGEN)", frame_gen);
-    }
-    if (env_long("MACHLATOR_FG_FLOW", 25, 100, value)) {
-        flow_percent = static_cast<uint32_t>(value);
-        MLR_LOGI(kTag, "Frame generation: motion flow %u%% (MACHLATOR_FG_FLOW)", flow_percent);
-    }
-    if (env_long("MACHLATOR_FG_PERF", 0, 1, value)) {
-        performance = value != 0;
-        MLR_LOGI(kTag, "Frame generation: performance mode %s (MACHLATOR_FG_PERF)", performance ? "on" : "off");
-    }
-    if (env_long("MACHLATOR_FG_ENGINE", 0, 1, value)) {
-        gfx::metal::set_present_fg_engine(static_cast<uint32_t>(value));
-        MLR_LOGI(kTag, "Frame generation: engine %s (MACHLATOR_FG_ENGINE)", value == 1 ? "FSR 3.1" : "LSFG");
-    }
-    if (env_long("MACHLATOR_PRESENT_UNLOCKED", 0, 1, value)) {
-        gfx::metal::set_present_unlocked(value != 0);
-        MLR_LOGI(kTag, "Present mode: %s (MACHLATOR_PRESENT_UNLOCKED)", value ? "unlocked" : "locked");
-    }
-    if (env_long("MACHLATOR_FPS_LIMIT", 0, 240, value)) {
-        gfx::metal::set_fps_limit(static_cast<uint32_t>(value));
-        MLR_LOGI(kTag, "Frame rate limit: %ld fps (MACHLATOR_FPS_LIMIT)", value);
-    }
-    gfx::framegen::set_live(frame_gen, flow_percent, performance);
+    gfx::framegen::set_live(cfg.frame_gen, cfg.fg_flow_percent, cfg.fg_performance);
     gfx::framegen::Config fgc;
     if (!cfg.pso_warmup_only) fgc.dll_path = cfg.lsfg_dll;
     fgc.display_hz = cfg.display_hz;
@@ -2592,7 +2536,7 @@ loader::LoadedImage* load_game_image(const std::string& exe_path, loader::DyldRu
         MLR_LOGE(kTag, "FAIL load_image: %s", err.c_str());
         return nullptr;
     }
-    boot::milestone(boot::M02_DEPS_BOUND);
+    boot::phase(boot::Phase::kImagesLoaded);
     frameworks::report_discord_stub_unknown(dyld.resolver());
     apply_cpu_compat_patches(main_img);
     gfx::mvk::patch_image(*main_img);
@@ -2779,7 +2723,7 @@ void set_hdr_output_setting(bool on) {
 }
 
 int run_game(const RunnerConfig& cfg) {
-    boot::milestone(boot::M00_RUNNER_STARTED);
+    boot::phase(boot::Phase::kRunnerStarted);
     const std::string log_dir = start_logging(cfg);
     g_run_log_path = cfg.log_file_path;
     GameProfile* const profile = find_profile(cfg.profile_id);

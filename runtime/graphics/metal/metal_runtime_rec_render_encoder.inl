@@ -41,28 +41,29 @@ struct PassAttList {
     const T* end() const { return items.data() + n; }
 };
 
-// probe_skip/off960x (OdinPunk P25 + P27, measured in Cyberpunk 2077's braindance AS-12): the braindance renders
-// small probe views at 256x256 / 512x512 (color[0] RGBA8, depth, several colours) and, next to the main 853x480 scene
-// view, a second full scene view at 960x540 (color[0] A2R10G10B10) followed by its lighting / composite passes and
-// compute work. No visible use of their output was found; skipping them took the benchmark's worst1s 24.6 -> 37.3 fps
-// there in the two steps. The exact signatures are Cyberpunk's, so only its profile turns this on
-// (set_probe_skip_off960x). A skipped encoder returns before the Vulkan render pass begins: in_render_pass stays
-// false, its draws drop themselves, and endEncoding no-ops.
+// probe_skip (set_probe_skip; found by the OdinPunk project in Cyberpunk 2077's braindances): the game renders small
+// probe views at 256x256 / 512x512 (color[0] RGBA8, depth, several colours) and, next to the main scene view, a second
+// full view at 960x540 (color[0] A2R10G10B10) with its lighting, composite passes and compute work. No visible use of
+// them was found; without them the benchmark's worst second went from 24.6 to 37.3 fps there. A main view of 960x540
+// (1080p at half resolution) looks the same, so the second view is skipped only while a main view of another size is
+// drawn beside it. A skipped encoder returns before its Vulkan render pass begins: its draws drop themselves.
 namespace probe_skip {
 std::atomic<bool> g_on{false};
 std::atomic<uint64_t> g_seen{0}, g_skipped{0};
 // Present count + 1 of the last frame whose 960x540 G-buffer view was skipped (0 = never). The rest of that view's
 // 960x540 work is skipped only while this is recent: in a frame without that view nothing is touched.
 std::atomic<uint64_t> g_v960_at1{0};
+std::atomic<uint64_t> g_main_at1{0};  // the same for a main scene view of another size
 std::atomic<uint64_t> g_x_pass{0}, g_x_disp{0};
 
 bool on() { return g_on.load(std::memory_order_relaxed); }
 void set_on(bool v) { g_on.store(v, std::memory_order_relaxed); }
 
-bool v960_recent() {
-    const uint64_t a = g_v960_at1.load(std::memory_order_relaxed);
+bool recent(const std::atomic<uint64_t>& at1) {
+    const uint64_t a = at1.load(std::memory_order_relaxed);
     return a != 0 && g_present_count.load(std::memory_order_relaxed) + 1 <= a + 2;
 }
+bool v960_recent() { return recent(g_v960_at1) && recent(g_main_at1); }
 
 // The other render passes of the view: any 960x540 pass that cannot itself be the frame going to the screen.
 // Upstream's frame generation / composite path may use an offscreen drawable backing instead of a swapchain image,
@@ -82,8 +83,12 @@ bool skip_pass(MlrMTLRenderPassColorAttachment* const* catts, const RtSignature&
     if (!on() || swap || !has_ds || n_color < 3 || !catts[0] || !catts[0]->texture) return false;
     const bool small = sig.color[0] == VK_FORMAT_R8G8B8A8_UNORM &&
                        ((ext.width == 256 && ext.height == 256) || (ext.width == 512 && ext.height == 512));
-    const bool v960 = sig.color[0] == VK_FORMAT_A2R10G10B10_UNORM_PACK32 && ext.width == 960 && ext.height == 540;
-    if (!small && !v960) return false;
+    const bool scene = sig.color[0] == VK_FORMAT_A2R10G10B10_UNORM_PACK32;
+    const bool v960 = scene && ext.width == 960 && ext.height == 540;
+    if (scene && !v960 && ext.width >= 640) {
+        g_main_at1.store(g_present_count.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    }
+    if (!small && !(v960 && recent(g_main_at1))) return false;
     if (v960) g_v960_at1.store(g_present_count.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     const uint64_t n = g_seen.fetch_add(1, std::memory_order_relaxed) + 1;
     const uint64_t k = g_skipped.fetch_add(1, std::memory_order_relaxed) + 1;

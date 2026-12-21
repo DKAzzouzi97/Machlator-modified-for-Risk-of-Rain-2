@@ -223,16 +223,9 @@ constexpr uint32_t kTranslatorAbLegacyTexBufEntry = 32u;
 //     3e38 in every channel: a reverse-depth / max-depth occlusion test then lets every instance through. For telling
 //     whether a game's GPU culling hides objects it should draw (Death Stranding's blinking rocks and cliffs).
 constexpr uint32_t kTranslatorAbOcclusionFar = 64u;
-//   kTranslatorAbLegacyWfGuard ("legacy_wf_guard", OdinPunk wf_preheader ported): a waterfall loop's guard branch
-//     is recognized on the edge into the loop header only, as up to 0.4.x, never on the edge into an unconditional
-//     preheader of it (Cyberpunk's cs:03cb: lightList != 0 decided in the preheader's one predecessor, then an
-//     unconditional block -> H). With the bit clear the preheader form is recognized too, and the loop gets the
-//     wave-uniform broadcast.
-constexpr uint32_t kTranslatorAbLegacyWfGuard = 128u;
 constexpr uint32_t kTranslatorAbCacheBits = kTranslatorAbLegacyVaryings | kTranslatorAbLegacySampleMaskIn |
                                             kTranslatorAbLegacyAddr64 | kTranslatorAbLegacyRootLoad |
-                                            kTranslatorAbLegacyTexBufEntry | kTranslatorAbOcclusionFar |
-                                            kTranslatorAbLegacyWfGuard;
+                                            kTranslatorAbLegacyTexBufEntry | kTranslatorAbOcclusionFar;
 void set_translator_ab(uint32_t mask);
 uint32_t translator_ab();
 // Native texel-buffer views (default on): a texture buffer whose format the device can read as a uniform texel buffer
@@ -554,7 +547,7 @@ bool translate_linked_vertex_to_spirv(
 //      loop counters keep 32-bit unsigned dynamic constant-buffer offsets (ldg.a.u32, no 64-bit carry ops), and fold
 //      (x * C) / C -> x for Unity HLSLcc instanced shaders.
 //      Selective loop-UBO mode on Turnip uses its own cache variant bit (16384 in _q<mask>).
-constexpr uint32_t kShaderCacheVersion = 72;
+constexpr uint32_t kShaderCacheVersion = 73;
 
 // Compute [[stage_in]] (a kernel fetching through the MTLStageInputOutputDescriptor of its pipeline: UE4's and
 // Unity's hull kernels). The descriptor is pipeline state: specialization constants SpecId kStageInSpecBase +

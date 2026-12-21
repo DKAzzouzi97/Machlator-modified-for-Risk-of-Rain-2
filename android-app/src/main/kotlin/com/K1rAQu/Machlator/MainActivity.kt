@@ -623,7 +623,12 @@ class MainActivity : Activity() {
             RuntimeSwitch("MACHLATOR_OCCLUSION_QUERIES", "0", str(R.string.on_by_default_the_graphics_chip), onByDefault = true),
             RuntimeSwitch("MACHLATOR_KEEP_PIPELINES", "1", str(R.string.a_test_for_games_that_end_2)),
             RuntimeSwitch("MACHLATOR_TEXBUF_CHECK", "1", str(R.string.turnip_shaders_check_the_range_of)),
-            RuntimeSwitch("MACHLATOR_SERIAL_COMPUTE", "1", str(R.string.the_game_s_compute_work_runs))),
+            RuntimeSwitch("MACHLATOR_SERIAL_COMPUTE", "1", str(R.string.the_game_s_compute_work_runs)),
+            RuntimeSwitch("MACHLATOR_HOST_PROLOGUE", "0", str(R.string.switch_host_prologue), onByDefault = true),
+            RuntimeSwitch("MACHLATOR_SG_FENCE_DROP", "1", str(R.string.switch_sg_fence_drop)))
+            .plus(if (!GameProfiles.isCyberpunk(game.bundleId)) emptyList() else listOf(
+                RuntimeSwitch("MACHLATOR_PROBE_SKIP", "1", str(R.string.switch_probe_skip)),
+                RuntimeSwitch("MACHLATOR_AO_TILE", "1", str(R.string.switch_ao_tile)))),
         str(R.string.picture_checks) to listOf(
             RuntimeSwitch("MACHLATOR_VRS", "1", str(R.string.test_the_game_s_3d_scene)),
             RuntimeSwitch("MACHLATOR_VRS_4X4", "1", str(R.string.the_same_test_at_4x4_pixels)),

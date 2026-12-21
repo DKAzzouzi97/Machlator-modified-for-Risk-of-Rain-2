@@ -86,6 +86,9 @@ object GameProfiles {
             "-XX:MaxHeapFreeRatio=20 -XX:ParallelGCThreads=6 -XX:ConcGCThreads=2"
     }
 
+    /** Cyberpunk 2077 from any store (by bundle id): its profile's own Debug switches are offered. */
+    fun isCyberpunk(bundleId: String): Boolean = bundleId.startsWith("com.cdprojektred.cyberpunk", ignoreCase = true)
+
     /** Games whose hero walks after the cursor: the pad-as-mouse scheme starts as WALK (by bundle id). */
     fun walksAfterCursor(bundleId: String): Boolean = bundleId.startsWith("com.GGG.PathOfExile", ignoreCase = true)
 }

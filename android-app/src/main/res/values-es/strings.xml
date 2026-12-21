@@ -1198,6 +1198,10 @@
     <string name="supported">Apoyado</string>
     <string name="supported_the_game_was_checked_and">Compatible: el juego fue verificado y se reproduce en un teléfono</string>
     <string name="sure">¿Seguro?</string>
+    <string name="switch_ao_tile">Cyberpunk 2077, prueba de velocidad: las sombras suaves en las esquinas (ambient occlusion) se calculan en bloques más pequeños. La imagen debería quedar igual.</string>
+    <string name="switch_host_prologue">Activado por defecto: el cómputo espera lo que escribió el procesador. Sin la marca no hay espera, lo que puede ahorrar algo de tiempo en Adreno. Si la imagen se rompe, vuelve a marcarlo.</string>
+    <string name="switch_probe_skip">Cyberpunk 2077, prueba de velocidad: no se dibujan vistas ocultas adicionales de las neurodanzas. Comprueba si faltan reflejos o iluminación.</string>
+    <string name="switch_sg_fence_drop">Prueba de velocidad para Turnip: los shaders omiten esperas de memoria dentro de un grupo de hilos que el controlador ya mantiene en orden. La mejora es pequeña. Los shaders se compilan de nuevo.</string>
     <string name="system">Sistema</string>
     <string name="system_2">Sistema</string>
     <string name="system_3">sistema</string>

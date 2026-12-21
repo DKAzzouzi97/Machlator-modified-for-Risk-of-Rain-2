@@ -84,13 +84,6 @@ MarkerSettings read_marker_settings(const std::string& game_root, const std::str
         // config variables the game profile / engine module apply.
         m.game_args = read_game_args(log_dir + "/machlator_game_args.txt");
         m.cvar_commands = log_dir + "/machlator_cvars.txt";
-        // Test automation (tools/cronos_autotest.sh): NAME=value lines set before the runtime reads its variables;
-        // after the player's own, so the file wins.
-        for (const std::string& kv : read_game_args(log_dir + "/machlator_env.txt")) {
-            const size_t eq = kv.find('=');
-            if (eq == 0 || eq == std::string::npos) continue;
-            setenv(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), 1);
-        }
     }
     return m;
 }

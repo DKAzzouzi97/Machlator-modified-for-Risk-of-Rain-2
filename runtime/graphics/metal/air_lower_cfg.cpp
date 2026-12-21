@@ -193,14 +193,13 @@ void AirLowering::struct_exec(const cfg::PlanItem& it) {
                     if (struct_spill && !edge_local && ii < phi.phi_incoming.size() && phi.phi_incoming[ii].first >= 0) {
                         const uint32_t pv = static_cast<uint32_t>(phi.phi_incoming[ii].first);
                         if (auto pp = local_paths.find(pv); pp != local_paths.end()) {
-                            bool all_const = true;
-                            for (uint32_t id : pp->second.idxs) {
-                                if (spv.result_type_of(id) != 0) {
-                                    all_const = false;
-                                    break;
-                                }
-                            }
-                            edge_local = all_const;
+                            // Proven by the declaration: a value no type was recorded for (a placeholder patched
+                            // later) is not a constant.
+                            edge_local = std::all_of(pp->second.idxs.begin(), pp->second.idxs.end(), [&](uint32_t id) {
+                                uint32_t cop = 0;
+                                std::vector<uint32_t> cv;
+                                return spv.find_decl(id, cop, cv) && cop == 43 /* OpConstant */;
+                            });
                         }
                     }
                     if (sp.roots.empty() || (struct_spill && !edge_local) || ii == phi.phi_incoming.size()) {

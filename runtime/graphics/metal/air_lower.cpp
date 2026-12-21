@@ -15,6 +15,7 @@
 #include <mutex>
 #include "../../core/logger.hpp"
 #include "constexpr_sampler.hpp"
+#include "spirv_relaxed.hpp"
 #include "spirv_undef.hpp"
 
 namespace machlator::gfx::metal::air {
@@ -992,7 +993,9 @@ namespace machlator::gfx::metal {
 bool lower_air_bitcode_to_spirv(const MetallibFunction& fn, std::vector<uint32_t>& out_spirv,
                                 std::string& out_error, const std::vector<const MetallibFunction*>* linked,
                                 std::vector<uint32_t>* linked_uses) {
-    return air::AirLowering(fn, out_spirv, out_error, linked, linked_uses).run();
+    if (!air::AirLowering(fn, out_spirv, out_error, linked, linked_uses).run()) return false;
+    merge_image_fences_spirv(out_spirv);
+    return true;
 }
 
 bool lower_air_module_to_spirv(const MetallibFunction& fn, const air::AirModule& mod, std::vector<uint32_t>& out_spirv,

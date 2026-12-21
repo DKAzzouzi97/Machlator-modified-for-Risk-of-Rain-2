@@ -1,5 +1,4 @@
 #include "metal_api.hpp"
-#include "../../game/boot_milestones.hpp"
 #include "metal_shaders.hpp"
 #include "function_index.hpp"
 #include "spirv_relaxed.hpp"

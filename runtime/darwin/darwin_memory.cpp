@@ -399,14 +399,17 @@ extern "C" int darwin_pthread_jit_write_protect_supported_np() { return 1; }
 // An anonymous mapping placed by the kernel starts on a 16 KiB boundary on macOS arm64 (its page size), and games rely
 // on it: UE5's FMallocBinned3 asks the OS for 16 KiB-aligned blocks and stops with "FMallocBinned3 alignment was too
 // large for OS. Alignment=16384 Ptr=0x754a801000" (Cronos, MallocBinned3.cpp:804) when a 4 KiB-aligned one comes back.
-// So the span is mapped with room to spare and trimmed to a 16 KiB-aligned start; the length stays the caller's.
+// A block that comes back unaligned is mapped again with room to spare and trimmed; the length stays the caller's.
 constexpr uintptr_t kApplePageSize = 16384;
 static void* mmap_apple_aligned(size_t len, int prot, int lflags) {
     const auto page = static_cast<uintptr_t>(getpagesize());
     const size_t extra = kApplePageSize - page;
     if (page >= kApplePageSize || len == 0 || len > SIZE_MAX - extra - page) return ::mmap(nullptr, len, prot, lflags, -1, 0);
+    void* raw = ::mmap(nullptr, len, prot, lflags, -1, 0);
+    if (raw == MAP_FAILED || (reinterpret_cast<uintptr_t>(raw) & (kApplePageSize - 1)) == 0) return raw;
+    ::munmap(raw, len);
     const size_t span = ((len + page - 1) & ~(page - 1)) + extra;
-    void* raw = ::mmap(nullptr, span, prot, lflags, -1, 0);
+    raw = ::mmap(nullptr, span, prot, lflags, -1, 0);
     if (raw == MAP_FAILED) return raw;
     const auto lo = reinterpret_cast<uintptr_t>(raw);
     const uintptr_t start = (lo + kApplePageSize - 1) & ~(kApplePageSize - 1);

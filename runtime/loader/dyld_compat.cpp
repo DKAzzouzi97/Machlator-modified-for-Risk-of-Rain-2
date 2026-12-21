@@ -7,7 +7,7 @@
 #include <strings.h>
 
 #include "../core/logger.hpp"
-#include "../game/boot_milestones.hpp"
+#include "../core/boot_phase.hpp"
 
 namespace machlator::loader {
 namespace {
@@ -227,12 +227,12 @@ LoadedImage* DyldRuntime::load_image_locked(const std::string& path, std::string
     std::string base = dylib_basename(path);
     if (LoadedImage* known = known_locked(path)) return known;
 
+    boot::phase(boot::Phase::kLoadingImage, base.c_str());
     ParsedImage parsed;
     if (!parse_macho_file(path, parsed, out_error)) {
         last_error_ = out_error;
         return nullptr;
     }
-    if (parsed.header.filetype == macho::kMhExecute) boot::milestone(boot::M01_IMAGE_PARSED, path.c_str());
 
     if (executable_dir_.empty() && parsed.header.filetype == macho::kMhExecute) {
         executable_dir_ = std::filesystem::path(path).parent_path().string();
@@ -295,12 +295,6 @@ LoadedImage* DyldRuntime::load_image_locked(const std::string& path, std::string
                      base.c_str(), dep.name.c_str());
             continue;
         }
-        {
-            char det[96];
-            std::snprintf(det, sizeof(det), "deps of %s: %s", dylib_basename(parsed.path).c_str(),
-                          dylib_basename(dep_path).c_str());
-            boot::milestone(boot::M01a_DEP_IMAGE, det);
-        }
         std::string dep_err;
         if (!load_image_locked(dep_path, dep_err, run_inits) && !dep.weak) {
             MLR_LOGE(kTag, "Failed loading dependency %s: %s", dep_path.c_str(), dep_err.c_str());
@@ -349,9 +343,7 @@ void DyldRuntime::run_all_initializers() {
         for (const auto& img : images_) pending.push_back(img.get());
     }
     for (LoadedImage* img : pending) {
-        MLR_LOGI(kTag, "MILESTONE M03 initializers: %s", dylib_basename(img->parsed.path).c_str());
         img->run_initializers();
-        MLR_LOGI(kTag, "MILESTONE M03 initializers done: %s", dylib_basename(img->parsed.path).c_str());
     }
 }
 

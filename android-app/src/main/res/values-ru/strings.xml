@@ -1315,6 +1315,10 @@
     <string name="supported">Поддерживается</string>
     <string name="supported_the_game_was_checked_and">Поддерживается: игра проверена и играется на телефоне</string>
     <string name="sure">Точно?</string>
+    <string name="switch_ao_tile">Cyberpunk 2077, тест скорости: мягкие тени в углах (ambient occlusion) считаются меньшими блоками. Картинка должна остаться той же.</string>
+    <string name="switch_host_prologue">Включено по умолчанию: вычисления ждут данные, записанные процессором. Без галочки ожидания нет, на Adreno это может немного ускорить игру. Если картинка сломается, верните галочку.</string>
+    <string name="switch_probe_skip">Cyberpunk 2077, тест скорости: лишние скрытые виды в брейндансах не рисуются. Проверьте, не пропали ли отражения или освещение.</string>
+    <string name="switch_sg_fence_drop">Тест скорости для Turnip: шейдеры пропускают ожидания памяти внутри одной группы потоков, порядок в которой драйвер и так соблюдает. Прирост небольшой. Шейдеры собираются заново.</string>
     <string name="system">Система</string>
     <string name="system_2">Системный</string>
     <string name="system_3">системный</string>

@@ -1433,17 +1433,14 @@ bool cenc_dispatch_prologue_locked(MlrMTLComputeCommandEncoder* enc, VkPipeline 
         src_stages |= VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                       VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         mb.srcAccessMask |= VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        // HOST_BIT / HOST_WRITE are left out (OdinPunk's cyport_barrier_diet=host, release-validated on Adreno 830):
-        // host writes are made visible to a submission wholesale at vkQueueSubmit, so an in-command-buffer host
-        // hazard exists only for memory written on the CPU while the GPU already executes it - which nothing here
-        // does (a race no barrier could fix anyway), while HOST on Adreno costs a UCHE clean to memory. On Turnip
-        // each such barrier was measured in the hot dispatch path of Cyberpunk 2077.
-        // MACHLATOR_HOST_PROLOGUE=1 brings the old barrier back.
-        static const bool host_prologue = [] {
+        // Host writes made before the submission are visible to it without this. The barrier stays for what the CPU
+        // writes later: a command buffer may wait for a shared event the game signals after writing its data. On
+        // Adreno it costs a clean of the shader cache; MACHLATOR_HOST_PROLOGUE=0 (Debug) leaves it out.
+        static const bool host = [] {
             const char* e = std::getenv("MACHLATOR_HOST_PROLOGUE");
-            return e && e[0] == '1';
+            return !(e && *e == '0');
         }();
-        if (host_prologue) {
+        if (host) {
             src_stages |= VK_PIPELINE_STAGE_HOST_BIT;
             mb.srcAccessMask |= VK_ACCESS_HOST_WRITE_BIT;
         }
@@ -1846,7 +1843,7 @@ bool probe_skip_dispatch(MlrMTLComputeCommandEncoder* enc, uint64_t cover_w, uin
     return true;
 }
 
-// OdinPunk's ao_tile (release-validated on the Odin 3): cs:600416aa9a98 runs 16x16 groups with 10 gathers in a loop
+// ao_tile (set_ao_tile): cs:600416aa9a98 runs 16x16 groups with 10 gathers in a loop
 // and no threadgroup memory / barriers / group ids; 8x8 groups (twice the groups per axis) cover the same invocations
 // with a square per-wave footprint for better texture-cache reuse.
 namespace ao_tile {

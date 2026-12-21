@@ -364,6 +364,12 @@ void unmap_tpidrro_clusters(std::vector<TpidrroCluster>& clusters) {
 // No stub pool fits (tpidrro_inplace.hpp): every read and its load are rewritten in place, or nothing is.
 void patch_tpidrro_reads_in_place(loader::LoadedImage* img, const std::vector<TpidrroSite>& sites,
                                   const std::vector<tpidrro::Range>& text, size_t skipped) {
+#ifndef __ANDROID__
+    // glibc keeps no thread id beside the thread pointer (tpidrro_inplace.hpp reads Bionic's).
+    MLR_LOGE(kTag, "Mac thread register: no free memory within branch range of the game's %zu reads of TPIDRRO_EL0; NOT "
+             "patched (the game will stop at the first read)", sites.size());
+    return;
+#endif
     const auto base = static_cast<uintptr_t>(img->base);
     std::vector<uintptr_t> addrs;
     addrs.reserve(sites.size());

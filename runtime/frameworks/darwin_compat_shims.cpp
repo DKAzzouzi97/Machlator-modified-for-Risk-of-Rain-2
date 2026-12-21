@@ -1193,11 +1193,16 @@ int vm_alloc(uint64_t* addr, uint64_t size, int flags, uint64_t mask, const void
     const uint64_t pg = static_cast<uint64_t>(getpagesize());
     // 16 KiB at least: the page size of macOS arm64, where every VM_FLAGS_ANYWHERE block starts on one (see darwin_mmap).
     const uint64_t align = std::max<uint64_t>({mask + 1, pg, 16384});
-    const size_t span = len + (align > pg ? align : 0);
+    size_t span = len;
     void* p = ::mmap(nullptr, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p != MAP_FAILED && (reinterpret_cast<uintptr_t>(p) & (align - 1)) != 0) {  // again, with room to trim
+        ::munmap(p, span);
+        span = len + align;
+        p = ::mmap(nullptr, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    }
     if (p == MAP_FAILED) return kKernNoSpace;
     uintptr_t start = reinterpret_cast<uintptr_t>(p);
-    if (align > pg) {
+    if (span > len) {
         const uintptr_t aligned = (start + align - 1) & ~(align - 1);
         if (aligned > start) ::munmap(p, aligned - start);
         const uintptr_t end = start + span, aend = aligned + len;

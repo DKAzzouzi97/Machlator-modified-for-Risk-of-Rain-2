@@ -1898,9 +1898,8 @@ bool translate_air_to_spirv(
                 note_subgroup_use(fn, out_spirv);  // diagnostics only (subgroups narrower than 64 lanes)
                 const size_t words_before = out_spirv.size();
                 maybe_relax_precision(fn, out_spirv);  // P3 experiment; the cache keeps the unrelaxed module
-                maybe_drop_subgroup_shared_fences(fn, out_spirv);
-                maybe_merge_image_fences(fn, out_spirv);
                 info.post_processed = out_spirv.size() != words_before;  // every relaxed result adds an OpDecorate
+                if (maybe_drop_subgroup_shared_fences(fn, out_spirv)) info.post_processed = true;
             }
             return true;
         }
@@ -1914,9 +1913,8 @@ bool translate_air_to_spirv(
         note_subgroup_use(fn, out_spirv);  // diagnostics only (subgroups narrower than 64 lanes)
         const size_t words_before = out_spirv.size();
         maybe_relax_precision(fn, out_spirv);
-        maybe_drop_subgroup_shared_fences(fn, out_spirv);
-        maybe_merge_image_fences(fn, out_spirv);
         info.post_processed = out_spirv.size() != words_before;
+        if (maybe_drop_subgroup_shared_fences(fn, out_spirv)) info.post_processed = true;
     }
     return true;
 }
@@ -2026,9 +2024,8 @@ bool translate_linked_vertex_to_spirv(
             note_subgroup_use(fn, out_spirv);
             const size_t words_before = out_spirv.size();
             maybe_relax_precision(fn, out_spirv);
-            maybe_drop_subgroup_shared_fences(fn, out_spirv);
-            maybe_merge_image_fences(fn, out_spirv);
             info.post_processed = out_spirv.size() != words_before;
+            if (maybe_drop_subgroup_shared_fences(fn, out_spirv)) info.post_processed = true;
             return true;
         }
         info = ShaderTranslateInfo{};
@@ -2045,9 +2042,8 @@ bool translate_linked_vertex_to_spirv(
     note_subgroup_use(fn, out_spirv);
     const size_t words_before = out_spirv.size();
     maybe_relax_precision(fn, out_spirv);
-    maybe_drop_subgroup_shared_fences(fn, out_spirv);
-    maybe_merge_image_fences(fn, out_spirv);
     info.post_processed = out_spirv.size() != words_before;
+    if (maybe_drop_subgroup_shared_fences(fn, out_spirv)) info.post_processed = true;
     return true;
 }
 

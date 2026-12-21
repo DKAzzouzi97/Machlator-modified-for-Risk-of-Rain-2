@@ -520,25 +520,15 @@ void maybe_relax_precision(const MetallibFunction& fn, std::vector<uint32_t>& sp
 }
 
 
-// --- sg_fence_drop (ported from OdinPunk 0.1.342+; P28, validated offline on the Cyberpunk 2077 shader corpus: 315
-// shaders / 4726 barriers, spirv-val clean; on device +0.3 fps, within noise but positive in every metric) ----------
+// --- Subgroup fences on threadgroup memory (MACHLATOR_SG_FENCE_DROP; found by the OdinPunk project) ---------------
 
 namespace {
-
 std::atomic<bool> g_sg_fence_drop{false};
-
 }  // namespace
 
 void set_sg_fence_drop(bool on) {
-    const char* e = std::getenv("MACHLATOR_SG_FENCE_DROP");
-    if (e && *e) {  // the experiment override wins over the runner's choice, in both directions
-        g_sg_fence_drop.store(*e != '0', std::memory_order_relaxed);
-        MLR_LOGW(kTag, "MACHLATOR_SG_FENCE_DROP=%c: subgroup shared fences %s whatever the runner asked",
-                 *e, *e != '0' ? "dropped" : "kept");
-        return;
-    }
     g_sg_fence_drop.store(on, std::memory_order_relaxed);
-    if (on) MLR_LOGI(kTag, "sg_fence_drop on: subgroup-scope shared-memory fences are dropped (ir3 orders them itself)");
+    if (on) MLR_LOGI(kTag, "MACHLATOR_SG_FENCE_DROP: subgroup fences on threadgroup memory are left out");
 }
 
 // Drops OpMemoryBarrier(Subgroup, WorkgroupMemory | ordering-only): the constants behind the scope and semantics
@@ -573,11 +563,11 @@ uint32_t drop_subgroup_shared_fences_spirv(std::vector<uint32_t>& words) {
     return dropped;
 }
 
-void maybe_drop_subgroup_shared_fences(const MetallibFunction& fn, std::vector<uint32_t>& spirv) {
-    if (!g_sg_fence_drop.load(std::memory_order_relaxed)) return;
+bool maybe_drop_subgroup_shared_fences(const MetallibFunction& fn, std::vector<uint32_t>& spirv) {
+    if (!g_sg_fence_drop.load(std::memory_order_relaxed)) return false;
     static std::atomic<uint64_t> mods{0}, total{0};
     const uint32_t d = drop_subgroup_shared_fences_spirv(spirv);
-    if (!d) return;
+    if (!d) return false;
     const uint64_t m = mods.fetch_add(1, std::memory_order_relaxed) + 1;
     const uint64_t t = total.fetch_add(d, std::memory_order_relaxed) + d;
     if (m <= 64 || m % 64 == 0) {
@@ -585,33 +575,14 @@ void maybe_drop_subgroup_shared_fences(const MetallibFunction& fn, std::vector<u
                  shader_stage_tag(fn.stage), shader_hash_hex(fn, 6).c_str(), fn.name.c_str(), d,
                  static_cast<unsigned long long>(m), static_cast<unsigned long long>(t));
     }
+    return true;
 }
 
-// --- fence_merge (ported from OdinPunk 0.1.340+; P14, release-validated on the Odin 3 in Cyberpunk 2077) -----------
-
-namespace {
-
-std::atomic<bool> g_fence_merge{false};
-
-}  // namespace
-
-void set_fence_merge(bool on) {
-    const char* e = std::getenv("MACHLATOR_FENCE_MERGE");
-    if (e && *e) {  // the experiment override wins over the runner's choice, in both directions
-        g_fence_merge.store(*e != '0', std::memory_order_relaxed);
-        MLR_LOGW(kTag, "MACHLATOR_FENCE_MERGE=%c: repeated image fences %s whatever the runner asked",
-                 *e, *e != '0' ? "merged" : "kept");
-        return;
-    }
-    g_fence_merge.store(on, std::memory_order_relaxed);
-    if (on) MLR_LOGI(kTag, "fence_merge on: repeated same-block image fences are dropped (the first orders them)");
-}
-
-// air.fence_texture becomes OpMemoryBarrier(Device, ImageMemory | AcquireRelease); on Turnip each is fence.g.w +
-// ccinv before the next image read (cp2077 cs:99c7: five in a row, between reads of one image). A fence orders this
-// invocation's own image writes before its later image reads; a second fence in the same block with no image write,
-// atomic, call or other barrier since the first orders nothing new. Drops exactly those repeats: same scope and
-// semantics ids, semantics ImageMemory | AcquireRelease, no intervening memory operation.
+// --- Repeated texture fences (found by the OdinPunk project) -------------------------------------------------------
+// air.fence_texture becomes OpMemoryBarrier(Device, ImageMemory | AcquireRelease), on Turnip fence.g.w + ccinv before
+// the next image read (Cyberpunk 2077's cs:99c7: five in a row between reads of one image). Metal's fence makes a
+// thread's own writes to the texture visible to its later reads: a second one in the same block, with no image write,
+// atomic, call or other barrier since the first, orders nothing new. Exactly those repeats are dropped.
 uint32_t merge_image_fences_spirv(std::vector<uint32_t>& words) {
     if (words.size() < 5 || words[0] != kSpirvMagic) return 0;
     std::unordered_map<uint32_t, uint32_t> konst;
@@ -620,7 +591,6 @@ uint32_t merge_image_fences_spirv(std::vector<uint32_t>& words) {
     out.insert(out.end(), words.begin(), words.begin() + 5);
     uint32_t dropped = 0;
     bool fenced = false;
-    uint32_t scope_id = 0, sem_id = 0;
     for (size_t i = 5; i < words.size();) {
         const uint16_t op = static_cast<uint16_t>(words[i] & 0xffff);
         const uint32_t n = words[i] >> 16;
@@ -630,21 +600,18 @@ uint32_t merge_image_fences_spirv(std::vector<uint32_t>& words) {
         if (op == kOpLabel) {
             fenced = false;
         } else if (op == 225 /* OpMemoryBarrier */ && n == 3) {
-            const auto it = konst.find(words[i + 2]);
-            const bool image_only = it != konst.end() && it->second == 0x808u;
-            if (!image_only) {
-                fenced = false;
-            } else if (fenced && words[i + 1] == scope_id && words[i + 2] == sem_id) {
+            const auto sc = konst.find(words[i + 1]);
+            const auto se = konst.find(words[i + 2]);
+            const bool texture_fence = sc != konst.end() && sc->second == 1u /* Device */ && se != konst.end() &&
+                                       se->second == 0x808u;
+            if (texture_fence && fenced) {
                 keep = false;
                 ++dropped;
-            } else {
-                fenced = true;
-                scope_id = words[i + 1];
-                sem_id = words[i + 2];
             }
+            fenced = texture_fence;
         } else if (op == kOpImageWrite || op == kOpFunctionCall || op == 224 /* OpControlBarrier */ ||
                    op == kOpCopyMemory || op == kOpCopyMemorySized || (op >= 227 && op <= 242) ||
-                   op == 225 || op == kOpImageTexelPointer) {
+                   op == 5614 || op == 5615 || op == 6035 /* float atomics */ || op == kOpImageTexelPointer) {
             fenced = false;
         }
         if (keep) out.insert(out.end(), words.begin() + static_cast<std::ptrdiff_t>(i),
@@ -653,20 +620,6 @@ uint32_t merge_image_fences_spirv(std::vector<uint32_t>& words) {
     }
     if (dropped) words.swap(out);
     return dropped;
-}
-
-void maybe_merge_image_fences(const MetallibFunction& fn, std::vector<uint32_t>& spirv) {
-    if (!g_fence_merge.load(std::memory_order_relaxed)) return;
-    static std::atomic<uint64_t> mods{0}, total{0};
-    const uint32_t d = merge_image_fences_spirv(spirv);
-    if (!d) return;
-    const uint64_t m = mods.fetch_add(1, std::memory_order_relaxed) + 1;
-    const uint64_t t = total.fetch_add(d, std::memory_order_relaxed) + d;
-    if (m <= 64 || m % 64 == 0) {
-        MLR_LOGI(kTag, "fence_merge %s:%s (%s): %u repeated image fences dropped | totals %llu shaders, %llu",
-                 shader_stage_tag(fn.stage), shader_hash_hex(fn, 6).c_str(), fn.name.c_str(), d,
-                 static_cast<unsigned long long>(m), static_cast<unsigned long long>(t));
-    }
 }
 
 }  // namespace machlator::gfx::metal
