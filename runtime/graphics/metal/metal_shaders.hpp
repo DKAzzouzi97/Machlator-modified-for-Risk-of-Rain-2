@@ -170,6 +170,8 @@ constexpr uint32_t kFetchSet = 3;
 uint32_t spirv_fetch_attachment_mask(const std::vector<uint32_t>& words);
 void set_ubo_cbuffers(bool on);
 bool ubo_cbuffers();
+void set_ubo_cbuffers_dyn_only(bool on);
+bool ubo_cbuffers_dyn_only();
 // Driver without shaderClipDistance (Mali): [[clip_distance]] is emulated with a varying at kClipEmulLocation and a
 // fragment demote (air_lower.hpp). Every vertex and fragment shader changes, so a cache variant of its own (_q32).
 // Must be set before the first shader is translated.
@@ -537,11 +539,15 @@ bool translate_linked_vertex_to_spirv(
 //      BlockBegin wrappers on all stages (not only compute shaders with a grid clip), and promote read-only local
 //      allocas copied from constant-buffer parameters directly to those parameters (promote_const_buffer_allocas),
 //      their dynamic array indices still clamped to the array.
-// v71 (2026-12-19, SDL 2's built-in Metal shaders): a metallib without MDSZ takes each module's size from its bitcode
-//      wrapper, and LLVM 3.x's records are decoded: INBOUNDS_GEP_OLD, LOAD and ALLOCA without their type, and
+// v71 (2026-12-19, PR #127, SDL 2's built-in Metal shaders): a metallib without MDSZ takes each module's size from its
+//      bitcode wrapper, and LLVM 3.x's records are decoded: INBOUNDS_GEP_OLD, LOAD and ALLOCA without their type, and
 //      METADATA_OLD_NODE (the air.* argument descriptions). Those shaders failed or lost their stage inputs (cached).
 //      An alloca of type id 0 keeps that type (it took its size operand's), which changes a few modern shaders.
-constexpr uint32_t kShaderCacheVersion = 71;
+// v72 (2026-12-20, PR #118, Len's Island / general): prove non-negative <=32-bit scalar allocas in is_nonneg() so MSL
+//      loop counters keep 32-bit unsigned dynamic constant-buffer offsets (ldg.a.u32, no 64-bit carry ops), and fold
+//      (x * C) / C -> x for Unity HLSLcc instanced shaders.
+//      Selective loop-UBO mode on Turnip uses its own cache variant bit (16384 in _q<mask>).
+constexpr uint32_t kShaderCacheVersion = 72;
 
 // Compute [[stage_in]] (a kernel fetching through the MTLStageInputOutputDescriptor of its pipeline: UE4's and
 // Unity's hull kernels). The descriptor is pipeline state: specialization constants SpecId kStageInSpecBase +

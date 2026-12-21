@@ -893,6 +893,113 @@ void AirLowering::declare_ubo_blocks() {
             return;  // ray queries: the ray tracing pipeline layout
         }
     }
+    // Selective UBO mode (Turnip): only declare uniform blocks for `constant` [[buffer(0..7)]] slots that are
+    // dynamically indexed inside a loop, so simple draws pay zero push-descriptor overhead while looped uniform arrays
+    // (e.g. Unity grass _BendData[200]) read from the constant cache (ldc.u32) instead of global ldg.u32.
+    uint32_t ubo_dyn_slot_mask = 0xFFu;
+    if (ubo_cbuffers_dyn_only()) {
+        ubo_dyn_slot_mask = 0;
+        // Detect back-edges (blocks inside any loop: bb in [v..u] for a branch u -> v with v <= u).
+        const uint32_t nb = std::max<uint32_t>(1, mod.num_bbs);
+        std::vector<uint8_t> in_loop(nb, 0);
+        for (const AirInst& in : mod.insts) {
+            if (in.rec_code != 11 /* BR */ && in.rec_code != 12 /* SWITCH */) continue;
+            const uint32_t u = in.bb_idx;
+            auto mark_target = [&](uint32_t v) {
+                if (v <= u && u < nb) {
+                    for (uint32_t b = v; b <= u; ++b) in_loop[b] = 1;
+                }
+            };
+            if (in.rec_code == 11) {
+                if (in.args.size() >= 1) mark_target(in.args[0]);
+                if (in.args.size() >= 2) mark_target(in.args[1]);
+            } else {
+                if (!in.args.empty()) mark_target(in.args[0]);
+                for (const auto& sc : in.switch_cases) mark_target(sc.second);
+            }
+        }
+        bool any_loop = false;
+        for (uint8_t f : in_loop) any_loop |= (f != 0);
+        if (!any_loop) return;
+        // Map each constant [[buffer(0..7)]] param val_idx -> slot bit; propagate through GEPs/casts to find
+        // 16-byte-strided dynamically indexed vec4 loads inside a loop (matching emit_root_load's uvec4 UBO path).
+        const size_t nv = mod.values.size();
+        std::vector<uint8_t> ptr_slot(nv, 0xFF);
+        std::vector<uint8_t> ptr_dyn16_loop(nv, 0);
+        for (size_t vi = 0; vi < nv; ++vi) {
+            const AirValue& av = mod.values[vi];
+            if (av.kind != AirValue::Param) continue;
+            for (const auto& m : mod.param_meta) {
+                if (m.arg_idx != av.param_idx) continue;
+                if (!m.unused && m.semantic == "air.buffer" && m.location_idx < kPcInlineBufs &&
+                    av.type_id < mod.types.size() && mod.types[av.type_id].kind == AirType::Pointer &&
+                    mod.types[av.type_id].addrspace == 2 /* constant */) {
+                    ptr_slot[vi] = static_cast<uint8_t>(m.location_idx);
+                }
+                break;
+            }
+        }
+        for (const AirInst& in : mod.insts) {
+            if (in.args.empty()) continue;
+            if (in.rec_code == 43 /* GEP */ && in.val_idx < nv) {
+                const uint8_t s = in.args[0] < nv ? ptr_slot[in.args[0]] : 0xFF;
+                if (s < kPcInlineBufs) {
+                    ptr_slot[in.val_idx] = s;
+                    uint8_t d16 = ptr_dyn16_loop[in.args[0]];
+                    if (in.bb_idx < nb && in_loop[in.bb_idx]) {
+                        uint32_t cur_t = in.explicit_type;
+                        bool any_dyn = false;
+                        bool all_align16 = true;
+                        for (size_t k = 1; k < in.args.size(); ++k) {
+                            const uint32_t idx = in.args[k];
+                            const bool is_c = idx < nv && mod.values[idx].kind == AirValue::Const &&
+                                              mod.values[idx].ce_rec_code == 0 && !mod.values[idx].is_undef;
+                            if (k == 1) {
+                                const uint64_t st = air_type_byte_size(mod, cur_t);
+                                if (!is_c) {
+                                    any_dyn = true;
+                                    if (st == 0 || (st % 16) != 0) all_align16 = false;
+                                }
+                            } else if (cur_t < mod.types.size()) {
+                                const AirType& ct = mod.types[cur_t];
+                                if (ct.kind == AirType::Struct) {
+                                    const uint32_t fi = is_c ? static_cast<uint32_t>(mod.values[idx].u_val) : 0;
+                                    cur_t = fi < ct.elems.size() ? ct.elems[fi] : 0;
+                                } else if (ct.kind == AirType::Array || ct.kind == AirType::Vector) {
+                                    const uint32_t et = ct.elems.empty() ? 0 : ct.elems[0];
+                                    const uint64_t st = air_type_byte_size(mod, et);
+                                    if (!is_c) {
+                                        any_dyn = true;
+                                        if (st == 0 || (st % 16) != 0) all_align16 = false;
+                                    }
+                                    cur_t = et;
+                                }
+                            }
+                        }
+                        if (any_dyn && all_align16) d16 = 1;
+                    }
+                    ptr_dyn16_loop[in.val_idx] = d16;
+                }
+            } else if (in.rec_code == 3 /* CAST */ && in.val_idx < nv && in.args[0] < nv &&
+                       ptr_slot[in.args[0]] < kPcInlineBufs) {
+                const uint32_t t = mod.values[in.val_idx].type_id;
+                if (t < mod.types.size() && mod.types[t].kind == AirType::Pointer) {
+                    ptr_slot[in.val_idx] = ptr_slot[in.args[0]];
+                    ptr_dyn16_loop[in.val_idx] = ptr_dyn16_loop[in.args[0]];
+                }
+            } else if (in.rec_code == 20 /* LOAD */ && in.args[0] < nv && ptr_slot[in.args[0]] < kPcInlineBufs &&
+                       ptr_dyn16_loop[in.args[0]] && in.explicit_type < mod.types.size()) {
+                const AirType& lt = mod.types[in.explicit_type];
+                if (lt.kind == AirType::Vector && lt.count == 4 && !lt.elems.empty() &&
+                    lt.elems[0] < mod.types.size() &&
+                    (mod.types[lt.elems[0]].kind == AirType::Float ||
+                     (mod.types[lt.elems[0]].kind == AirType::Int && mod.types[lt.elems[0]].bits == 32))) {
+                    ubo_dyn_slot_mask |= (1u << ptr_slot[in.args[0]]);
+                }
+            }
+        }
+        if (ubo_dyn_slot_mask == 0) return;
+    }
     for (const auto& v : mod.values) {
         if (v.kind != AirValue::Param) continue;
         const AirParamMeta* pm = nullptr;
@@ -908,16 +1015,32 @@ void AirLowering::declare_ubo_blocks() {
             continue;
         }
         const uint32_t slot = static_cast<uint32_t>(pm->location_idx);
+        if ((ubo_dyn_slot_mask & (1u << slot)) == 0) continue;
         if (ubo_slot_var[slot] != 0) continue;
         if (ubo_block_ptr_t == 0) {
-            const uint32_t arr = spv.type_array(t_u32, spv.const_u32(kUboWords));
-            spv.add_decorate(arr, 6 /* ArrayStride */, {4});
-            const uint32_t blk = spv.type_struct_unique({arr});
-            spv.add_decorate(blk, kSpvDecBlock);
-            spv.add_member_decorate(blk, 0, kSpvDecOffset, {0});
-            spv.add_member_decorate(blk, 0, 24 /* NonWritable */);
-            ubo_block_ptr_t = spv.type_pointer(2 /* Uniform */, blk);
-            t_ptr_ubo_u32 = spv.type_pointer(2 /* Uniform */, t_u32);
+            if (ubo_cbuffers_dyn_only()) {
+                // uvec4[kUboWords / 4] with ArrayStride 16: a single OpLoad<uvec4> lowers to one 128-bit ldc.u.4 on
+                // Adreno/Turnip (whereas scalar uint[] + 4 scalar loads generated 4 ldc.u.4 + 12 sel.b32 per vec4!).
+                const uint32_t arr = spv.type_array(t_v4u32, spv.const_u32(kUboWords / 4));
+                spv.add_decorate(arr, 6 /* ArrayStride */, {16});
+                const uint32_t blk = spv.type_struct_unique({arr});
+                spv.add_decorate(blk, kSpvDecBlock);
+                spv.add_member_decorate(blk, 0, kSpvDecOffset, {0});
+                spv.add_member_decorate(blk, 0, 24 /* NonWritable */);
+                ubo_block_ptr_t = spv.type_pointer(2 /* Uniform */, blk);
+                t_ptr_ubo_v4u32 = spv.type_pointer(2 /* Uniform */, t_v4u32);
+                t_ptr_ubo_u32 = spv.type_pointer(2 /* Uniform */, t_u32);
+                ubo_vec4_layout = true;
+            } else {
+                const uint32_t arr = spv.type_array(t_u32, spv.const_u32(kUboWords));
+                spv.add_decorate(arr, 6 /* ArrayStride */, {4});
+                const uint32_t blk = spv.type_struct_unique({arr});
+                spv.add_decorate(blk, kSpvDecBlock);
+                spv.add_member_decorate(blk, 0, kSpvDecOffset, {0});
+                spv.add_member_decorate(blk, 0, 24 /* NonWritable */);
+                ubo_block_ptr_t = spv.type_pointer(2 /* Uniform */, blk);
+                t_ptr_ubo_u32 = spv.type_pointer(2 /* Uniform */, t_u32);
+            }
         }
         const uint32_t var = spv.add_variable(ubo_block_ptr_t, 2 /* Uniform */);
         spv.add_decorate(var, kSpvDecDescriptorSet, {kUboSet});

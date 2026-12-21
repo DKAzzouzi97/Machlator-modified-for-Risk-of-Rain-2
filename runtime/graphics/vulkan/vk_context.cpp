@@ -1128,7 +1128,7 @@ bool VkContext::init(ANativeWindow* window, uint32_t width, uint32_t height, con
         const bool layout_ok = vk12.uniformBufferStandardLayout == VK_TRUE || vk12.scalarBlockLayout == VK_TRUE;
         const bool range_ok = props.limits.maxUniformBufferRange >= 65536u &&
                               props.limits.minUniformBufferOffsetAlignment <= 256u;
-        if (driver_is_qualcomm_ && pd_ext && layout_ok && range_ok) {
+        if ((driver_is_qualcomm_ || driver_is_turnip_) && pd_ext && layout_ok && range_ok) {
             dev_exts.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
             en12.uniformBufferStandardLayout = vk12.uniformBufferStandardLayout;
             ubo_cbuffers_ = true;

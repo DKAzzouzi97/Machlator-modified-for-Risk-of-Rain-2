@@ -1759,6 +1759,9 @@ void push_ubo_descriptors_locked(VkCommandBuffer cmd, VkPipelineBindPoint bp, ui
     VkDescriptorBufferInfo infos[2 * kPcInlineBufs];
     VkWriteDescriptorSet writes[2 * kPcInlineBufs];
     uint32_t n = 0;
+    // Note: in ubo_vec4_layout (selective loop-UBO mode on Turnip), emit_root_load divides delta by 4 words
+    // (16-byte stride), so the bound buffer address must be 16-byte aligned; warn once if ever not.
+    static std::atomic<uint32_t> s_ubo_align_warn{0};
     for (uint32_t m = mask; m != 0; m &= m - 1) {
         const uint32_t b = static_cast<uint32_t>(__builtin_ctz(m));
         if (b >= 2 * kPcInlineBufs) break;
@@ -1767,6 +1770,10 @@ void push_ubo_descriptors_locked(VkCommandBuffer cmd, VkPipelineBindPoint bp, ui
         const UboSlot& u = frag ? hi[s] : lo[s];
         const uint64_t bda = frag ? hi_bda[s] : lo_bda[s];
         const uint64_t aligned = bda & ~static_cast<uint64_t>(kUboAlign - 1);
+        if (bda != 0 && (bda & 15u) != 0 && ubo_cbuffers_dyn_only() && s_ubo_align_warn.fetch_add(1) < 8) {
+            MLR_LOGW(kTag, "Constant buffers as UBOs: %s slot %u address 0x%llx is not 16-byte aligned",
+                     frag ? "fragment" : "vertex/compute", s, static_cast<unsigned long long>(bda));
+        }
         VkDescriptorBufferInfo& di = infos[n];
         if (bda != 0 && u.buf != VK_NULL_HANDLE && aligned >= u.start && bda < u.start + u.size) {
             di.buffer = u.buf;

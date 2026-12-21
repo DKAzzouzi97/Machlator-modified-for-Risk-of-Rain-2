@@ -1223,6 +1223,7 @@ std::atomic<bool> g_subgroup_clustered{true};
 std::atomic<bool> g_u64_bitcast_split{true};
 std::atomic<bool> g_sg_inactive_unsafe{false};
 std::atomic<bool> g_ubo_cbuffers{false};
+std::atomic<bool> g_ubo_cbuffers_dyn_only{false};
 std::atomic<bool> g_clip_emulated{false};
 std::atomic<bool> g_aligned_word_loads{false};
 std::atomic<bool> g_texel_views{true};
@@ -1252,6 +1253,7 @@ std::string disk_cache_variant_suffix() {
                        (g_u64_bitcast_split.load(std::memory_order_relaxed) ? 0 : 2) |
                        (g_sg_inactive_unsafe.load(std::memory_order_relaxed) ? 8 : 0) |
                        (g_ubo_cbuffers.load(std::memory_order_relaxed) ? 16 : 0) |
+                       (g_ubo_cbuffers_dyn_only.load(std::memory_order_relaxed) ? 16384 : 0) |
                        (g_clip_emulated.load(std::memory_order_relaxed) ? 32 : 0) |
                        (g_texel_views.load(std::memory_order_relaxed) ? 0 : 64) |
                        (g_rbuf_views.load(std::memory_order_relaxed) ? 128 : 0) |
@@ -1647,6 +1649,10 @@ bool subgroup_inactive_source_unsafe() { return g_sg_inactive_unsafe.load(std::m
 void set_ubo_cbuffers(bool on) { g_ubo_cbuffers.store(on, std::memory_order_relaxed); }
 
 bool ubo_cbuffers() { return g_ubo_cbuffers.load(std::memory_order_relaxed); }
+
+void set_ubo_cbuffers_dyn_only(bool on) { g_ubo_cbuffers_dyn_only.store(on, std::memory_order_relaxed); }
+
+bool ubo_cbuffers_dyn_only() { return g_ubo_cbuffers_dyn_only.load(std::memory_order_relaxed); }
 
 void set_clip_distance_emulated(bool on) { g_clip_emulated.store(on, std::memory_order_relaxed); }
 
