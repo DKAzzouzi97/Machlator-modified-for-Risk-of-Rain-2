@@ -2789,7 +2789,7 @@ int run_game(const RunnerConfig& cfg) {
         run_classes_hooks(img);
         MLR_LOGI(kTag, "ObjC metadata of %s registered", img.parsed.path.c_str());
     });
-    // The Mac's en0 address for a Mac App Store game's receipt check (game setting; empty = no en0).
+    // The Mac's en0 address for a Mac App Store game's receipt check (game setting; empty = no en0 in IOKit).
     frameworks::set_mac_address(cfg.mac_address);
     // Steam DRM-free: the offline Steam API shim pretends init succeeded (game setting; before register_host_symbols).
     frameworks::set_steam_drm_free(cfg.steam_drm_free);

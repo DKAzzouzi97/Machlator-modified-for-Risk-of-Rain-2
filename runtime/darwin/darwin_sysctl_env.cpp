@@ -2,6 +2,7 @@
 #include "thread_policy.hpp"
 
 #include <dlfcn.h>
+#include <net/if.h>
 #include <pwd.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -43,6 +44,7 @@ std::string g_exe_path;
 // Darwin CTL_* constants
 constexpr int kCtlKern = 1;
 constexpr int kCtlHw = 6;
+constexpr int kCtlNet = 4;
 constexpr int kKernOsrelease = 2;
 constexpr int kKernHostname = 10;
 constexpr int kHwMachine = 1;
@@ -372,6 +374,64 @@ extern "C" int darwin_sysctlbyname(
     return -1;
 }
 
+// --- en0: every Mac has it, and GameMaker's Mac runner hashes its link address into its device ID (if_nametoindex,
+// then sysctl NET_RT_IFLIST): with no en0 the ID was nil and Nuclear Throne crashed. It has an index of its own and
+// the address the player set for receipt checks (frameworks::set_mac_address), else 02:00:00:00:00:00, the address
+// Android gives apps for any interface.
+namespace {
+constexpr unsigned kEn0Index = 0x7fff;
+uint8_t g_en0_address[6] = {0x02, 0, 0, 0, 0, 0};  // set before the game starts
+
+// en0's RTM_IFINFO message: Darwin's struct if_msghdr, then its sockaddr_dl.
+struct En0Message {
+    uint16_t ifm_msglen;
+    uint8_t ifm_version, ifm_type;
+    int32_t ifm_addrs, ifm_flags;
+    uint16_t ifm_index;
+    DarwinIfData ifm_data;
+    uint8_t sdl_len, sdl_family;
+    uint16_t sdl_index;
+    uint8_t sdl_type, sdl_nlen, sdl_alen, sdl_slen;
+    char sdl_data[12];
+};
+static_assert(sizeof(En0Message) == 112 + 20);
+
+En0Message en0_message() {
+    En0Message m{};
+    m.ifm_msglen = sizeof(m);
+    m.ifm_version = 5;                        // RTM_VERSION
+    m.ifm_type = 0xe;                         // RTM_IFINFO
+    m.ifm_addrs = 0x10;                       // RTA_IFP
+    m.ifm_flags = 0x1 | 0x2 | 0x40 | 0x8000;  // IFF_UP | IFF_BROADCAST | IFF_RUNNING | IFF_MULTICAST
+    m.ifm_index = kEn0Index;
+    m.ifm_data.ifi_type = 6;  // IFT_ETHER
+    m.ifm_data.ifi_addrlen = 6;
+    m.ifm_data.ifi_hdrlen = 14;
+    m.ifm_data.ifi_mtu = 1500;
+    m.sdl_len = 20;
+    m.sdl_family = 18;  // AF_LINK
+    m.sdl_index = kEn0Index;
+    m.sdl_type = 6;  // IFT_ETHER
+    m.sdl_nlen = 3;
+    m.sdl_alen = 6;
+    std::memcpy(m.sdl_data, "en0", 3);
+    std::memcpy(m.sdl_data + 3, g_en0_address, 6);
+    return m;
+}
+}  // namespace
+
+extern "C" void darwin_set_en0_address(const uint8_t* address) {
+    static constexpr uint8_t kDefault[6] = {0x02, 0, 0, 0, 0, 0};
+    std::memcpy(g_en0_address, address ? address : kDefault, 6);
+}
+
+extern "C" unsigned darwin_if_nametoindex(const char* name) {
+    if (name && std::strcmp(name, "en0") == 0) return kEn0Index;
+    const unsigned r = name ? ::if_nametoindex(name) : 0;
+    if (!r) *darwin_errno_ptr() = kDarwinENXIO;
+    return r;
+}
+
 extern "C" int darwin_sysctl(
     const int* name,
     unsigned int namelen,
@@ -423,6 +483,13 @@ extern "C" int darwin_sysctl(
             kp.b[36] = 2;                               // kp_proc.p_stat = SRUN
             return write_sysctl_val<KinfoProc>(oldp, oldlenp, kp);
         }
+    } else if (name[0] == kCtlNet && namelen == 6 && name[1] == 17 && name[4] == 3 && (name[3] == 0 || name[3] == 18)) {
+        // PF_ROUTE (17), 0, AF_LINK (18) or 0, NET_RT_IFLIST (3), interface index (0: all): en0 is the only one.
+        if (name[5] == 0 || static_cast<unsigned>(name[5]) == kEn0Index) {
+            return write_sysctl_val(oldp, oldlenp, en0_message());
+        }
+        if (oldlenp) *oldlenp = 0;
+        return 0;
     } else if (name[0] == kCtlHw) {
         if (name[1] == kHwMachine) return write_sysctl_str(oldp, oldlenp, "arm64");
         if (name[1] == kHwModel) return write_sysctl_str(oldp, oldlenp, "Mac14,2");

@@ -63,6 +63,7 @@
 #include "../../core/memory_fault_hook.hpp"
 #include "../../core/thread_annotations.hpp"
 #include "../../game/memory_holders.hpp"
+#include "../../darwin/darwin_abi.hpp"
 #include "../../darwin/thread_placement.hpp"
 #include "../../darwin/thread_policy.hpp"
 #include "../../objc/objc_runtime.hpp"

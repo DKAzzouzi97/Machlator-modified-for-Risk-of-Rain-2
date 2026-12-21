@@ -181,6 +181,7 @@ int darwin_truncate(const char*, off_t);
 char* darwin_realpath(const char*, char*);
 int darwin_fcntl(int, int, ...);
 void* darwin_opendir(const char*);
+void* darwin_fdopendir(int);
 DarwinDirent* darwin_readdir(void*);
 int darwin_readdir_r(void*, DarwinDirent*, DarwinDirent**);
 int darwin_closedir(void*);
@@ -965,6 +966,17 @@ int darwin_fseeko(FILE* f, off_t off, int whence) {
     return errno_synced<&fseeko, Fails::kMinusOne>(f, off, whence);
 }
 
+// Darwin's fpos_t is the file offset (an off_t), not glibc's struct with a shift state, so these go through
+// ftello / fseeko.
+int darwin_fgetpos(FILE* f, int64_t* pos) {
+    const off_t r = errno_synced<&ftello, Fails::kMinusOne>(f);
+    if (r < 0) return -1;
+    *pos = r;
+    return 0;
+}
+
+int darwin_fsetpos(FILE* f, const int64_t* pos) { return darwin_fseeko(f, *pos, SEEK_SET); }
+
 int darwin_fclose(FILE* f) {
     sd_reads_closed(f);
     game_log_closed(f);
@@ -1741,6 +1753,7 @@ void register_darwin_symbols(
     reg("_fcntl", &darwin_fcntl);
 #endif
     reg("_opendir", &darwin_opendir);
+    reg("_fdopendir", &darwin_fdopendir);
     reg("_readdir", &darwin_readdir);
     reg("_readdir_r", &darwin_readdir_r);
     reg("_closedir", &darwin_closedir);
@@ -1830,6 +1843,8 @@ void register_darwin_symbols(
     reg("_fseeko", &darwin_fseeko);
     reg("_ftell", errno_synced<&std::ftell, Fails::kMinusOne>);
     reg("_ftello", errno_synced<&ftello, Fails::kMinusOne>);
+    reg("_fgetpos", &darwin_fgetpos);
+    reg("_fsetpos", &darwin_fsetpos);
     reg("_fflush", errno_synced<&std::fflush, Fails::kMinusOne>);
     reg("_feof", &std::feof);
     reg("_ferror", &std::ferror);
