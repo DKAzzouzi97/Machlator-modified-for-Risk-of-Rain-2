@@ -349,9 +349,13 @@ void enc_draw_primitives_impl(
         if (ready) {
             bind_graphics_push_and_desc_locked(enc->rec, pc, enc);
         }
+        // The raster state goes first: it binds the encoder's pipeline when one is pending (the first draw after
+        // setRenderPipelineState:) or the raster owner changed, and that bind must not come after the point / line
+        // variant PrimitiveClassScope binds. Until 2026-12-21 it did, here and in the three draws below (not in the
+        // indirect command buffer's): such a draw ran with the triangle pipeline and a point / line topology.
+        apply_raster_state_locked(enc);
         PrimitiveClassScope prim_class(enc, prim, enc->active_pso && !enc->active_pso->rasterization_enabled);
         if (!prim_class.ok) return;
-        apply_raster_state_locked(enc);
         bind_vertex_buffers_locked(enc);
         if (enc->dp_pass) frame_probe::dp_draw_begin(enc, "draw", vcount * std::max<uint64_t>(1, inst_count));
         if (!draw_spareable_locked(enc, vcount, inst_count, vstart, base_inst)) {
@@ -629,9 +633,9 @@ void enc_draw_indexed_impl(
             bind_graphics_push_and_desc_locked(enc->rec, pc, enc);
         }
         const bool no_raster = enc->active_pso && !enc->active_pso->rasterization_enabled;
+        apply_raster_state_locked(enc);  // before the scope: see enc_draw_primitives_impl
         PrimitiveClassScope prim_class(enc, prim, no_raster);
         if (!prim_class.ok) return;
-        apply_raster_state_locked(enc);
         bind_index_buffer_locked(enc, idx_buf->vk_buf.buffer, idx_off, vk_it);
         bind_vertex_buffers_locked(enc);
         if (enc->dp_pass) frame_probe::dp_draw_begin(enc, "drawIndexed", idx_count * std::max<uint64_t>(1, inst_count));
@@ -753,9 +757,9 @@ void enc_draw_indirect(MlrMTLRenderCommandEncoder* enc, uint64_t prim, MlrMTLBuf
     if (ready) {
         bind_graphics_push_and_desc_locked(enc->rec, pc, enc);
     }
+    apply_raster_state_locked(enc);  // before the scope: see enc_draw_primitives_impl
     PrimitiveClassScope prim_class(enc, prim, enc->active_pso && !enc->active_pso->rasterization_enabled);
     if (!prim_class.ok) return;
-    apply_raster_state_locked(enc);
     bind_vertex_buffers_locked(enc);
     if (enc->dp_pass) frame_probe::dp_draw_begin(enc, "drawIndirect", 0);
     if (skip_empty_indirect()) {
@@ -794,9 +798,9 @@ void enc_draw_indexed_indirect(MlrMTLRenderCommandEncoder* enc, uint64_t prim, u
     if (ready) {
         bind_graphics_push_and_desc_locked(enc->rec, pc, enc);
     }
+    apply_raster_state_locked(enc);  // before the scope: see enc_draw_primitives_impl
     PrimitiveClassScope prim_class(enc, prim, enc->active_pso && !enc->active_pso->rasterization_enabled);
     if (!prim_class.ok) return;
-    apply_raster_state_locked(enc);
     bind_index_buffer_locked(enc, ibuf->vk_buf.buffer, ioff, vk_it);
     bind_vertex_buffers_locked(enc);
     if (enc->dp_pass) {
