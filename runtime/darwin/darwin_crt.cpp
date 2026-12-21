@@ -1190,6 +1190,63 @@ extern "C" const char* darwin_locale_charset() { return "UTF-8"; }
 // flockfile and funlockfile (Doki Doki Literature Club Plus: "Non-UTF-8 code starting with '\xc0'" on the stubs).
 extern "C" int darwin___srget(FILE* fp) { return getc_unlocked(fp); }
 extern "C" int darwin___swbuf(int c, FILE* fp) { return putc_unlocked(c, fp); }
+// inet_pton / inet_ntop take the address family: Darwin's AF_INET6 is 30, bionic's is 10. Passed through, bionic
+// fails with EAFNOSUPPORT (Darwin errno 47) for every IPv6 address: Unity's curl logs "sa_addr inet_ntop() failed
+// with errno 47" and Mono's resolver ends in NameResolutionFailure (Magic The Gathering Arena, log of 2026-12-20).
+// SQLite: macOS has it as /usr/lib/libsqlite3.dylib, Android has none an app may load, so the runtime carries its own
+// build (runtime/third_party/sqlite3, libmlr_sqlite3.so). Magic The Gathering Arena (IL2CPP, SQLitePCL) opens its
+// localisation database through [DllImport("sqlite3")]: without it, DllNotFoundException at "Initializing localization
+// database" and the game quit (log of 2026-12-20). The C API is the same on both sides (pointers, int, sqlite3_int64,
+// double); only the functions that take a file name are wrapped, for remap_darwin_path.
+namespace {
+using SqliteOpen = int (*)(const char*, void**);
+using SqliteOpenV2 = int (*)(const char*, void**, int, const char*);
+SqliteOpen g_sqlite3_open = nullptr;
+SqliteOpenV2 g_sqlite3_open_v2 = nullptr;
+// A file name, or ":memory:", "" (a temporary database) or a "file:" URI, which are passed as they are.
+std::string sqlite_host_path(const char* name) { return name && name[0] == '/' ? remap_darwin_path(name) : std::string(name ? name : ""); }
+}  // namespace
+extern "C" int darwin_sqlite3_open(const char* name, void** db) {
+    if (!g_sqlite3_open) return 1;  // SQLITE_ERROR
+    return g_sqlite3_open(sqlite_host_path(name).c_str(), db);
+}
+extern "C" int darwin_sqlite3_open_v2(const char* name, void** db, int flags, const char* vfs) {
+    if (!g_sqlite3_open_v2) return 1;
+    return g_sqlite3_open_v2(sqlite_host_path(name).c_str(), db, flags, vfs);
+}
+// The SQLite exports by name, for the registration below and its test (tests/test_sqlite).
+extern "C" const char* const darwin_sqlite_functions[] = {
+#define MLR_SQLITE_FN(n) #n,
+#include "sqlite_exports.inc"
+#undef MLR_SQLITE_FN
+    nullptr};
+// Registers every function of `lib` (dlsym on it) under its Darwin name; sqlite3_open and _v2 go through the wrappers.
+// Returns how many were found.
+extern "C" int darwin_register_sqlite(void* lib, void* (*sym)(void*, const char*), void (*add)(void*, const char*, void*),
+                                      void* ctx) {
+    int found = 0;
+    for (const char* const* n = darwin_sqlite_functions; *n; ++n) {
+        void* fn = sym(lib, *n);
+        if (!fn) continue;
+        ++found;
+        const std::string name = std::string("_") + *n;
+        if (std::strcmp(*n, "sqlite3_open") == 0) {
+            g_sqlite3_open = reinterpret_cast<SqliteOpen>(fn);
+            add(ctx, name.c_str(), reinterpret_cast<void*>(&darwin_sqlite3_open));
+        } else if (std::strcmp(*n, "sqlite3_open_v2") == 0) {
+            g_sqlite3_open_v2 = reinterpret_cast<SqliteOpenV2>(fn);
+            add(ctx, name.c_str(), reinterpret_cast<void*>(&darwin_sqlite3_open_v2));
+        } else {
+            add(ctx, name.c_str(), fn);
+        }
+    }
+    return found;
+}
+
+extern "C" int darwin_inet_pton(int af, const char* src, void* dst) { return inet_pton(af == 30 ? AF_INET6 : af, src, dst); }
+extern "C" const char* darwin_inet_ntop(int af, const void* src, char* dst, socklen_t size) {
+    return inet_ntop(af == 30 ? AF_INET6 : af, src, dst, size);
+}
 
 // nl_langinfo(item): Darwin's nl_item numbers (langinfo.h) differ from Bionic's, so the answer is Darwin's C locale
 // with a UTF-8 code set (what a Mac answers under LANG=*.UTF-8), item by item.
@@ -2620,8 +2677,8 @@ void register_darwin_symbols(
     reg("_getaddrinfo", &getaddrinfo);  // EAI_* codes are returned (bionic uses the BSD numbers Darwin has)
     reg("_freeaddrinfo", &freeaddrinfo);
     reg("_gethostname", errno_synced<&gethostname, Fails::kMinusOne>);
-    reg("_inet_pton", errno_synced<&inet_pton, Fails::kMinusOne>);
-    reg("_inet_ntop", errno_synced<&inet_ntop, Fails::kNull>);
+    reg("_inet_pton", errno_synced<&darwin_inet_pton, Fails::kMinusOne>);
+    reg("_inet_ntop", errno_synced<&darwin_inet_ntop, Fails::kNull>);
     // Imports left unresolved in the Hollow Knight: Silksong log of 2026-12-13 (GOG Galaxy's libGalaxy.dylib, Mono's
     // libmono-native.dylib, UnityPlayer) that bionic has with the same arguments and meaning: an in_addr is four bytes
     // in a register on both sides, an interface index and a name buffer of IF_NAMESIZE (16) are the same, sync takes
@@ -2692,6 +2749,17 @@ void register_darwin_symbols(
         }
     } else {
         MLR_LOGE(kTag, "zlib: %s is not loadable (%s): the game's compression calls stay unresolved", kZlib, ::dlerror());
+    }
+    if (void* sq = ::dlopen("libmlr_sqlite3.so", RTLD_NOW | RTLD_LOCAL)) {
+        const int n = darwin_register_sqlite(
+            sq, &::dlsym,
+            +[](void* r, const char* name, void* fn) {
+                static_cast<loader::SymbolResolver*>(r)->register_host_library_symbol("libSystem.B.dylib", name, fn);
+            },
+            &resolver);
+        MLR_LOGI(kTag, "sqlite: libmlr_sqlite3.so, %d functions as /usr/lib/libsqlite3.dylib", n);
+    } else {
+        MLR_LOGW(kTag, "sqlite: libmlr_sqlite3.so is not loadable (%s): a game's SQLite calls stay unresolved", ::dlerror());
     }
     // Math: the same IEEE functions and ABI.
     reg("_acoshf", static_cast<float (*)(float)>(&::acoshf));
