@@ -616,9 +616,20 @@ objc::ObjcClass* g_cls_input_stream = nullptr;
 // =====================================================================================================================
 // NSURLSession: requests on threads of their own (perform_host_request, as NSURLConnection), the handler on that thread
 // =====================================================================================================================
+struct UrlTaskObj;
+// An invalidated session keeps its delegate until its last task has finished and reported to it, then tells the
+// delegate (URLSession:didBecomeInvalidWithError:) and lets it go, as Foundation does. Until 2026-12-21 both
+// -finishTasksAndInvalidate and -invalidateAndCancel let the delegate go at once, so a task still on its way finished
+// without any callback (the usual "start the task, then finishTasksAndInvalidate" of code without a completion
+// handler), and -invalidateAndCancel cancelled nothing.
 struct UrlSessionObj : objc::ObjcObject {
-    void* configuration = nullptr;  // retained
-    void* delegate = nullptr;       // retained until the session is invalidated, as Foundation does
+    void* configuration = nullptr;   // retained
+    void* delegate = nullptr;        // retained until the session has become invalid (see above)
+    std::mutex mtx;                  // tasks, invalidated, and the delegate once invalidated
+    std::vector<UrlTaskObj*> tasks;  // made and not finished yet, retained (the session holds its tasks until then)
+    bool invalidated = false;
+    bool shared = false;             // +sharedSession: cannot be invalidated
+    ~UrlSessionObj();
 };
 struct UrlTaskObj : objc::ObjcObject {
     void* session = nullptr;   // retained
@@ -636,15 +647,52 @@ struct UrlTaskObj : objc::ObjcObject {
         if (handler) darwin_Block_release(handler);
     }
 };
+UrlSessionObj::~UrlSessionObj() {
+    release_any(configuration);
+    release_any(delegate);
+}
 objc::ObjcClass* g_cls_url_session = nullptr;
 objc::ObjcClass* g_cls_url_task = nullptr;
 objc::ObjcClass* g_cls_url_download_task = nullptr;
+
+// The invalidated session has no task left: its delegate hears of it once and is let go.
+void url_session_became_invalid(UrlSessionObj* s) {
+    void* delegate = nullptr;
+    {
+        std::lock_guard lock(s->mtx);
+        delegate = std::exchange(s->delegate, nullptr);
+    }
+    if (!delegate) return;
+    if (fw_responds(delegate, "URLSession:didBecomeInvalidWithError:")) {
+        objc::AutoreleasePoolScope pool;
+        fw_msg<void>(delegate, "URLSession:didBecomeInvalidWithError:", static_cast<void*>(s), static_cast<void*>(nullptr));
+    }
+    release_any(delegate);
+}
+// A task has finished (its callbacks are done): the session lets it go, and an invalidated one that was waiting for
+// its last task becomes invalid now.
+void url_task_finished(UrlTaskObj* t) {
+    auto* s = static_cast<UrlSessionObj*>(t->session);
+    if (!s) return;
+    bool listed = false, last = false;
+    {
+        std::lock_guard lock(s->mtx);
+        const auto it = std::find(s->tasks.begin(), s->tasks.end(), t);
+        if (it != s->tasks.end()) {
+            s->tasks.erase(it);
+            listed = true;
+        }
+        last = s->invalidated && s->tasks.empty();
+    }
+    if (last) url_session_became_invalid(s);
+    if (listed) objc::release_object(t);  // the session's reference; `t` keeps the session, so `s` was alive above
+}
 
 void run_url_task(UrlTaskObj* t) {
     objc::AutoreleasePoolScope outer;
     const HostHttpRequest req = snapshot_request(t->request);
     HostHttpResponse resp;
-    perform_host_request(req, resp);
+    if (t->state.load() != 2) perform_host_request(req, resp);  // cancelled before it started: no request is made
     if (t->state.load() == 2) {
         resp = HostHttpResponse{};
         resp.error = -999;  // NSURLErrorCancelled
@@ -657,7 +705,13 @@ void run_url_task(UrlTaskObj* t) {
     t->received.store(static_cast<int64_t>(resp.body.size()));
     t->expected.store(static_cast<int64_t>(resp.body.size()));
     auto* session = static_cast<UrlSessionObj*>(t->session);
-    void* delegate = t->delegate ? t->delegate : (session ? session->delegate : nullptr);
+    // Held for the callbacks below. The session keeps its delegate while this task is in its list; a task made after
+    // the session was invalidated is not, so the pointer is read and retained under the session's lock.
+    void* delegate = retain_any(t->delegate);
+    if (!delegate && session) {
+        std::lock_guard lock(session->mtx);
+        delegate = retain_any(session->delegate);
+    }
     if (t->handler) {
         objc::AutoreleasePoolScope pool;
         if (t->download) {
@@ -736,8 +790,18 @@ void run_url_task(UrlTaskObj* t) {
             fw_msg<void>(delegate, "URLSession:task:didCompleteWithError:", session, static_cast<void*>(t), error);
         }
     }
+    release_any(delegate);
     t->state.store(3);
+    url_task_finished(t);
     objc::release_object(t);  // the running task's reference
+}
+// The task runs on a thread of its own, which holds a reference to it.
+void start_url_task(UrlTaskObj* t) {
+    objc::retain_object(t);
+    std::thread([t] {
+        pthread_setname_np(pthread_self(), "mlr-urlsession");
+        run_url_task(t);
+    }).detach();
 }
 void* new_url_task(UrlSessionObj* session, void* request, void* handler, bool download) {
     static std::atomic<uint64_t> s_ids{1};
@@ -747,7 +811,45 @@ void* new_url_task(UrlSessionObj* session, void* request, void* handler, bool do
     t->handler = handler ? darwin_Block_copy(handler) : nullptr;
     t->download = download;
     t->id = s_ids.fetch_add(1);
+    if (session) {
+        // A session that is invalid already has no delegate left and waits for nothing: its tasks are on their own.
+        std::lock_guard lock(session->mtx);
+        if (!session->invalidated) {
+            objc::retain_object(t);
+            session->tasks.push_back(t);
+        }
+    }
     return objc::autorelease_object(t);
+}
+// -finishTasksAndInvalidate (cancel = false) and -invalidateAndCancel: no effect on the shared session (Foundation).
+void invalidate_url_session(UrlSessionObj* s, bool cancel) {
+    if (!s || s->shared) return;
+    std::vector<UrlTaskObj*> unstarted;  // never resumed and cancelled now: each reports that on a thread of its own
+    bool idle = false;
+    {
+        std::lock_guard lock(s->mtx);
+        s->invalidated = true;
+        if (cancel) {
+            for (UrlTaskObj* t : s->tasks) {
+                int64_t state = 0;
+                if (t->state.compare_exchange_strong(state, 2)) continue;  // running: its thread reports the cancellation
+                state = 1;
+                if (t->state.compare_exchange_strong(state, 2)) unstarted.push_back(t);
+            }
+        }
+        idle = s->tasks.empty();
+    }
+    // The tasks are in the session's list (retained) until they finish, and they finish only on the threads started
+    // here: every pointer is alive.
+    for (UrlTaskObj* t : unstarted) start_url_task(t);
+    if (!idle) return;  // the last task to finish makes the session invalid (url_task_finished)
+    // Not inside the game's call: Foundation tells the delegate later, on the delegate queue.
+    objc::retain_object(s);
+    std::thread([s] {
+        pthread_setname_np(pthread_self(), "mlr-urlsession");
+        url_session_became_invalid(s);
+        objc::release_object(s);
+    }).detach();
 }
 // An NSURL as a request.
 void* request_for(void* url) {
@@ -2399,19 +2501,18 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
         ObjcClass* task = cls_or_new("NSURLSessionTask", nsobj, sizeof(UrlTaskObj));
         g_cls_url_task = cls_or_new("NSURLSessionDataTask", task, sizeof(UrlTaskObj));
         g_cls_url_download_task = cls_or_new("NSURLSessionDownloadTask", task, sizeof(UrlTaskObj));
-        static void* (*const new_session)(ObjcClass*, void*, void*) = +[](ObjcClass* c, void* cfg, void* delegate) -> void* {
-            auto* s = objc::make_object<UrlSessionObj>(c);
+        static UrlSessionObj* (*const new_session)(ObjcClass*, void*, void*) = +[](ObjcClass* c, void* cfg, void* delegate) {
+            auto* s = objc::make_object<UrlSessionObj>(c);  // ~UrlSessionObj releases both
             s->configuration = retain_any(cfg);
             s->delegate = retain_any(delegate);
-            objc::set_object_dtor(s, +[](ObjcObject* o) {
-                auto* x = static_cast<UrlSessionObj*>(o);
-                release_any(x->configuration);
-                release_any(x->delegate);
-            });
             return s;
         };
         ACM(session, "sharedSession", +[](ObjcClass* c, SEL) -> void* {
-            static void* const s_shared = new_session(c, nullptr, nullptr);
+            static UrlSessionObj* const s_shared = [](ObjcClass* cls) {
+                UrlSessionObj* s = new_session(cls, nullptr, nullptr);
+                s->shared = true;
+                return s;
+            }(c);
             return s_shared;
         });
         ACM(session, "sessionWithConfiguration:", +[](ObjcClass* c, SEL, void* cfg) -> void* {
@@ -2422,11 +2523,8 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
         });
         AM(session, "configuration", +[](UrlSessionObj* s, SEL) -> void* { return s ? s->configuration : nullptr; });
         AM(session, "delegate", +[](UrlSessionObj* s, SEL) -> void* { return s ? s->delegate : nullptr; });
-        for (const char* sel : {"finishTasksAndInvalidate", "invalidateAndCancel"}) {
-            AM(session, sel, +[](UrlSessionObj* s, SEL) {
-                if (s) release_any(std::exchange(s->delegate, nullptr));
-            });
-        }
+        AM(session, "finishTasksAndInvalidate", +[](UrlSessionObj* s, SEL) { invalidate_url_session(s, false); });
+        AM(session, "invalidateAndCancel", +[](UrlSessionObj* s, SEL) { invalidate_url_session(s, true); });
         AM(session, "dataTaskWithRequest:completionHandler:", +[](UrlSessionObj* s, SEL, void* req, void* blk) -> void* { return new_url_task(s, req, blk, false); });
         AM(session, "dataTaskWithRequest:", +[](UrlSessionObj* s, SEL, void* req) -> void* { return new_url_task(s, req, nullptr, false); });
         AM(session, "dataTaskWithURL:completionHandler:", +[](UrlSessionObj* s, SEL, void* url, void* blk) -> void* {
@@ -2449,11 +2547,7 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
             if (!t) return;
             int64_t expected = 1;
             if (!t->state.compare_exchange_strong(expected, 0)) return;
-            objc::retain_object(t);
-            std::thread([t] {
-                pthread_setname_np(pthread_self(), "mlr-urlsession");
-                run_url_task(t);
-            }).detach();
+            start_url_task(t);
         });
         M(task, "cancel", +[](UrlTaskObj* t, SEL) {
             if (!t) return;
