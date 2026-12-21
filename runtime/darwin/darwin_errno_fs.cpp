@@ -438,6 +438,7 @@ void convert_stat(const struct stat& st, DarwinStat* out) {
 
 struct DarwinDirWrapper {
     DIR* host_dir = nullptr;
+    int game_fd = -1;  // fdopendir: the game's descriptor, which dirfd() answers and closedir() closes
     // A folder of the game's bundle: its entries come from the table; host_dir is opened only for dirfd().
     BundleFolderPtr table;
     size_t table_pos = 0;
@@ -2321,29 +2322,31 @@ extern "C" int darwin_fcntl(int fd, int cmd, ...) {
     return darwin_fcntl_arg(fd, cmd, arg);
 }
 
-extern "C" void* darwin_opendir(const char* name) {
-    std::string mapped = remap_darwin_path(name);
+namespace {
+// A stream over the folder `mapped` (a host path). The bundle's table, a network game's overlay and virtual entries
+// come from the path; `d` reads the folder itself (nullptr: opened from the path). nullptr when neither is there.
+DarwinDirWrapper* open_dir_stream(std::string mapped, DIR* d) {
     // A network game's folder: the mirror's listing, plus what only its overlay has, minus what the game deleted.
     vfs::DirPlan plan;
     const bool merged = vfs::active() && vfs::plan_dir(mapped, plan);
-    if (merged) mapped = plan.primary;
+    if (merged) {
+        // A descriptor's own stream stays when the overlay's folder is gone: a deleted folder lists empty.
+        DIR* primary = ::opendir(plan.primary.c_str());
+        if (primary || !d) {
+            if (d) ::closedir(d);
+            d = primary;
+            mapped = plan.primary;
+            if (!d) return nullptr;
+        }
+    }
     BundleFolderPtr table;
     if (!merged) {
         std::string folder = mapped;
         while (folder.size() > 1 && folder.back() == '/') folder.pop_back();
         if (bundle_lookup(folder, nullptr) == InBundle::Present) table = bundle_folder(folder);
     }
-    DIR* d = table ? nullptr : ::opendir(mapped.c_str());
-    if (!d && !table) {
-        sync_darwin_errno_from_host();
-        if (is_nonempty_path(name)) {
-            MLR_LOGW(kTag, "opendir failed: '%s' -> '%s' (errno=%d)", name, mapped.c_str(), errno);
-        }
-        return nullptr;
-    }
-    if (log_first_time(("opendir:" + mapped).c_str())) {
-        MLR_LOGI(kTag, "opendir ok: '%s' (logged once per path)", mapped.c_str());
-    }
+    if (!d && !table) d = ::opendir(mapped.c_str());
+    if (!d && !table) return nullptr;
     auto* wrap = new DarwinDirWrapper();
     wrap->host_dir = d;
     wrap->table = std::move(table);
@@ -2372,6 +2375,48 @@ extern "C" void* darwin_opendir(const char* name) {
             break;
         }
     }
+    return wrap;
+}
+}  // namespace
+
+extern "C" void* darwin_opendir(const char* name) {
+    const std::string mapped = remap_darwin_path(name);
+    DarwinDirWrapper* wrap = open_dir_stream(mapped, nullptr);
+    if (!wrap) {
+        sync_darwin_errno_from_host();
+        if (is_nonempty_path(name)) {
+            MLR_LOGW(kTag, "opendir failed: '%s' -> '%s' (errno=%d)", name, mapped.c_str(), errno);
+        }
+        return nullptr;
+    }
+    if (log_first_time(("opendir:" + wrap->host_path).c_str())) {
+        MLR_LOGI(kTag, "opendir ok: '%s' (logged once per path)", wrap->host_path.c_str());
+    }
+    return wrap;
+}
+
+// fdopendir: the stream reads the folder through a copy of the descriptor (a deleted folder lists empty, as on
+// Darwin), and lists the bundle's table or a network game's overlay as opendir does on the descriptor's path. The
+// game's descriptor stays its own number: dirfd() answers it and closedir() closes it.
+extern "C" void* darwin_fdopendir(int fd) {
+    struct stat st {};
+    if (::fstat(fd, &st) != 0) {
+        sync_darwin_errno_from_host();
+        return nullptr;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        g_darwin_errno = kDarwinENOTDIR;
+        return nullptr;
+    }
+    const int own = ::dup(fd);
+    DIR* d = own >= 0 ? ::fdopendir(own) : nullptr;
+    if (!d) {
+        sync_darwin_errno_from_host();
+        if (own >= 0) ::close(own);
+        return nullptr;
+    }
+    DarwinDirWrapper* wrap = open_dir_stream(fd_host_path(fd), d);  // never null when given a stream
+    wrap->game_fd = fd;
     return wrap;
 }
 
@@ -2467,8 +2512,9 @@ extern "C" int darwin_closedir(void* raw_dir) {
     if (!wrap) return -1;
     if (wrap->record) log_dir_listing(*wrap);
     int r = wrap->host_dir ? ::closedir(wrap->host_dir) : 0;
-    delete wrap;
     if (r < 0) sync_darwin_errno_from_host();
+    if (wrap->game_fd >= 0 && darwin_close(wrap->game_fd) < 0) r = -1;
+    delete wrap;
     return r;
 }
 
@@ -2512,6 +2558,7 @@ extern "C" int darwin_alphasort(const DarwinDirent** a, const DarwinDirent** b) 
 
 extern "C" int darwin_dirfd(void* raw_dir) {
     auto* wrap = static_cast<DarwinDirWrapper*>(raw_dir);
+    if (wrap && wrap->game_fd >= 0) return wrap->game_fd;
     if (wrap && !wrap->host_dir && wrap->table) wrap->host_dir = ::opendir(wrap->host_path.c_str());
     if (!wrap || !wrap->host_dir) {
         g_darwin_errno = kDarwinEBADF;

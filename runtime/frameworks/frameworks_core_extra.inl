@@ -2973,18 +2973,6 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
     // --- Palworld (UE 5, 0.1.64 logs 170157 / 170241): selectors met at start ----------------------------------------
     // +[NSThread isMultiThreaded]: the game has started threads long before anyone asks.
     CM(cls_or_new("NSThread", nsobj), "isMultiThreaded", +[](ObjcClass*, SEL) -> bool { return true; });
-    // -[NSURL getResourceValue:forKey:error:] (FMacPlatformApplicationMisc::PreInit; an NSURL is an NSString here): no
-    // resource values are known, answered as Foundation does for a key it cannot read: NO, value nil.
-    M(g_cls_nsstring, "getResourceValue:forKey:error:", +[](void*, SEL, void** value, void* key, void** error) -> bool {
-        if (value) *value = nullptr;
-        if (error) *error = nullptr;
-        static std::atomic<uint32_t> s_log{0};
-        if (s_log.fetch_add(1, std::memory_order_relaxed) < 4) {
-            MLR_LOGI(kTag, "NSURL getResourceValue:forKey: %s -> NO (resource values are not provided)",
-                     cf_string_utf8(key).c_str());
-        }
-        return false;
-    });
     // The menu bar (FMacMenu / FCocoaMenu, Control's app.dylib builds the application menu with
     // -initWithTitle:action:keyEquivalent: and -addItem: on -[NSApp mainMenu]). Android shows no menu bar, but the
     // objects are real: an item keeps its title, action, target, key equivalent, tag, state and submenu, a menu its

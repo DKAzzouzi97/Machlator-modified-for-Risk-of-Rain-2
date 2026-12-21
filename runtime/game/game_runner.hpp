@@ -65,7 +65,7 @@ struct RunnerConfig {
     bool hdr_output = false;
     // Game setting "Mac's network address" (games from the Mac App Store, empty by default): the en0 address of the Mac
     // the game was downloaded on, "aa:bb:cc:dd:ee:ff". The game checks its App Store receipt against it
-    // (frameworks::set_mac_address); empty = no en0.
+    // (frameworks::set_mac_address); empty = no en0 in IOKit.
     std::string mac_address;
     // Game setting "The game's own controller support" (off by default): a game whose Mac program contains controller
     // support that its Mac build does not offer gets it connected to the runtime's virtual controller, in memory

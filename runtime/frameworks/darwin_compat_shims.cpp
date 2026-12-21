@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -76,6 +77,7 @@ extern "C" void darwin_Block_release(void* blk);
 extern "C" void darwin_dispatch_async_f(void* queue, void* context, void (*fn)(void*));
 extern "C" void* darwin_dispatch_get_global_queue(long identifier, unsigned long flags);
 extern "C" void darwin_note_vm_allocate(void* p, size_t len, const void* caller);  // darwin_memory.cpp
+extern "C" void darwin_set_en0_address(const uint8_t* address);                      // darwin_sysctl_env.cpp
 extern "C" void darwin_note_vm_deallocate(void* p, size_t len);
 extern "C" int darwin_mprotect(void* addr, size_t len, int prot);
 extern "C" void darwin_os_unfair_lock_lock_with_flags(uint32_t* lock, uint32_t options);
@@ -2526,24 +2528,36 @@ objc::SEL compat_ns_selector_from_string(void* str) {
 }
 void (*g_uncaught_handler)(void*) = nullptr;
 void compat_ns_set_uncaught_exception_handler(void (*fn)(void*)) { g_uncaught_handler = fn; }
-// NSSearchPathForDirectoriesInDomains(directory, domainMask, expandTilde): the user domain under HOME.
-void* compat_ns_search_path(uint64_t dir, uint64_t, bool) {
+// The user-domain folder of an NSSearchPathDirectory, under HOME.
+std::string user_search_dir(uint64_t dir) {
     const std::string home = home_dir();
-    std::string path;
     switch (dir) {
-        case 5: path = home + "/Library"; break;                          // NSLibraryDirectory
-        case 9: path = home + "/Documents"; break;                        // NSDocumentDirectory
-        case 12: path = home + "/Desktop"; break;                         // NSDesktopDirectory
-        case 13: path = home + "/Library/Caches"; break;                  // NSCachesDirectory
-        case 14: path = home + "/Library/Application Support"; break;     // NSApplicationSupportDirectory
-        case 15: path = home + "/Downloads"; break;                       // NSDownloadsDirectory
-        case 99: path = home + "/Library/Caches/TemporaryItems"; break;  // NSItemReplacementDirectory
+        case 5: return home + "/Library";                          // NSLibraryDirectory
+        case 9: return home + "/Documents";                        // NSDocumentDirectory
+        case 12: return home + "/Desktop";                         // NSDesktopDirectory
+        case 13: return home + "/Library/Caches";                  // NSCachesDirectory
+        case 14: return home + "/Library/Application Support";     // NSApplicationSupportDirectory
+        case 15: return home + "/Downloads";                       // NSDownloadsDirectory
+        case 99: return home + "/Library/Caches/TemporaryItems";  // NSItemReplacementDirectory
         default:
             MLR_LOGW(kTag, "NSSearchPathForDirectoriesInDomains(%llu): not mapped, answers HOME",
                      static_cast<unsigned long long>(dir));
-            path = home;
+            return home;
     }
-    return make_array({cf_make_string(path)});
+}
+// NSSearchPathForDirectoriesInDomains(directory, domainMask, expandTilde): the user domain under HOME.
+void* compat_ns_search_path(uint64_t dir, uint64_t, bool) { return make_array({cf_make_string(user_search_dir(dir))}); }
+// The user-domain folder of a Folder Manager type (FSFindFolder), empty for a type not known here.
+std::string folder_type_path(uint32_t type) {
+    switch (type) {
+        case 0x61737570: return user_search_dir(14);                 // 'asup'
+        case 0x63616368: return user_search_dir(13);                 // 'cach'
+        case 0x646c6962: return user_search_dir(5);                  // 'dlib'
+        case 0x646f6373: return user_search_dir(9);                  // 'docs'
+        case 0x6465736b: return user_search_dir(12);                 // 'desk'
+        case 0x70726566: return home_dir() + "/Library/Preferences";  // 'pref'
+        default: return {};
+    }
 }
 void compat_ns_accessibility_noop(void*, void*) {}
 void compat_ns_accessibility_noop3(void*, void*, void*) {}
@@ -4159,6 +4173,22 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         std::memcpy(buf, s.c_str(), s.size() + 1);
         return 1;
     });
+    // CFURLCopyLastPathComponent / CFURLCopyResourcePropertyForKey: NSURL's own answers, retained for "Copy" (Astral
+    // Ascent's Chowdren runtime lists its folders with them; it crashed on the unresolved stubs' NULL).
+    reg("CoreFoundation", "_CFURLCopyLastPathComponent", +[](void* url) -> void* {
+        void* out = url ? msg(url, "lastPathComponent") : nullptr;
+        if (out) objc::retain_object(static_cast<objc::ObjcObject*>(out));  // "Copy": the caller releases
+        return out;
+    });
+    reg("CoreFoundation", "_CFURLCopyResourcePropertyForKey",
+        +[](void* url, void* key, void** value, void** error) -> uint8_t {
+            if (value) *value = nullptr;
+            if (!url || !key || !value) return 0;
+            // NO only for a missing file; an unavailable property is true with a NULL value, as on macOS.
+            if (!msg<bool>(url, "getResourceValue:forKey:error:", value, key, error)) return 0;
+            if (*value) objc::retain_object(static_cast<objc::ObjcObject*>(*value));  // "Copy": the caller releases
+            return 1;
+        });
     reg("CoreFoundation", "_CFBundleCopyPrivateFrameworksURL", +[](void*) -> void* {
         void* url = path_to_url(cf_make_string(bundle_dir() + "/Contents/Frameworks"));
         if (url) objc::retain_object(static_cast<objc::ObjcObject*>(url));
@@ -4199,6 +4229,42 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
             }
         }
         if (response) *response = v;
+        return 0;
+    });
+    // FSFindFolder / FSRefMakePath (CoreServices): the user's folders under HOME for every domain, made if missing
+    // (Astral Ascent's Chowdren runtime finds its save folder with them; unresolved, its saves went under /). The
+    // 80-byte FSRef holds a tag and the folder type, not the path.
+    static constexpr uint32_t kFolderRefTag = 0x4d4c5266;  // 'MLRf'
+    reg("CoreServices", "_FSFindFolder", +[](int16_t, uint32_t type, uint8_t, uint8_t* ref) -> int32_t {
+        if (!ref) return -50;  // paramErr
+        const std::string path = folder_type_path(type);
+        if (path.empty()) {
+            const char t[5] = {static_cast<char>(type >> 24), static_cast<char>(type >> 16),
+                               static_cast<char>(type >> 8), static_cast<char>(type), 0};
+            log_once((std::string("FSFindFolder '") + t + "'").c_str(), __builtin_return_address(0),
+                     "folder type not known here: fnfErr");
+            return -43;  // fnfErr
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(path, ec);
+        std::memset(ref, 0, 80);
+        std::memcpy(ref, &kFolderRefTag, 4);
+        std::memcpy(ref + 4, &type, 4);
+        return 0;
+    });
+    reg("CoreServices", "_FSRefMakePath", +[](const uint8_t* ref, char* path, uint32_t max) -> int32_t {
+        uint32_t tag = 0, type = 0;
+        if (ref) {
+            std::memcpy(&tag, ref, 4);
+            std::memcpy(&type, ref + 4, 4);
+        }
+        if (!path || tag != kFolderRefTag) {
+            log_once("FSRefMakePath", __builtin_return_address(0), "not an FSRef made by FSFindFolder: paramErr");
+            return -50;  // paramErr
+        }
+        const std::string p = folder_type_path(type);
+        if (p.size() >= max) return -2110;  // pathTooLongErr
+        std::memcpy(path, p.c_str(), p.size() + 1);
         return 0;
     });
     reg("CoreGraphics", "_CGRectGetHeight", +[](double, double, double, double h) -> double { return h < 0 ? -h : h; });
@@ -4647,7 +4713,6 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         set_errno_darwin(10);  // ECHILD: there are no children
         return -1;
     });
-    reg(sys, "_if_nametoindex", +[](const char* name) -> unsigned { return ::if_nametoindex(name); });
     reg(sys, "_inet_aton", +[](const char* text, in_addr* out) -> int { return ::inet_aton(text, out); });
     // Android has no /etc/protocols: Bionic's getprotobyname returns NULL for every name, and libwebsockets (EOS SDK)
     // reads ->p_proto of getprotobyname("tcp") unchecked (0.2.20 Palworld: SIGSEGV at 0x10 on 'LibwebsocketsTh').
@@ -5771,14 +5836,18 @@ bool set_mac_address(const std::string& text) {
     }
     std::lock_guard<std::mutex> lock(g_mac_mtx);
     g_mac_set = false;
+    darwin_set_en0_address(nullptr);
     if (text.empty()) return true;
     if (hex.size() != 12) {
-        MLR_LOGW(kTag, "Mac network address from the launcher (%zu characters) is not six bytes (aa:bb:cc:dd:ee:ff): no en0",
+        MLR_LOGW(kTag,
+                 "Mac network address from the launcher (%zu characters) is not six bytes (aa:bb:cc:dd:ee:ff): "
+                 "no IOKit en0",
                  text.size());
         return false;
     }
     for (int i = 0; i < 6; ++i) g_mac_address[i] = static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
     g_mac_set = true;
+    darwin_set_en0_address(g_mac_address);
     MLR_LOGI(kTag, "Mac network address from the launcher: en0 %02x:%02x:**:**:**:%02x (for Mac App Store receipt checks)",
              g_mac_address[0], g_mac_address[1], g_mac_address[5]);
     return true;

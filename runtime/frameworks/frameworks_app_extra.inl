@@ -657,7 +657,6 @@ std::unordered_set<const void*> g_windows_to_show;               // made, not on
 // A window of a storyboard comes on screen: its content's controller hears that its view appears, not before.
 void window_shown(void* w) {
     if (!g_windows_to_show.erase(w)) return;
-    fw_msg<void>(w, "setIsVisible:", true);
     void* c = fw_msg(w, "contentViewController");
     fw_msg<void>(c, "viewWillAppear");
     fw_msg<void>(c, "viewDidAppear");
@@ -719,7 +718,6 @@ void* new_controller(Storyboard* sb, const std::string& id, int depth = 0) {
                      NSRect{0.0, 0.0, view_w(), view_h()}, kTitledClosableResizable, uint64_t{2}, false);
     fw_msg<void>(c, "setWindow:", w);  // the controller keeps it for good, as the window is on screen for the whole run
     g_window_controller[w] = c;
-    fw_msg<void>(w, "setIsVisible:", false);
     g_windows_to_show.insert(w);
     void* inner = nullptr;
     for (const std::string& s : strings) {  // a nib of its own

@@ -66,6 +66,7 @@ extern "C" ssize_t darwin_read(int fd, void* buf, size_t n);
 extern "C" int darwin_pthread_attr_set_qos_class_np(DarwinPthreadAttr* attr, int qos, int rel);
 extern "C" int darwin_pthread_create(pthread_t* thread, const DarwinPthreadAttr* attr, void* (*start)(void*), void* arg);
 extern "C" int darwin_pthread_get_qos_class_np(pthread_t thr, int* qos, int* rel);
+extern "C" unsigned darwin_if_nametoindex(const char* name);  // darwin_sysctl_env.cpp
 extern "C" void darwin_qos_note_main_thread();
 }  // namespace machlator::darwin
 
@@ -2360,14 +2361,6 @@ struct DarwinIfaddrs {
     void* ifa_dst;  // ifa_dstaddr / ifa_broadaddr (a macro name in Bionic's ifaddrs.h)
     void* ifa_data_;
 };
-struct DarwinIfData {
-    uint8_t ifi_type, ifi_typelen, ifi_physical, ifi_addrlen, ifi_hdrlen, ifi_recvquota, ifi_xmitquota, ifi_unused1;
-    uint32_t ifi_mtu, ifi_metric, ifi_baudrate, ifi_ipackets, ifi_ierrors, ifi_opackets, ifi_oerrors, ifi_collisions,
-        ifi_ibytes, ifi_obytes, ifi_imcasts, ifi_omcasts, ifi_iqdrops, ifi_noproto, ifi_recvtiming, ifi_xmittiming;
-    int32_t ifi_lastchange_sec, ifi_lastchange_usec;
-    uint32_t ifi_unused2, ifi_hwassist, ifi_reserved1, ifi_reserved2;
-};
-static_assert(sizeof(DarwinIfData) == 96);
 
 size_t darwin_sockaddr_size(const sockaddr* sa) {
     if (!sa) return 0;
@@ -3524,6 +3517,7 @@ void register_libsystem_ext(loader::SymbolResolver& resolver) {
     // Network
     reg(sys, "_getifaddrs", &getifaddrs_impl);
     reg(sys, "_freeifaddrs", &freeifaddrs_impl);
+    reg(sys, "_if_nametoindex", &darwin_if_nametoindex);
     reg(sys, "_sendmsg", &sendmsg_impl);
     reg(sys, "_recvmsg", &recvmsg_impl);
     reg(sys, "_socket", &socket_impl);

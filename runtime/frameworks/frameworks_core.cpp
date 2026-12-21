@@ -1221,6 +1221,14 @@ void window_drop_reference(void* w) {
     objc::release_object(static_cast<objc::ObjcObject*>(w));
 }
 
+// On screen: ordered front or made visible, and not ordered out, closed or made invisible since. A new window is not
+// visible. SDL 2 and 3 do not show a window that says it is visible, so it never became key: Fields of Mistria had no
+// input focus, paused and took no input.
+bool window_is_shown(void* w) {
+    std::lock_guard lock(g_shown_windows_mtx);
+    return std::find(g_shown_windows.begin(), g_shown_windows.end(), w) != g_shown_windows.end();
+}
+
 // The window key events belong to (-[NSEvent window]): the key window, else the one about to become key, else the
 // main window, else `fallback` (the last window created).
 void* event_window(void* fallback) {
@@ -2299,6 +2307,8 @@ void show_initial_controller(const std::string& storyboard_dir);
 // A window is ordered to the front: one of a storyboard tells its content's controller so (there too).
 void window_shown(void* window);
 bool window_waits_to_show(const void* window);
+// Builds a NIBArchive main nib that has a view of the game's class (frameworks_controls.inl).
+void load_main_nib(const std::string& nib);
 
 int ns_application_main(int argc, const char** argv) {
     (void)argv;  // the program arguments are already the runtime's (darwin_set_program_args, _NSGetArgv)
@@ -2328,6 +2338,9 @@ int ns_application_main(int argc, const char** argv) {
     // per controller. The delegate is looked for in all of them, like in a nib.
     const std::string storyboard_dir = storyboard.empty() ? std::string() : find_ui_resource(storyboard + ".storyboardc");
     const bool plist_unread = principal.empty() && nib.empty() && storyboard.empty();
+    // A NIBArchive main nib with a view of the game's class is built like a view controller's nib. Its "delegate"
+    // connection sets NSApp's delegate, as AppKit does; without one the class scan below looks for it.
+    if (!nib.empty()) load_main_nib(find_ui_resource(nib + ".nib"));
     if (!g_app_delegate && (!nib.empty() || !storyboard.empty() || plist_unread)) {
         // <name>.nib is a file, or a folder with keyedobjects*.nib; looked for in Resources and the usual .lproj.
         std::vector<std::string> files;
@@ -4799,7 +4812,6 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
             void* first_responder = nullptr;
             uint64_t style_mask = 0;
             uint64_t collection_behavior = 0;
-            bool visible = true;
             bool opaque = true;  // AppKit's default
         };
         struct ViewState {
@@ -4974,10 +4986,6 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
     }));
     objc::register_method(g_cls_nswindow, "setIsVisible:", reinterpret_cast<objc::IMP>(+[](objc::ObjcObject* w, objc::SEL, bool v) {
         if (!w) return;
-        {
-            std::lock_guard lock(AppKitState::mtx());
-            AppKitState::windows()[w].visible = v;
-        }
         if (v) {
             g_window_closed_ms.store(0, std::memory_order_release);
             window_shown(w);
@@ -4987,9 +4995,7 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
         }
     }));
     objc::register_method(g_cls_nswindow, "isVisible", reinterpret_cast<objc::IMP>(+[](objc::ObjcObject* w, objc::SEL) -> bool {
-        if (!w) return true;
-        std::lock_guard lock(AppKitState::mtx());
-        return AppKitState::windows()[w].visible;
+        return window_is_shown(w);
     }));
     objc::register_method(g_cls_nswindow, "makeFirstResponder:", reinterpret_cast<objc::IMP>(+[](objc::ObjcObject* w, objc::SEL, void* r) -> bool {
         if (w) { std::lock_guard lock(AppKitState::mtx()); AppKitState::windows()[w].first_responder = r; }
