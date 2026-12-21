@@ -805,6 +805,8 @@ class LibraryActivity : Activity() {
         val col = gamesBody
         col.removeAllViews()
         val count = games.size
+        // Installations (from a store, from a disk image) and deletions at work: cards of their own among the games (pendingCard).
+        val pending = if (::downloads.isInitialized) pendingItems() else emptyList()
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -817,7 +819,8 @@ class LibraryActivity : Activity() {
         val asList = prefs().getBoolean(KEY_LIBRARY_LIST, false)
         head.addView(ui.screenTitle(str(R.string.library), subtitle, compact = wide),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        if (count > 0) {
+        // Also while the first game is still being installed: the empty library's own "Add game" is not shown then.
+        if (count > 0 || pending.isNotEmpty()) {
             // Cards or a list: the button shows the view a tap switches to.
             head.addView(ui.iconButton(if (asList) Icon.GAMES else Icon.LIST, Ui.TEXT) {
                 prefs().edit().putBoolean(KEY_LIBRARY_LIST, !asList).apply()
@@ -836,8 +839,6 @@ class LibraryActivity : Activity() {
         }
         col.addView(head)
         col.addView(spacer(if (wide) 10 else 18))
-        // Installations (from a store, from a disk image) and deletions at work: cards of their own among the games (pendingCard).
-        val pending = if (::downloads.isInitialized) pendingItems() else emptyList()
         pendingViews.clear()
         pendingShown = pendingSignature(pending)
         removalsShown = GameRemoval.jobs.size
