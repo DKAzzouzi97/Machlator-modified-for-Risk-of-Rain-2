@@ -1,4 +1,4 @@
-// Optional integration test with Tiny Glade's installed layout. No game files are copied.
+// Optional integration test with Tiny Glade's installed layout and the defaults of its profile. No game files are copied.
 // Link with libmachlator.so as in tests/test_darwin/guest_compat.cpp. Pass the game's working directory.
 #include <cstdio>
 #include <cstdlib>
@@ -67,10 +67,14 @@ int main(int argc, char** argv) {
     auto value = method<Analog (*)(void*, uint64_t, uint64_t)>("GetAnalogActionData");
     auto button = method<Digital (*)(void*, uint64_t, uint64_t)>("GetDigitalActionData");
 
-    set_app_identity("test.other", "other");
-    check(init(self, true) && !set(self, "GameControls"), "no automatic layout for unrelated bundles");
+    check(init(self, true) && !set(self, "GameControls"), "no automatic layout without a profile's defaults");
     shutdown(self);
-    set_app_identity("games.pouncelight.tinyglade", "tiny-glade");
+    // What runtime/profiles/tinyglade sets in its prepare().
+    SteamInputDefaults d;
+    d.manifest = "assets/steam-controller/steam_input_manifest.vdf";
+    d.screen_y_actions = {"CameraPan"};
+    d.trigger_click_sets = {"Menu"};
+    set_steam_input_defaults(d);
     check(init(self, true), "SteamInput006 Init");
     uint64_t pads[16]{};
     check(connected(self, pads) == 1, "detect the pad without an explicit manifest call");

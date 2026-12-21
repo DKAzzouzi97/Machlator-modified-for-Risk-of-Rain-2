@@ -52,15 +52,19 @@ std::mutex g_mtx;  // everything below
 si::Layout g_layout;
 si::Evaluator g_eval;
 
-// Tiny Glade ships a Steam manifest but relies on the client to load it. Its right stick is an
-// absolute_mouse action with os_mouse=1. Feed the guest mouse without drawing a second pointer.
-constexpr const char* kTinyGlade = "games.pouncelight.tinyglade";
+// From the game's profile (set_steam_input_defaults): what the Steam client would know of the game.
+SteamInputDefaults g_defaults;
+// The OS mouse under the layout. An analog action the manifest marks "input_mode" "absolute_mouse" with "os_mouse" "1"
+// is one Steam moves the pointer with, and the game reads the same motion as absolute mouse deltas; the guest mouse is
+// moved, so no second pointer is drawn (Tiny Glade's right stick). The two lists below come from the profile.
 struct {
-    int cursor = -1, pan = -1, menu = -1;
+    std::vector<int> cursor;      // analog actions that move the mouse
+    std::vector<int> screen_y;    // analog actions read with down positive
+    std::vector<int> click_sets;  // action sets whose triggers are the primary mouse button
     int64_t last_frame = 0;
-    float dx = 0, dy = 0;
-    bool pressed = false;
-} g_tiny;
+    float dx = 0, dy = 0;         // the last frame's step, as the cursor actions report it
+    bool pressed = false;         // the primary mouse button, as a trigger holds it
+} g_mouse;
 bool g_loaded = false, g_connected = false, g_layout_told = false;
 int64_t g_connected_ns = 0;
 std::vector<Callback> g_callbacks;
@@ -116,6 +120,7 @@ void refresh_locked() {
     p.rt = st.rt;
     g_eval.feed(p, now);
 }
+bool has(const std::vector<int>& v, int i) { return i >= 0 && std::find(v.begin(), v.end(), i) != v.end(); }
 bool is_pad(uint64_t h) { return h == kController || h == kAllControllers; }
 int index_of_handle(uint64_t h) { return h == 0 || h > 1'000'000 ? -1 : static_cast<int>(h) - 1; }
 uint64_t handle_of_index(int i) { return static_cast<uint64_t>(i + 1); }
@@ -136,6 +141,45 @@ struct MotionData {
     float v[10];
 };
 
+// The analog actions of a manifest that move the OS mouse, in every action set and layer.
+std::vector<std::string> os_mouse_actions(const std::string& manifest) {
+    std::vector<std::string> out;
+    si::KeyValue root;
+    if (!si::KeyValueParser::parse(manifest, root)) return out;
+    for (const si::KeyValue& top : root.children) {
+        for (const char* kind : {"actions", "action_layers"}) {
+            const si::KeyValue* all = top.find(kind);
+            if (!all) continue;
+            for (const si::KeyValue& set : all->children) {
+                const si::KeyValue* sticks = set.find("StickPadGyro");
+                if (!sticks) continue;
+                for (const si::KeyValue& a : sticks->children) {
+                    if (a.block && si::lower(a.text("input_mode")) == "absolute_mouse" && a.text("os_mouse") == "1") {
+                        out.push_back(a.key);
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// g_mtx held: action and set names to indices of the loaded layout; names it does not have are left out.
+std::vector<int> analog_indices(const std::vector<std::string>& names) {
+    std::vector<int> out;
+    for (const std::string& n : names) {
+        if (const int i = si::Layout::index_of(g_layout.analog, n); i >= 0) out.push_back(i);
+    }
+    return out;
+}
+std::vector<int> set_indices(const std::vector<std::string>& names) {
+    std::vector<int> out;
+    for (const std::string& n : names) {
+        if (const int i = g_layout.set_index(n); i >= 0) out.push_back(i);
+    }
+    return out;
+}
+
 // --- The methods, in the order of ISteamInput (SteamInput006) -------------------------------------------------------
 bool load_manifest(const char* path, bool fallback) {
     if (!path || !*path) return false;
@@ -144,17 +188,7 @@ bool load_manifest(const char* path, bool fallback) {
         MLR_LOGW(kTag, "Steam Input: the game's action manifest cannot be read: %s", path);
         return false;
     }
-    bool os_mouse = false;
-    if (app_bundle_id() == kTinyGlade) {
-        si::KeyValue root;
-        if (si::KeyValueParser::parse(text, root)) {
-            const auto* node = &root.children.front();
-            for (const char* key : {"actions", "GameControls", "StickPadGyro", "cursor_move"}) {
-                node = node ? node->find(key) : nullptr;
-            }
-            os_mouse = node && node->text("os_mouse") == "1" && node->text("input_mode") == "absolute_mouse";
-        }
-    }
+    const std::vector<std::string> cursor_names = os_mouse_actions(text);
     std::string file = si::layout_path_from_manifest(text);
     if (file.empty()) {
         MLR_LOGW(kTag, "Steam Input: the action manifest names no layout for a pad: %s", path);
@@ -182,12 +216,18 @@ bool load_manifest(const char* path, bool fallback) {
         if (fallback && g_loaded) return true;  // never replace an explicit layout
         g_layout = std::move(l);
         g_eval.set_layout(&g_layout);
-        release = g_tiny.pressed;
-        g_tiny = {};
-        if (os_mouse) {
-            g_tiny.cursor = si::Layout::index_of(g_layout.analog, "cursor_move");
-            g_tiny.pan = si::Layout::index_of(g_layout.analog, "CameraPan");
-            g_tiny.menu = g_layout.set_index("Menu");
+        release = g_mouse.pressed;
+        g_mouse = {};
+        g_mouse.cursor = analog_indices(cursor_names);
+        g_mouse.screen_y = analog_indices(g_defaults.screen_y_actions);
+        g_mouse.click_sets = set_indices(g_defaults.trigger_click_sets);
+        for (const int i : g_mouse.cursor) {
+            MLR_LOGI(kTag, "Steam Input: '%s' moves the mouse (absolute_mouse with os_mouse in the manifest)",
+                     g_layout.analog[i].c_str());
+        }
+        if (!g_mouse.screen_y.empty() || !g_mouse.click_sets.empty()) {
+            MLR_LOGI(kTag, "Steam Input: from the game's profile: %zu analog actions read with down positive, %zu action sets "
+                     "with the triggers as the mouse button", g_mouse.screen_y.size(), g_mouse.click_sets.size());
         }
         g_was_down.assign(g_layout.digital.size(), 0);
         g_loaded = true;
@@ -201,13 +241,14 @@ bool in_set_manifest(void*, const char* path) { return load_manifest(path, false
 
 bool in_init(void*, bool explicit_frames) {
     MLR_LOGI(kTag, "Steam Input: Init(%s)", explicit_frames ? "the game runs the frames" : "with the callbacks");
-    if (app_bundle_id() == kTinyGlade) {
-        {
-            std::lock_guard lock(g_mtx);
-            if (g_loaded) return true;
-        }
-        load_manifest("assets/steam-controller/steam_input_manifest.vdf", true);
+    std::string manifest;
+    {
+        std::lock_guard lock(g_mtx);
+        if (g_loaded || g_defaults.manifest.empty()) return true;
+        manifest = g_defaults.manifest;
     }
+    MLR_LOGI(kTag, "Steam Input: no action manifest from the game yet; the one its profile names: %s", manifest.c_str());
+    load_manifest(manifest.c_str(), true);
     return true;
 }
 
@@ -215,9 +256,9 @@ bool in_shutdown(void*) {
     bool release;
     {
         std::lock_guard lock(g_mtx);
-        release = std::exchange(g_tiny.pressed, false);
-        g_tiny.last_frame = 0;
-        g_tiny.dx = g_tiny.dy = 0;
+        release = std::exchange(g_mouse.pressed, false);
+        g_mouse.last_frame = 0;
+        g_mouse.dx = g_mouse.dy = 0;
     }
     if (release) push_mouse_button(kMouseLeft, false);
     return true;
@@ -228,27 +269,31 @@ void in_run_frame(void*, bool) {
     bool press = false, change = false;
     {
         std::lock_guard lock(g_mtx);
-        if (g_tiny.cursor < 0) return;
-        g_tiny.dx = g_tiny.dy = 0;
+        if (g_mouse.cursor.empty() && g_mouse.click_sets.empty()) return;
+        g_mouse.dx = g_mouse.dy = 0;
         const int64_t now = now_ns();
-        const int64_t prev = std::exchange(g_tiny.last_frame, now);
+        const int64_t prev = std::exchange(g_mouse.last_frame, now);
         refresh_locked();
         if (!g_connected) return;
-        const auto axis = g_eval.analog(g_tiny.cursor);
-        if (prev && axis.bound && (axis.x || axis.y)) {
-            // Pixel deltas per input frame. Cap the step after a pause and slow small stick motions.
-            const float dt = std::clamp((now - prev) * 1.0e-9f, 0.0f, 0.075f);
-            const float speed = get_display_config().height * (0.18f + 0.95f * std::hypot(axis.x, axis.y)) * dt;
-            dx = g_tiny.dx = axis.x * speed;
-            dy = g_tiny.dy = -axis.y * speed;
+        for (const int c : g_mouse.cursor) {  // the first one the active set and layers bind
+            const auto axis = g_eval.analog(c);
+            if (!axis.bound) continue;
+            if (prev && (axis.x || axis.y)) {
+                // Pixel deltas per input frame. Cap the step after a pause and slow small stick motions.
+                const float dt = std::clamp((now - prev) * 1.0e-9f, 0.0f, 0.075f);
+                const float speed = get_display_config().height * (0.18f + 0.95f * std::hypot(axis.x, axis.y)) * dt;
+                dx = g_mouse.dx = axis.x * speed;
+                dy = g_mouse.dy = -axis.y * speed;
+            }
+            break;
         }
-        // Both menu triggers are mouse clicks. In GameControls the layout supplies distinct digital actions.
-        if (g_tiny.menu >= 0 && g_eval.active_set() == g_tiny.menu) {
+        // In such a set both triggers are the mouse button; in the others the layout gives them actions of their own.
+        if (has(g_mouse.click_sets, g_eval.active_set())) {
             const auto pad = current_virtual_gamepad_state();
             press = pad.lt >= si::kTriggerEdge || pad.rt >= si::kTriggerEdge;
         }
-        change = press != g_tiny.pressed;
-        g_tiny.pressed = press;
+        change = press != g_mouse.pressed;
+        g_mouse.pressed = press;
     }
     if (dx || dy) push_mouse_move_relative(dx, dy);
     if (change) push_mouse_button(kMouseLeft, press);
@@ -340,11 +385,11 @@ AnalogData in_analog(void*, uint64_t pad, uint64_t action) {
     if (!g_connected || !is_pad(pad)) return {};
     const int i = index_of_handle(action);
     si::AnalogValue v = g_eval.analog(i);
-    if (v.bound && i == g_tiny.pan) v.y = -v.y;  // CameraPan uses screen coordinates, positive Y down
-    if (v.bound && i == g_tiny.cursor) {
+    if (v.bound && has(g_mouse.screen_y, i)) v.y = -v.y;
+    if (v.bound && has(g_mouse.cursor, i)) {
         v.mode = si::kModeAbsoluteMouse;
-        v.x = g_tiny.dx;
-        v.y = g_tiny.dy;
+        v.x = g_mouse.dx;
+        v.y = g_mouse.dy;
     }
     return {v.mode, v.x, v.y, v.bound};
 }
@@ -494,6 +539,11 @@ void call_back(void* object, void* data) {
 }
 
 }  // namespace
+
+void set_steam_input_defaults(SteamInputDefaults defaults) {
+    std::lock_guard lock(g_mtx);
+    g_defaults = std::move(defaults);
+}
 
 void* steam_input_interface(const char* version) {
     if (!version || std::strcmp(version, "SteamInput006") != 0) return nullptr;
