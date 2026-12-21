@@ -77,8 +77,11 @@ void AirLowering::lower_binop(const AirInst& inst) {
                 const AirInst* d = def_of(vid);
                 if (d && d->rec_code == 20 /* LOAD */ && !d->args.empty()) {
                     const uint32_t ptr = d->args[0];
-                    if (alloca_vars.count(ptr)) {
-                        // Find the most recent store to `ptr` in the same basic block before `d`.
+                    const uint32_t et = ptr < mod.values.size() ? mod.values[ptr].local_alloca_elem_air_type : UINT32_MAX;
+                    if (alloca_vars.count(ptr) && et < mod.types.size() && mod.types[et].kind == AirType::Int) {
+                        // The value of the last store to the scalar `ptr` in the load's own block before it. Any other
+                        // use of `ptr` there (a call given it, a GEP or cast of it, the pointer stored somewhere) may
+                        // write it unseen: then nothing is known.
                         uint32_t found = ~0u;
                         for (const AirInst& prev : mod.insts) {
                             if (&prev == d) break;
@@ -86,16 +89,22 @@ void AirLowering::lower_binop(const AirInst& inst) {
                                 found = ~0u;
                                 continue;
                             }
-                            if ((prev.rec_code == 44 || prev.rec_code == 24) && prev.args.size() >= 2) {
-                                uint32_t p = prev.args[0], v = prev.args[1];
-                                if (p != ptr && v == ptr) std::swap(p, v);
-                                if (p == ptr) found = v;
+                            const bool store = (prev.rec_code == 44 || prev.rec_code == 24) && prev.args.size() >= 2;
+                            if (store && prev.args[0] == ptr && prev.args[1] != ptr) {
+                                found = prev.args[1];
+                            } else if (prev.rec_code != 20 /* LOAD */) {
+                                for (uint32_t a : prev.args) {
+                                    if (a == ptr) found = ~0u;
+                                }
                             }
                         }
                         if (found != ~0u) d = def_of(found);
                     }
                 }
                 if (!d || d->rec_code != 2 /* BINOP */ || d->op_kind != 2 /* MUL */ || d->args.size() < 2) return ~0u;
+                // Exact only when the product cannot wrap: nsw for sdiv, nuw for udiv (LLVM's own rule). Wrapped,
+                // (x * 6) / 6 is not x (udiv of a negative x, or any x past 2^32 / 6).
+                if ((d->binop_flags & (inst.op_kind == 4 /* SDIV */ ? 2u : 1u)) == 0) return ~0u;
                 for (int side = 0; side < 2; ++side) {
                     const uint32_t cv = d->args[side];
                     const uint32_t xv = d->args[1 - side];

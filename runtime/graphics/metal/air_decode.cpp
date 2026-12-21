@@ -1238,6 +1238,7 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                         inst.args.push_back(vt());
                         inst.args.push_back(v());
                         inst.op_kind = lit();
+                        if (pos < ops.size()) inst.binop_flags = static_cast<uint8_t>(lit());
                         inst.explicit_type = type_of(inst.args[0]);
                         break;
                     }

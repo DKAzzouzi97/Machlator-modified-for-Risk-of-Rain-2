@@ -2199,6 +2199,11 @@ bool init_vulkan(const RunnerConfig& cfg, const MarkerSettings& m, const gfx::vk
     if ((cfg.ab_flags & RunnerConfig::kExpNoUboCbuffers) != 0) {
         MLR_LOGW(kTag, "Debug switch: constant buffers through device addresses, no push-descriptor UBOs (A/B)");
     }
+    if (const char* lu = std::getenv("MACHLATOR_TURNIP_LOOP_UBO"); lu && std::strcmp(lu, "1") == 0) {
+        vk_ctx.set_turnip_loop_ubo_requested(true);
+        MLR_LOGW(kTag, "Debug switch MACHLATOR_TURNIP_LOOP_UBO: on Turnip, constant buffers a loop indexes as 16-byte "
+                 "vectors are read as push-descriptor UBOs (PR #118)");
+    }
     // A game that draws with Vulkan through MoltenVK: its calls go straight to this device (mvk_direct.hpp), so it is made
     // with what the game expects. robustBufferAccess: such games ask for it, and Apple's GPUs never fault on a bad read.
     // Also for a run that only compiles: its pipelines are for this very device.

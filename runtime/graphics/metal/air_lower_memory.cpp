@@ -282,7 +282,7 @@ uint32_t AirLowering::emit_stage_args_load(uint32_t spv_val_type, uint64_t align
 // `align`: what the AIR load promises for the address of word 0; used only with aligned_word_loads() (Mali), where word
 // k states the largest power of two dividing both it and 4k (at most 16), so the driver may join the words.
 uint32_t AirLowering::emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t root, uint32_t off, uint32_t dyn, bool read_only,
-                                     uint64_t align, bool dyn_align16) {
+                                     uint64_t align, uint32_t dyn_vec4_reach) {
     if (root == 0 || (off & 3u) != 0 || air_t >= mod.types.size()) return 0;
     const uint64_t a0 = aligned_word_loads() ? std::clamp<uint64_t>(align & (~align + 1), 4, 16) : 4;
     auto word_align = [a0](uint32_t k) -> uint32_t {
@@ -312,12 +312,20 @@ uint32_t AirLowering::emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t ro
         if (auto it = ubo_roots.find(root); it != ubo_roots.end()) {
             if (ubo_vec4_layout) {
                 // In selective-UBO mode (uvec4[kUboWords / 4], 16-byte stride):
-                // - Dynamic loads (`dyn != 0`): only when `dyn` is a provable multiple of 4 words (`dyn_align16`),
-                //   `off` is 16-byte aligned, and `words == 4`, emitting one 128-bit `OpLoad<uvec4>` -> `ldc.u.4`.
-                //   Safety: push_ubo_descriptors_locked requires 16-byte buffer-address alignment when binding
-                //   vec4-layout UBOs (Metal setVertexBuffer/setVertexBytes/Unity cbuffers are >= 16-byte aligned).
+                // - Dynamic loads (`dyn != 0`): only when `dyn` is a provable multiple of 4 words whose largest value
+                //   is known (`dyn_vec4_reach`: indices into arrays of known length, none on the pointer itself) and
+                //   the whole reach stays inside the bound window, `off` is 16-byte aligned, and `words == 4`,
+                //   emitting one 128-bit `OpLoad<uvec4>` -> `ldc.u.4`. Anything that may reach past 64 KiB (a
+                //   `constant float4*` indexed as a pointer, a bigger buffer) keeps its PSB load: the block cannot
+                //   see past its window, and the clamp below would silently read the wrong element.
+                //   The block index is delta / 4 (whole vec4s), so the root itself must be 16-byte aligned: the load
+                //   promises it (`align` >= 16, a float4's own alignment): with `off` and `dyn` multiples of 16, its
+                //   address can only be aligned if the root is. A load at align 4 (a packed or raw buffer) keeps PSB.
+                //   push_ubo_descriptors_locked still warns if a bound address breaks that promise.
                 // - Constant-offset loads (`dyn == 0`): stay on the preamble PSB path (already hoisted once per wave).
-                if (dyn != 0 && dyn_align16 && words == 4 && (off & 15u) == 0) {
+                const bool in_window = dyn_vec4_reach != UINT32_MAX &&
+                                       uint64_t{off} + dyn_vec4_reach + 16 <= uint64_t{kUboWords} * 4 - kUboAlign;
+                if (dyn != 0 && in_window && align >= 16 && words == 4 && (off & 15u) == 0) {
                     const uint32_t delta_v4 = spv.alloc_id();
                     spv.emit_op(194 /* OpShiftRightLogical */, {t_u32, delta_v4, it->second.delta, spv.const_u32(2)});
                     const uint32_t dyn_v4 = spv.alloc_id();
@@ -790,11 +798,11 @@ bool AirLowering::is_nonneg(uint32_t vid) {
                     continue;
                 }
                 if ((in.rec_code == 44 || in.rec_code == 24) /* STORE */ && in.args.size() >= 2) {
-                    uint32_t p = in.args[0], val = in.args[1];
-                    if (p < n && !alloca_scalar_ok[p] && val < n && alloca_scalar_ok[val]) std::swap(p, val);
-                    if (p < n && alloca_scalar_ok[p] && val < n) {
+                    // [ptr, val] in every producer (decoder, msl_to_air, rt link). An alloca's own address stored
+                    // somewhere escapes: it falls to the loop below like any other use.
+                    const uint32_t p = in.args[0], val = in.args[1];
+                    if (p < n && alloca_scalar_ok[p] && val < n && !alloca_scalar_ok[val]) {
                         alloca_stores[p].push_back(val);
-                        if (alloca_scalar_ok[val]) alloca_scalar_ok[val] = 0;  // stored as a pointer -> escaped
                         continue;
                     }
                 }
@@ -1694,6 +1702,10 @@ void AirLowering::lower_gep(const AirInst& inst) {
         uint32_t addr = base_has_guard ? mod.values[base_vi].guarded_spv_id : get_val(base_vi);
         uint32_t cur_air_t = inst.explicit_type;
         int64_t const_delta = 0;
+        // The largest byte offset the runtime indices can add while each stays inside its array (selective loop
+        // UBOs, guarded_dyn_vec4_reach); unknown for an index on the pointer itself or into an array without length.
+        uint64_t dyn_reach = 0;
+        bool reach_known = true;
         // Runtime indices with their element strides, emitted after the walk (u64 sum + full guard, or
         // a masked u32 word index off the guarded root).
         std::vector<std::pair<uint32_t, uint64_t>> dyn_terms;
@@ -1710,6 +1722,7 @@ void AirLowering::lower_gep(const AirInst& inst) {
                     const_delta += idx_av.i_val * static_cast<int64_t>(stride);
                 } else {
                     dyn_terms.emplace_back(idx_vid, stride);
+                    reach_known = false;  // ptr[i]: no bound
                 }
             } else if (cur_air_t < mod.types.size()) {
                 const auto& ct = mod.types[cur_air_t];
@@ -1721,6 +1734,10 @@ void AirLowering::lower_gep(const AirInst& inst) {
                 } else if (ct.kind == AirType::Array || ct.kind == AirType::Vector) {
                     uint32_t et = ct.elems.empty() ? 0 : ct.elems[0];
                     uint64_t stride = air_type_byte_size(mod, et);
+                    if (!is_const_idx) {
+                        if (ct.count > 0) dyn_reach += (ct.count - 1) * stride;
+                        else reach_known = false;
+                    }
                     if (is_const_idx) {
                         const_delta += idx_av.i_val * static_cast<int64_t>(stride);
                     } else if (inst.clamp_array_indices && ct.count > 0) {
@@ -1736,11 +1753,11 @@ void AirLowering::lower_gep(const AirInst& inst) {
         struct {
             uint32_t guarded_off, guarded_root, guarded_dyn, guard_mask;
             bool dyn_signed;
-            bool dyn_align16;
+            uint32_t vec4_reach;
             uint32_t dyn_base;
         } const bv{mod.values[base_vi].guarded_off,        mod.values[base_vi].guarded_root,
                    mod.values[base_vi].guarded_dyn,        mod.values[base_vi].guard_mask,
-                   mod.values[base_vi].guarded_dyn_signed, mod.values[base_vi].guarded_dyn_align16,
+                   mod.values[base_vi].guarded_dyn_signed, mod.values[base_vi].guarded_dyn_vec4_reach,
                    mod.values[base_vi].guarded_dyn_base};
         // Root-relative dynamic path: guarded base with a known root mask, every runtime index a 32/64-bit
         // integer times a stride that is a whole number of words, and a non-negative constant part.
@@ -1830,7 +1847,7 @@ void AirLowering::lower_gep(const AirInst& inst) {
         // The word offset is unsigned (root-relative loads: Turnip zero-extends their 32-bit offset) when
         // every index is provably non-negative; otherwise it is sign-extended into a 64-bit base.
         bool dyn_signed = bv.dyn_signed;
-        bool dyn_align16 = bv.guarded_dyn == 0 ? true : bv.dyn_align16;
+        bool dyn_align16 = bv.guarded_dyn == 0 ? true : bv.vec4_reach != UINT32_MAX;
         for (const auto& [idx_vid, stride, known_nonneg, spv_u32, bytes4] : peeled_terms) {
             if (!dyn_ok) break;
             if (spv_u32 != 0) {  // u32, non-negative
@@ -1912,7 +1929,12 @@ void AirLowering::lower_gep(const AirInst& inst) {
             dst_v.guarded_root = root;
             dst_v.guarded_dyn = masked;
             dst_v.guarded_dyn_signed = dyn_signed;
-            dst_v.guarded_dyn_align16 = dyn_align16;
+            {
+                const uint64_t base_reach = bv.guarded_dyn == 0 ? 0 : bv.vec4_reach;  // UINT32_MAX: unknown
+                const uint64_t reach = base_reach + dyn_reach;
+                dst_v.guarded_dyn_vec4_reach = dyn_align16 && reach_known && reach < UINT32_MAX
+                                                   ? static_cast<uint32_t>(reach) : UINT32_MAX;
+            }
             dst_v.guarded_dyn_base = dyn_base;
             dst_v.guard_mask = mask;
             dst_v.spv_type = t_u64;
@@ -1950,12 +1972,12 @@ void AirLowering::lower_gep(const AirInst& inst) {
             dst_v.guarded_root = bv.guarded_root;
             dst_v.guarded_dyn = bv.guarded_dyn;
             dst_v.guarded_dyn_signed = bv.dyn_signed;
-            dst_v.guarded_dyn_align16 = bv.dyn_align16;
+            dst_v.guarded_dyn_vec4_reach = bv.vec4_reach;
             dst_v.guarded_dyn_base = bv.dyn_base;
             dst_v.guard_mask = bv.guard_mask;
         } else {
             dst_v.guarded_dyn_signed = false;
-            dst_v.guarded_dyn_align16 = false;
+            dst_v.guarded_dyn_vec4_reach = UINT32_MAX;
             dst_v.guarded_dyn_base = 0;
             uint32_t gaddr = guard_addr(addr, &dst_v.guard_mask);
             dst_v.spv_id = gaddr;
@@ -2294,7 +2316,7 @@ void AirLowering::lower_load(const AirInst& inst) {
                           ? emit_root_load(inst.explicit_type, res_t, pv.guarded_dyn_base, pv.guarded_off, 0,
                                            ro, align)
                           : emit_root_load(inst.explicit_type, res_t, pv.guarded_root, pv.guarded_off,
-                                           pv.guarded_dyn, ro, align, pv.guarded_dyn_align16);
+                                           pv.guarded_dyn, ro, align, pv.guarded_dyn_vec4_reach);
         }
         if (root_id != 0) {
             out_id = root_id;

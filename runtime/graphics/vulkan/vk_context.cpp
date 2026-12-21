@@ -1123,20 +1123,25 @@ bool VkContext::init(ANativeWindow* window, uint32_t width, uint32_t height, con
     // Not on Turnip: LoP 0.1.50 A/B on Adreno 825 (marker machlator_no_ubo_cbuffers, logs 111515 / 112256, same scene):
     // with UBOs the G-buffer cost 31 us/draw against 27, the depth prepass 8.1 against 7.0, the GPU frame 49.8 ms
     // against 45.8 (~1500 push-descriptor updates a frame), and render PSOs no longer took the GPL fast link.
+    // PR #118 (Len's Island): on Turnip only with the Debug switch MACHLATOR_TURNIP_LOOP_UBO (turnip_loop_ubo_requested_),
+    // and then selectively: only constant buffers a loop indexes as 16-byte vectors (metal_runtime_core_bindless.inl).
+    // Push descriptors change every pipeline layout, so it stays off until LoP and Len's Island are measured with it.
     if (ubo_cbuffers_requested_) {
         const bool pd_ext = avail_set.count(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME) != 0;
         const bool layout_ok = vk12.uniformBufferStandardLayout == VK_TRUE || vk12.scalarBlockLayout == VK_TRUE;
         const bool range_ok = props.limits.maxUniformBufferRange >= 65536u &&
                               props.limits.minUniformBufferOffsetAlignment <= 256u;
-        if ((driver_is_qualcomm_ || driver_is_turnip_) && pd_ext && layout_ok && range_ok) {
+        const bool turnip_ok = driver_is_turnip_ && turnip_loop_ubo_requested_;
+        if ((driver_is_qualcomm_ || turnip_ok) && pd_ext && layout_ok && range_ok) {
             dev_exts.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
             en12.uniformBufferStandardLayout = vk12.uniformBufferStandardLayout;
             ubo_cbuffers_ = true;
         }
-        MLR_LOGI(kTag, "Constant buffers as UBOs: Qualcomm driver=%u Turnip=%u push_descriptor=%u "
+        MLR_LOGI(kTag, "Constant buffers as UBOs: Qualcomm driver=%u Turnip=%u (loop-UBO switch=%u) push_descriptor=%u "
                  "uniformBufferStandardLayout=%u scalarBlockLayout=%u maxUniformBufferRange=%u "
                  "minUniformBufferOffsetAlignment=%llu -> %s",
-                 driver_is_qualcomm_ ? 1u : 0u, driver_is_turnip_ ? 1u : 0u, pd_ext ? 1u : 0u,
+                 driver_is_qualcomm_ ? 1u : 0u, driver_is_turnip_ ? 1u : 0u, turnip_loop_ubo_requested_ ? 1u : 0u,
+                 pd_ext ? 1u : 0u,
                  vk12.uniformBufferStandardLayout,
                  vk12.scalarBlockLayout, props.limits.maxUniformBufferRange,
                  static_cast<unsigned long long>(props.limits.minUniformBufferOffsetAlignment),

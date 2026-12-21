@@ -1759,8 +1759,9 @@ void push_ubo_descriptors_locked(VkCommandBuffer cmd, VkPipelineBindPoint bp, ui
     VkDescriptorBufferInfo infos[2 * kPcInlineBufs];
     VkWriteDescriptorSet writes[2 * kPcInlineBufs];
     uint32_t n = 0;
-    // Note: in ubo_vec4_layout (selective loop-UBO mode on Turnip), emit_root_load divides delta by 4 words
-    // (16-byte stride), so the bound buffer address must be 16-byte aligned; warn once if ever not.
+    // Note: in ubo_vec4_layout (selective loop-UBO mode on Turnip, Debug switch MACHLATOR_TURNIP_LOOP_UBO),
+    // emit_root_load divides delta by 4 words (16-byte stride). It does so only for loads at align >= 16, which Metal
+    // promises with the buffer's own address; warn (8 times) if a bound address breaks that promise.
     static std::atomic<uint32_t> s_ubo_align_warn{0};
     for (uint32_t m = mask; m != 0; m &= m - 1) {
         const uint32_t b = static_cast<uint32_t>(__builtin_ctz(m));

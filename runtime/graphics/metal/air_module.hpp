@@ -77,7 +77,10 @@ struct AirValue {
     // Then guarded_dyn_base = guarded_root + sext64(4 * guarded_dyn) (u64 id) and loads use it as their base
     // (Turnip zero-extends the 32-bit offset of a root-relative access).
     bool guarded_dyn_signed = false;
-    bool guarded_dyn_align16 = false;  // guarded_dyn is provably a multiple of 4 words (16-byte stride)
+    // Selective loop UBOs (PR #118): guarded_dyn is a multiple of 4 words (16-byte strides only) and, in bytes, at most
+    // this for any index inside its array (each array index < its count, no index on the pointer itself).
+    // UINT32_MAX = not known: such a load is never read from a uniform block, whose window ends at 64 KiB.
+    uint32_t guarded_dyn_vec4_reach = UINT32_MAX;
     uint32_t guarded_dyn_base = 0;
     // u32 mask of the root's dynamic word offsets: ~0 when the root is a real address, kDynNullWordMask when it was
     // redirected into the null buffer (keeps root + offset inside its zero region). 0 = unknown (no dynamic path).
@@ -101,6 +104,9 @@ struct AirInst {
     // promote_const_buffer_allocas moves from a local copy onto the constant buffer: a local array's index was clamped
     // (clamped_index; DXIL->AIR reads element -1 ahead of a select), and an unclamped one would read before the buffer.
     bool clamp_array_indices = false;
+    // BINOP: LLVM's optional flags operand, low byte (add / sub / mul / shl: 1 = nuw, 2 = nsw; div / shr: 1 = exact;
+    // float ops: fast-math bits). 0 when the record has none. lower_binop's (x * C) / C fold needs nsw / nuw here.
+    uint8_t binop_flags = 0;
     SmallVec<uint32_t, 4> args;
     SmallVec<uint32_t, 2> indices;  // extractval/insertval
     std::vector<std::pair<int64_t, uint32_t>> phi_incoming;  // (signed val/rel, bb)

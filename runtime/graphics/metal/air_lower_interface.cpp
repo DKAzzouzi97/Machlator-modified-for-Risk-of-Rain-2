@@ -955,10 +955,10 @@ void AirLowering::declare_ubo_blocks() {
                             const bool is_c = idx < nv && mod.values[idx].kind == AirValue::Const &&
                                               mod.values[idx].ce_rec_code == 0 && !mod.values[idx].is_undef;
                             if (k == 1) {
-                                const uint64_t st = air_type_byte_size(mod, cur_t);
+                                // ptr[i]: no bound, so emit_root_load keeps it on PSB (guarded_dyn_vec4_reach).
                                 if (!is_c) {
                                     any_dyn = true;
-                                    if (st == 0 || (st % 16) != 0) all_align16 = false;
+                                    all_align16 = false;
                                 }
                             } else if (cur_t < mod.types.size()) {
                                 const AirType& ct = mod.types[cur_t];
@@ -970,7 +970,7 @@ void AirLowering::declare_ubo_blocks() {
                                     const uint64_t st = air_type_byte_size(mod, et);
                                     if (!is_c) {
                                         any_dyn = true;
-                                        if (st == 0 || (st % 16) != 0) all_align16 = false;
+                                        if (st == 0 || (st % 16) != 0 || ct.count == 0) all_align16 = false;
                                     }
                                     cur_t = et;
                                 }
@@ -988,7 +988,8 @@ void AirLowering::declare_ubo_blocks() {
                     ptr_dyn16_loop[in.val_idx] = ptr_dyn16_loop[in.args[0]];
                 }
             } else if (in.rec_code == 20 /* LOAD */ && in.args[0] < nv && ptr_slot[in.args[0]] < kPcInlineBufs &&
-                       ptr_dyn16_loop[in.args[0]] && in.explicit_type < mod.types.size()) {
+                       ptr_dyn16_loop[in.args[0]] && in.explicit_type < mod.types.size() &&
+                       (in.align == 0 || in.align >= 16) /* emit_root_load's vec4 path needs it */) {
                 const AirType& lt = mod.types[in.explicit_type];
                 if (lt.kind == AirType::Vector && lt.count == 4 && !lt.elems.empty() &&
                     lt.elems[0] < mod.types.size() &&

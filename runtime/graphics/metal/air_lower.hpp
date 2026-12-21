@@ -86,7 +86,7 @@ inline void copy_guard(AirValue& d, const AirValue& s) {
     d.guarded_root = s.guarded_root;
     d.guarded_dyn = s.guarded_dyn;
     d.guarded_dyn_signed = s.guarded_dyn_signed;
-    d.guarded_dyn_align16 = s.guarded_dyn_align16;
+    d.guarded_dyn_vec4_reach = s.guarded_dyn_vec4_reach;
     d.guarded_dyn_base = s.guarded_dyn_base;
     d.guard_mask = s.guard_mask;
 }
@@ -873,7 +873,7 @@ private:
     uint32_t emit_phys_load(uint32_t spv_val_type, uint64_t align, uint32_t addr_u64, bool already_guarded = false, bool read_only = false);
     uint32_t emit_stage_args_load(uint32_t spv_val_type, uint64_t align, uint32_t addr_u64);
     uint32_t emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t root, uint32_t off, uint32_t dyn = 0, bool read_only = false,
-                            uint64_t align = 4, bool dyn_align16 = false);
+                            uint64_t align = 4, uint32_t dyn_vec4_reach = UINT32_MAX);
     std::pair<uint32_t, uint32_t> first_leaf_ptr(const LocalPtrRef& lp, uint32_t want_bits = 0, uint32_t* steps = nullptr);
     uint32_t multi_elem(const MultiLocalPtr& m);
     std::vector<uint32_t> multi_chains(const MultiLocalPtr& m);

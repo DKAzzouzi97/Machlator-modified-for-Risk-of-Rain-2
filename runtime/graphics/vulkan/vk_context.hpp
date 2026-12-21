@@ -293,6 +293,9 @@ public:
     // Constant buffers through push-descriptor UBOs (Qualcomm's driver only; on by default since 0.1.279, +2-3 fps measured
     // by the user; the launcher A/B switch of 0.1.272-0.1.278 is gone); read in init().
     void set_ubo_cbuffers_requested(bool on) { ubo_cbuffers_requested_ = on; }
+    // Debug switch MACHLATOR_TURNIP_LOOP_UBO (PR #118): push-descriptor UBOs on Turnip too, for the constant buffers a loop
+    // indexes as 16-byte vectors only (ubo_cbuffers_dyn_only); read in init().
+    void set_turnip_loop_ubo_requested(bool on) { turnip_loop_ubo_requested_ = on; }
     // Launcher A/B experiment (EXP 0x100000): robustImageAccess left off. It makes out-of-bounds image access defined (the
     // 1x1 fallback descriptors), and may cost texture instructions on Qualcomm's driver; read in init().
     void set_robust_image_off(bool on) { robust_image_off_ = on; }
@@ -714,6 +717,7 @@ private:
     bool module_ids_requested_ = true;
     bool has_module_ids_ = false;
     bool ubo_cbuffers_requested_ = true;
+    bool turnip_loop_ubo_requested_ = false;
     bool clip_distance_emulated_ = false;
     bool texel_buffer_views_ = false;
     bool storage_texel_buffers_ = false;

@@ -987,10 +987,11 @@ private:
         i.args.insert(i.args.end(), idx.begin(), idx.end());
         return emit(std::move(i), src_air);  // a GEP value carries its source element type (air_decode.cpp)
     }
-    uint32_t i_binop(uint32_t op, uint32_t a, uint32_t b, uint32_t air) {
+    uint32_t i_binop(uint32_t op, uint32_t a, uint32_t b, uint32_t air, uint8_t flags = 0) {
         AirInst i;
         i.rec_code = 2;
         i.op_kind = op;
+        i.binop_flags = flags;
         i.explicit_type = air;
         i.args = {a, b};
         return emit(std::move(i), air);
@@ -2225,7 +2226,10 @@ RVal Compiler::arith(const std::string& op, RVal a, RVal b, SrcLoc l) {
         }
         if (folded) return {make_vec_const(t, out), t};
     }
-    return {i_binop(opk, a.v, b.v, air_t(t)), t};
+    // A signed int product may not overflow in MSL (C++), so it carries nsw as Apple's compiler writes it: lower_binop
+    // folds (x * C) / C only for such a product (Unity's HLSLcc instancing index, u_xlati0 * 6 ... / 6).
+    const uint8_t flags = opk == 2 && s == SK::Int ? 2 : 0;
+    return {i_binop(opk, a.v, b.v, air_t(t), flags), t};
 }
 
 RVal Compiler::compare(const std::string& op, RVal a, RVal b, SrcLoc l) {
