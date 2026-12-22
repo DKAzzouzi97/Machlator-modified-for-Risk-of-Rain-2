@@ -1054,7 +1054,7 @@
     <string name="on_by_default_no_man_s_3">Ativado por padrão. No Man\'s Sky com limite de tamanho de textura: o jogo pinta e comprime suas texturas na GPU, e os tamanhos acima do limite ficam de fora, então os mundos carregam com travadas mais curtas. Desmarque se naves, criaturas ou construções tiverem texturas erradas e compare.</string>
     <string name="on_by_default_opengl_errors_go">Ativado por padrão: os erros do OpenGL vão para o log. Desmarque para ver se coletá-los custa velocidade.</string>
     <string name="on_by_default_our_fast_allocator">Ativado por padrão: nosso alocador rápido para os pequenos blocos de memória do Turnip, que cria shaders e pipelines mais rapidamente. Desmarque se o jogo fechar sozinho, para comparar. Nenhum efeito no driver da Qualcomm: ele sempre usa o do próprio Android.</string>
-    <string name="on_by_default_the_game_s">Ativado por padrão: os dados salvos do jogo no Steam Cloud são baixados antes de uma inicialização com Steam. Desmarque para não mexer neles.</string>
+    <string name="on_by_default_the_game_s">Ativado por padrão: os salvamentos do Steam Cloud do jogo são sincronizados antes de iniciar com Steam, e suas alterações são enviadas quando o jogo termina. Desmarque para mantê-los como estão.</string>
     <string name="on_by_default_the_graphics_chip">Ativado por padrão: o chip gráfico informa ao jogo quais objetos estão escondidos atrás de outros, para que ele não os desenhe. Desmarque para comparar se o chip gráfico trava; o jogo então desenha mais e pode ficar mais lento.</string>
     <string name="on_by_default_turnip_adreno_8xx">Ativado por padrão (Turnip, Adreno 8xx): os pixel shaders mantêm seus pixels auxiliares até depois da última leitura de textura. O Turnip original os encerra mais cedo e o chip gráfico se perde nas leituras seguintes (novo jogo em Resident Evil Village). Desmarque para comparar. Os shaders são compilados novamente uma vez. Nenhum efeito no driver da Qualcomm.</string>
     <string name="on_by_default_unreal_engine_4">Ativado por padrão. Unreal Engine 4 e 5: os próprios objetos gráficos do mecanismo são liberados como em um Mac, para que ele saiba quanta memória suas texturas ocupam e as mantenha nítidas. Os jogos empacotados com nxnative liberam suas texturas antigas do mesmo modo. Desmarque se um jogo começar a travar e compare.</string>
@@ -1450,7 +1450,7 @@
     <string name="the_code_steam_mailed_to">"O código enviado pela Steam por e-mail para "</string>
     <string name="the_code_the_steam_app_shows">O código exibido no app Steam (Steam Guard).</string>
     <string name="the_code_was_not_confirmed_on">O código não foi confirmado no PC.</string>
-    <string name="the_copies_that_are_replaced_are">As cópias substituídas são mantidas em steam-cloud-backup na pasta de dados do jogo. Nada foi carregado na nuvem ainda.</string>
+    <string name="the_copies_that_are_replaced_are">As cópias substituídas são mantidas em steam-cloud-backup na pasta de dados do jogo.</string>
     <string name="the_detailed_hud_also_shows_the">O HUD também mostra o compilador de pipelines: prontos, na fila, compilando.</string>
     <string name="the_download_goes_on_with_the">O download continua com o launcher em segundo plano e a tela desligada (veja a notificação). Se o app for totalmente fechado, ele para e continua do mesmo ponto após “Continuar”.</string>
     <string name="the_download_is_damaged_its_checksum">o download está danificado (a soma de verificação difere da do GitHub)</string>
