@@ -993,7 +993,7 @@
     <string name="on_by_default_no_man_s_3">On by default. No Man\'s Sky with a texture size limit: the game paints and compresses its textures on the GPU, and the sizes above the limit are left out, so worlds load with shorter freezes. Untick if ships, creatures or buildings have wrong textures, and compare.</string>
     <string name="on_by_default_opengl_errors_go">On by default: OpenGL errors go to the log. Untick to see whether collecting them costs speed.</string>
     <string name="on_by_default_our_fast_allocator">On by default: our fast allocator for Turnip\'s small memory blocks, which builds shaders and pipelines faster. Untick it if the game crashes, to compare. No effect on Qualcomm\'s driver: it always uses Android\'s own.</string>
-    <string name="on_by_default_the_game_s">On by default: the game\'s Steam Cloud saves are downloaded before a start with Steam. Untick to leave them alone.</string>
+    <string name="on_by_default_the_game_s">On by default: the game\'s Steam Cloud saves are synced before a start with Steam, and its changes are uploaded when the game ends. Untick to leave them alone.</string>
     <string name="on_by_default_the_graphics_chip">On by default: the graphics chip tells the game which objects are hidden behind others, so it does not draw them. Untick to compare if the graphics chip hangs; the game then draws more and may run slower.</string>
     <string name="on_by_default_turnip_adreno_8xx">On by default (Turnip, Adreno 8xx): pixel shaders keep their helper pixels until after the last texture read. Stock Turnip ends them earlier and the graphics chip is lost on the reads after that (Resident Evil Village\'s new game). Untick to compare. Shaders are compiled again once. No effect on Qualcomm\'s driver.</string>
     <string name="on_by_default_unreal_engine_4">On by default. Unreal Engine 4 and 5: the engine\'s own graphics objects are freed as on a Mac, so it knows how much memory its textures take and keeps them sharp. Untick if a game began to crash, and compare.</string>
@@ -1367,7 +1367,7 @@
     <string name="the_code_steam_mailed_to">"The code Steam mailed to "</string>
     <string name="the_code_the_steam_app_shows">The code the Steam app shows (Steam Guard).</string>
     <string name="the_code_was_not_confirmed_on">The code was not confirmed on the PC.</string>
-    <string name="the_copies_that_are_replaced_are">The copies that are replaced are kept in steam-cloud-backup in the game\'s data folder. Nothing is uploaded to the cloud yet.</string>
+    <string name="the_copies_that_are_replaced_are">The copies that are replaced are kept in steam-cloud-backup in the game\'s data folder.</string>
     <string name="the_detailed_hud_also_shows_the">The detailed HUD also shows the pipeline compiler: built, waiting, compiling.</string>
     <string name="the_download_goes_on_with_the">The download goes on with the launcher in the background and the screen off (see the notification). If the app is closed altogether it stops, and continues from the same place after “continue”.</string>
     <string name="the_download_is_damaged_its_checksum">the download is damaged (its checksum differs from GitHub\'s)</string>
