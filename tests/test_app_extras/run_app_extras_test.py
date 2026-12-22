@@ -119,6 +119,14 @@ def main() -> int:
     lists.mkdir(exist_ok=True)
     (lists / "lists.plist").write_bytes(plistlib.dumps(LIST))
     (lists / "lists.bin").write_bytes(plistlib.dumps(LIST, fmt=plistlib.FMT_BINARY))
+    for ext, fmt in ((".plist", plistlib.FMT_XML), (".bin", plistlib.FMT_BINARY)):
+        (lists / f"array{ext}").write_bytes(plistlib.dumps([True, LIST, "end"], fmt=fmt))
+        contents = lists / f"Other{ext}.app" / "Contents"
+        contents.mkdir(parents=True, exist_ok=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleExecutable": "other", "CFBundleIdentifier": "test.other", "NXOnDevice": True, "More": LIST}, fmt=fmt))
+    (lists / "bad.plist").write_text("not a list", encoding="utf-8")
+    (lists / "empty.plist").write_bytes(b"")
     for name in ("out.plist", "out.bin"):
         (lists / name).unlink(missing_ok=True)
     exe = WORK / "app_extras_test"
@@ -129,7 +137,7 @@ def main() -> int:
         rt / "objc" / "objc_runtime.cpp", TEST_DIR / "frameworks_core_pc.cpp", rt / "frameworks" / "frameworks_ext.cpp",
         rt / "frameworks" / "host_net_util.cpp", rt / "loader" / "symbol_resolver.cpp", rt / "loader" / "macho_parser.cpp",
         rt / "loader" / "macho_mapper.cpp", "-o", exe)], check=True)
-    script = (f"d=$(mktemp -d) && cp '{wsl_path(exe)}' $d/ && cp -r '{wsl_path(app)}' $d/Game.app && cp '{wsl_path(lists)}'/* $d/ && "
+    script = (f"d=$(mktemp -d) && cp '{wsl_path(exe)}' $d/ && cp -r '{wsl_path(app)}' $d/Game.app && cp -r '{wsl_path(lists)}'/* $d/ && "
               f"chmod +x $d/app_extras_test && {'APP_EXTRAS_LOG=1 ' if '--log' in sys.argv else ''}"
               f"$d/app_extras_test $d/Game.app; r=$?; cp $d/out.* '{wsl_path(lists)}'/; rm -rf $d; exit $r")
     rc = subprocess.run(["wsl", "-e", "bash", "-c", script]).returncode

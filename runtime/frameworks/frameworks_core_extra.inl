@@ -2544,8 +2544,7 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
         struct DiskBundleObj : ObjcObject {
             std::string path;      // the folder, no '/' at the end
             std::string contents;  // path + "/Contents" (a Mac bundle), or path itself (a flat one, no Contents)
-            std::unordered_map<std::string, std::string> info;  // Info.plist's top-level string values
-            void* info_dict = nullptr;  // made at the first -infoDictionary, kept
+            void* info;            // Info.plist (cf_info_dictionary), kept
         };
         static ObjcClass* s_disk_bundle = objc::register_class("MLRDiskBundle", b, sizeof(DiskBundleObj));
         static void* (*const disk_bundle)(std::string) = +[](std::string t) -> void* {
@@ -2561,13 +2560,11 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
             new (&o->path) std::string(t);
             const bool mac = darwin_stat((t + "/Contents").c_str(), &st) == 0 && (st.st_mode & 0170000) == 0040000;
             new (&o->contents) std::string(mac ? t + "/Contents" : t);
-            new (&o->info) std::unordered_map<std::string, std::string>(
-                plist_top_strings(read_file_bytes(darwin::remap_darwin_path((o->contents + "/Info.plist").c_str()))));
-            o->info_dict = nullptr;
-            const auto value = [o](const char* k) { auto it = o->info.find(k); return it == o->info.end() ? std::string() : it->second; };
-            MLR_LOGI(kTag, "+[NSBundle bundleWithPath:'%s']: a bundle on the disk, Info.plist %zu string keys "
+            o->info = cf_info_dictionary(read_file_bytes(darwin::remap_darwin_path((o->contents + "/Info.plist").c_str())));
+            const auto value = [o](const char* k) { return cf_info_string(o->info, k); };
+            MLR_LOGI(kTag, "+[NSBundle bundleWithPath:'%s']: a bundle on the disk, Info.plist %zu keys "
                      "(CFBundleIdentifier '%s', CFBundleVersion '%s', CFBundleShortVersionString '%s'); its code is not loaded",
-                     t.c_str(), o->info.size(), value("CFBundleIdentifier").c_str(), value("CFBundleVersion").c_str(),
+                     t.c_str(), static_cast<CFDictObj*>(o->info)->kv.size(), value("CFBundleIdentifier").c_str(), value("CFBundleVersion").c_str(),
                      value("CFBundleShortVersionString").c_str());
             s_bundles.emplace(t, o);
             return o;
@@ -2613,30 +2610,19 @@ void register_foundation_extras_impl(loader::SymbolResolver& resolver) {
             });
             M(db, "builtInPlugInsPath", +[](DiskBundleObj* self, SEL) -> void* { return make_nsstring(self->contents + "/PlugIns"); });
             M(db, "executablePath", +[](DiskBundleObj* self, SEL) -> void* {
-                auto it = self->info.find("CFBundleExecutable");
-                if (it == self->info.end() || it->second.empty()) return nullptr;
-                return make_nsstring(self->contents == self->path ? self->path + "/" + it->second
-                                                                  : self->contents + "/MacOS/" + it->second);
+                const std::string name = cf_info_string(self->info, "CFBundleExecutable");
+                if (name.empty()) return nullptr;
+                return make_nsstring(self->contents == self->path ? self->path + "/" + name : self->contents + "/MacOS/" + name);
             });
             M(db, "bundleIdentifier", +[](DiskBundleObj* self, SEL) -> void* {
-                auto it = self->info.find("CFBundleIdentifier");
-                return it == self->info.end() ? nullptr : make_nsstring(it->second);
+                const std::string id = cf_info_string(self->info, "CFBundleIdentifier");
+                return id.empty() ? nullptr : make_nsstring(id);
             });
             M(db, "objectForInfoDictionaryKey:", +[](DiskBundleObj* self, SEL, void* key) -> void* {
-                auto it = key ? self->info.find(cf_string_utf8(key)) : self->info.end();
-                return it == self->info.end() ? nullptr : make_nsstring(it->second);
+                return nsdict_objectForKey(static_cast<CFDictObj*>(self->info), nullptr, key);
             });
             for (const char* sel : {"infoDictionary", "localizedInfoDictionary"}) {
-                M(db, sel, +[](DiskBundleObj* self, SEL) -> void* {
-                    static std::mutex s_mtx;
-                    std::lock_guard lock(s_mtx);
-                    if (!self->info_dict) {
-                        auto* d = new_dict();
-                        for (const auto& [k, v] : self->info) d->kv[k] = make_nsstring(v);
-                        self->info_dict = d;
-                    }
-                    return self->info_dict;
-                });
+                M(db, sel, +[](DiskBundleObj* self, SEL) -> void* { return self->info; });
             }
             // A file of its resources (or of a folder in them), nil when it is not there.
             static void* (*const resource)(DiskBundleObj*, void*, void*, void*) =

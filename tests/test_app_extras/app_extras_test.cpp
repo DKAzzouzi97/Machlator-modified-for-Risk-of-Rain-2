@@ -5,6 +5,7 @@
 // No message here returns a structure larger than two registers: the x86-64 message stub below has no form for it.
 #include <dlfcn.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <ucontext.h>
 #include <unistd.h>
 
@@ -23,6 +24,7 @@
 
 #include "audio/audio_shim.hpp"
 #include "core/logger.hpp"
+#include "darwin/darwin_abi.hpp"
 #include "frameworks/frameworks_core.hpp"
 #include "loader/macho_mapper.hpp"
 #include "loader/symbol_resolver.hpp"
@@ -80,6 +82,9 @@ OpenPlan plan_open(const std::string& p, int, bool) { return {.path = p}; }
 namespace darwin {
 std::string remap_darwin_path(const char* p) { return p ? p : ""; }
 int* darwin_errno_ptr() { return &errno; }
+const char* system_version_plist() {
+    return "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>ProductVersion</key><string>15.5</string></dict></plist>";
+}
 }  // namespace darwin
 namespace audio {
 ChannelLayoutDesc default_channel_layout(uint32_t) { return {}; }
@@ -90,6 +95,12 @@ void register_av_object_classes(objc::ObjcClass*) {}
 }  // namespace frameworks::av
 }  // namespace machlator
 extern "C" int dladdr(const void*, Dl_info*) { return 0; }
+extern "C" int darwin_stat(const char* path, machlator::darwin::DarwinStat* out) {
+    struct stat st{};
+    if (::stat(path, &st) != 0) return -1;
+    out->st_mode = static_cast<decltype(out->st_mode)>(st.st_mode);
+    return 0;
+}
 
 // --- What the frameworks take from the darwin layer: a main queue, blocks -------------------------------------------
 static std::mutex g_queue_mtx;
@@ -283,6 +294,105 @@ static std::string file_text(const std::string& path) {
     }
     return s;
 }
+// The values of lists.plist (LIST in run_app_extras_test.py), each of its own type.
+static void check_list(int line, void* d) {
+    const int failed = g_failed;
+    const auto at = [&](const char* k) { return msg(d, "objectForKey:", str(k)); };
+    CHECK(msg<uint64_t>(d, "count") == 10);
+    CHECK_TEXT(text(at("text")), "a <b> & \"c\" \xC3\xA9\xF0\x9F\x98\x80");
+    CHECK(msg<int64_t>(at("minus"), "longLongValue") == -5);
+    CHECK(msg<int64_t>(at("big"), "longLongValue") == 9007199254740993LL);
+    CHECK(msg<double>(at("real"), "doubleValue") == 0.1);
+    CHECK(at("yes") == constant("CoreFoundation", "_kCFBooleanTrue") && msg<bool>(at("yes"), "boolValue"));
+    CHECK(at("no") == constant("CoreFoundation", "_kCFBooleanFalse") && !msg<bool>(at("no"), "boolValue"));
+    CHECK(msg<size_t>(at("bytes"), "length") == 256 && msg<const uint8_t*>(at("bytes"), "bytes")[200] == 200);
+    CHECK(msg<double>(at("date"), "timeIntervalSince1970") == 1750000000.0);
+    CHECK(fw::cf_kind_of(at("list")) == fw::CfKind::kArray && msg<uint64_t>(at("list"), "count") == 20);
+    CHECK_TEXT(text(msg(at("list"), "lastObject")), "last");
+    CHECK(fw::cf_kind_of(at("nested")) == fw::CfKind::kDictionary);
+    CHECK(msg<int>(msg(at("nested"), "objectForKey:", str("wide")), "intValue") == 70000);
+    CHECK(msg<uint64_t>(msg(at("nested"), "objectForKey:", str("empty")), "count") == 0);
+    if (g_failed != failed) std::printf("  (the list of line %d)\n", line);
+}
+// Dictionaries and arrays made from a file or a URL, and the Info.plist of a bundle.
+static void test_lists_in_files(const std::string& dir) {
+    const auto url = [](const std::string& path) { return msg(cls("NSURL"), "fileURLWithPath:", str(path)); };
+    void* const none = nullptr;
+    void* error = nullptr;
+    for (const char* ext : {".plist", ".bin"}) {
+        const std::string dict = dir + "/lists" + ext, array = dir + "/array" + ext;
+        objc::AutoreleasePoolScope pool;
+        check_list(__LINE__, msg(cls("NSDictionary"), "dictionaryWithContentsOfFile:", str(dict)));
+        check_list(__LINE__, msg(cls("NSDictionary"), "dictionaryWithContentsOfURL:", url(dict)));
+        check_list(__LINE__, msg(cls("NSDictionary"), "dictionaryWithContentsOfURL:error:", url(dict), &error));
+        CHECK(!error);
+        for (const char* c : {"NSDictionary", "NSMutableDictionary"}) {
+            void* made = msg(msg(cls(c), "alloc"), "initWithContentsOfFile:", str(dict));
+            CHECK_TEXT(objc::object_class(made)->name, c);
+            check_list(__LINE__, made);
+            msg<void>(made, "release");
+            check_list(__LINE__, msg(msg(cls(c), "alloc"), "initWithContentsOfURL:", url(dict)));
+            check_list(__LINE__, msg(msg(cls(c), "alloc"), "initWithContentsOfURL:error:", url(dict), &error));
+        }
+        void* changed = msg(cls("NSMutableDictionary"), "dictionaryWithContentsOfFile:", str(dict));
+        check_list(__LINE__, changed);
+        msg<void>(changed, "setObject:forKey:", str("v"), str("new"));
+        msg<void>(changed, "removeObjectForKey:", str("list"));
+        CHECK(msg<uint64_t>(changed, "count") == 10);
+        for (void* a : {msg(cls("NSArray"), "arrayWithContentsOfFile:", str(array)), msg(cls("NSArray"), "arrayWithContentsOfURL:", url(array)),
+                        msg(cls("NSArray"), "arrayWithContentsOfURL:error:", url(array), &error),
+                        msg(msg(cls("NSArray"), "alloc"), "initWithContentsOfFile:", str(array)),
+                        msg(msg(cls("NSMutableArray"), "alloc"), "initWithContentsOfURL:", url(array)),
+                        msg(msg(cls("NSMutableArray"), "alloc"), "initWithContentsOfURL:error:", url(array), &error)}) {
+            CHECK(a && msg<uint64_t>(a, "count") == 3);
+            CHECK(msg(a, "objectAtIndex:", uint64_t{0}) == constant("CoreFoundation", "_kCFBooleanTrue"));
+            check_list(__LINE__, msg(a, "objectAtIndex:", uint64_t{1}));
+            CHECK_TEXT(text(msg(a, "lastObject")), "end");
+        }
+        // The other kind at the top.
+        CHECK(msg(cls("NSDictionary"), "dictionaryWithContentsOfFile:", str(array)) == nullptr);
+        CHECK(msg(msg(cls("NSArray"), "alloc"), "initWithContentsOfFile:", str(dict)) == nullptr);
+        // A bundle that is not the game's own.
+        void* b = msg(cls("NSBundle"), "bundleWithPath:", str(dir + "/Other" + ext + ".app"));
+        CHECK(b != nullptr);
+        for (const char* sel : {"infoDictionary", "localizedInfoDictionary"}) {
+            void* info = msg(b, sel);
+            CHECK(msg<bool>(msg(info, "objectForKey:", str("NXOnDevice")), "boolValue"));
+            check_list(__LINE__, msg(info, "objectForKey:", str("More")));
+        }
+        CHECK(msg(b, "objectForInfoDictionaryKey:", str("NXOnDevice")) == constant("CoreFoundation", "_kCFBooleanTrue"));
+        CHECK(msg(b, "objectForInfoDictionaryKey:", str("Nothing")) == nullptr);
+        CHECK_TEXT(text(msg(b, "bundleIdentifier")), "test.other");
+        CHECK(text(msg(b, "executablePath")).find("/Contents/MacOS/other") != std::string::npos);
+    }
+    // Nothing to read, and what is no property list.
+    for (const std::string& path : {dir + "/nothing.plist", dir + "/Game.app", dir + "/bad.plist", dir + "/empty.plist"}) {
+        error = nullptr;
+        CHECK(msg(cls("NSDictionary"), "dictionaryWithContentsOfFile:", str(path)) == nullptr);
+        CHECK(msg(cls("NSDictionary"), "dictionaryWithContentsOfURL:error:", url(path), &error) == nullptr && error);
+        CHECK(msg(msg(cls("NSMutableDictionary"), "alloc"), "initWithContentsOfFile:", str(path)) == nullptr);
+        CHECK(msg(cls("NSArray"), "arrayWithContentsOfFile:", str(path)) == nullptr);
+    }
+    CHECK(msg(cls("NSDictionary"), "dictionaryWithContentsOfFile:", none) == nullptr);
+    void* version = msg(cls("NSDictionary"), "dictionaryWithContentsOfFile:", str("/System/Library/CoreServices/SystemVersion.plist"));
+    CHECK_TEXT(text(msg(version, "objectForKey:", str("ProductVersion"))), "15.5");
+    // The game's own bundle, and an Info.plist that is damaged past its strings.
+    void* info = fw::cf_info_dictionary(file_text(dir + "/lists.bin"));
+    check_list(__LINE__, info);
+    CHECK_TEXT(fw::cf_info_string(info, "text"), "a <b> & \"c\" \xC3\xA9\xF0\x9F\x98\x80");
+    CHECK_TEXT(fw::cf_info_string(info, "yes") + fw::cf_info_string(info, "nothing"), "");
+    info = fw::cf_info_dictionary("<plist><dict><key>CFBundleExecutable</key><string>game</string><key>x</key><what/></dict></plist>");
+    CHECK_TEXT(fw::cf_info_string(info, "CFBundleExecutable"), "game");
+    CHECK(msg<uint64_t>(fw::cf_info_dictionary(""), "count") == 0);
+    // The values belong to the dictionary: they outlive the pool of the call and go with the last reference.
+    void* kept = nullptr;
+    {
+        objc::AutoreleasePoolScope pool;
+        kept = msg(msg(cls("NSDictionary"), "dictionaryWithContentsOfFile:", str(dir + "/lists.plist")), "retain");
+    }
+    check_list(__LINE__, kept);
+    msg<void>(kept, "release");
+}
 // lists.plist and lists.bin are one list, written by Python's plistlib; what is written here goes to out.* for it to read.
 static void test_property_lists(const std::string& dir) {
     uint64_t format = 0;
@@ -295,17 +405,7 @@ static void test_property_lists(const std::string& dir) {
     CHECK_TEXT(write_list(from_bin, 100), write_list(from_xml, 100));
     for (void* d : {from_xml, from_bin}) {
         if (!d) continue;
-        const auto at = [&](const char* k) { return msg(d, "objectForKey:", str(k)); };
-        CHECK_TEXT(text(at("text")), "a <b> & \"c\" \xC3\xA9\xF0\x9F\x98\x80");
-        CHECK(msg<int64_t>(at("minus"), "longLongValue") == -5);
-        CHECK(msg<int64_t>(at("big"), "longLongValue") == 9007199254740993LL);
-        CHECK(msg<double>(at("real"), "doubleValue") == 0.1);
-        CHECK(at("yes") == constant("CoreFoundation", "_kCFBooleanTrue"));
-        CHECK(at("no") == constant("CoreFoundation", "_kCFBooleanFalse"));
-        CHECK(msg<size_t>(at("bytes"), "length") == 256 && msg<const uint8_t*>(at("bytes"), "bytes")[200] == 200);
-        CHECK(msg<double>(at("date"), "timeIntervalSince1970") == 1750000000.0);
-        CHECK(msg<uint64_t>(at("list"), "count") == 20);
-        CHECK(msg<uint64_t>(msg(at("nested"), "objectForKey:", str("empty")), "count") == 0);
+        check_list(__LINE__, d);
     }
     for (const auto& [fmt, name] : {std::pair{uint64_t{100}, "/out.plist"}, std::pair{uint64_t{200}, "/out.bin"}}) {
         const std::string out = write_list(from_bin, fmt);
@@ -1168,6 +1268,7 @@ int main(int argc, char** argv) {
     test_set_bridge();
     test_json();
     test_property_lists(std::string(argv[1]) + "/..");
+    test_lists_in_files(std::string(argv[1]) + "/..");
     test_sizes();
     test_tasks_and_pasteboard();
     test_open_panel();

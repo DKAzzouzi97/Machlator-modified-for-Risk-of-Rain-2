@@ -365,6 +365,11 @@ std::vector<void*> cf_ns_set_objects(const void* set);
 void* cf_ns_set_member(const void* set, const void* value);
 enum class CfSetChange { kAdd, kRemove, kClear };
 void cf_ns_set_change(void* set, void* value, CfSetChange what);
+// A bundle's Info.plist, XML or binary, as the dictionary -infoDictionary answers: every value with its own type (+1,
+// never nullptr). A file that is no property list as a whole gives the top-level strings found in it.
+void* cf_info_dictionary(const std::string& bytes);
+// A string of such a dictionary; "" when the key is not there or its value is of another type.
+std::string cf_info_string(const void* info, const std::string& key);
 // Kind of a host Foundation / CF object (CFGetTypeID).
 enum class CfKind { kNull, kString, kData, kArray, kDictionary, kNumber, kBoolean, kOther };
 CfKind cf_kind_of(const void* obj);

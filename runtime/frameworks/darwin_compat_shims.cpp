@@ -2134,108 +2134,32 @@ std::string bundle_dir() {
     void* p = b ? msg(b, "bundlePath") : nullptr;
     return p ? cf_string_utf8(p) : std::string();
 }
-// Top-level <key>/<string> pairs of Contents/Info.plist (XML, as the game ships it).
+// Contents/Info.plist, XML or binary, every value with its own type (up to 0.5.77 strings and arrays of strings alone,
+// and nothing of a binary one); an empty dictionary when the file is not there.
 // Read once per bundle: another one becomes the main bundle when a launcher starts the game through exec.
-const std::unordered_map<std::string, std::string>& info_plist() {
+void* info_dictionary() {
     static std::mutex s_mtx;
-    static std::map<std::string, const std::unordered_map<std::string, std::string>> s_maps;  // its entries never move
+    static std::map<std::string, void*> s_dicts;
     const std::string bundle = bundle_dir();
     std::lock_guard lock(s_mtx);
-    if (auto it = s_maps.find(bundle); it != s_maps.end()) return it->second;
-    return s_maps.emplace(bundle, [&bundle] {
-        std::unordered_map<std::string, std::string> m;
-        const std::string path = bundle + "/Contents/Info.plist";
-        vfs::ensure_file(path);  // a network game (runtime/vfs)
-        std::ifstream f(path);
-        if (!f) {
-            MLR_LOGW(kTag, "Info.plist not readable at %s: CFBundle / NSBundle info keys answer nil", path.c_str());
-            return m;
-        }
-        std::stringstream ss;
-        ss << f.rdbuf();
-        const std::string text = ss.str();
-        static const std::regex re(R"(<key>([^<]*)</key>\s*<string>([^<]*)</string>)");
-        for (auto it = std::sregex_iterator(text.begin(), text.end(), re); it != std::sregex_iterator(); ++it) {
-            m.emplace((*it)[1].str(), (*it)[2].str());
-        }
-        MLR_LOGI(kTag, "Info.plist: %zu string keys (CFBundleIdentifier '%s', CFBundleShortVersionString '%s')",
-                 m.size(), m.count("CFBundleIdentifier") ? m.at("CFBundleIdentifier").c_str() : "",
-                 m.count("CFBundleShortVersionString") ? m.at("CFBundleShortVersionString").c_str() : "");
-        return m;
-    }()).first->second;
-}
-// Top-level <key>/<array> string-array values of Contents/Info.plist (e.g. CFBundleLocalizations,
-// CFBundleSupportedPlatforms, UIRequiredDeviceCapabilities, launcher option arrays).
-const std::unordered_map<std::string, std::vector<std::string>>& info_plist_arrays() {
-    static std::mutex s_mtx;
-    static std::map<std::string, const std::unordered_map<std::string, std::vector<std::string>>> s_maps;
-    const std::string bundle = bundle_dir();
-    std::lock_guard lock(s_mtx);
-    if (auto it = s_maps.find(bundle); it != s_maps.end()) return it->second;
-    return s_maps.emplace(bundle, [&bundle] {
-        std::unordered_map<std::string, std::vector<std::string>> m;
-        const std::string path = bundle + "/Contents/Info.plist";
-        vfs::ensure_file(path);
-        std::ifstream f(path);
-        if (!f) return m;
-        std::stringstream ss;
-        ss << f.rdbuf();
-        const std::string text = ss.str();
-        static const std::regex re_arr(R"(<key>([^<]*)</key>\s*<array>([\s\S]*?)</array>)");
-        static const std::regex re_str(R"(<string>([^<]*)</string>)");
-        for (auto a = std::sregex_iterator(text.begin(), text.end(), re_arr); a != std::sregex_iterator(); ++a) {
-            std::vector<std::string> v;
-            const std::string body = (*a)[2].str();
-            // Arrays of strings only: one of dictionaries (CFBundleURLTypes, CFBundleDocumentTypes) would come out as the
-            // strings found anywhere inside them, and the game sends -objectForKey: to its items.
-            if (body.find("<dict") != std::string::npos || body.find("<array") != std::string::npos) continue;
-            for (auto s = std::sregex_iterator(body.begin(), body.end(), re_str); s != std::sregex_iterator(); ++s) {
-                v.push_back((*s)[1].str());
-            }
-            if (!v.empty()) m.emplace((*a)[1].str(), std::move(v));
-        }
-        return m;
-    }()).first->second;
-}
-void* info_value(void* key) {
-    if (!key) return nullptr;
-    const std::string k = cf_string_utf8(key);
-    const auto& m = info_plist();
-    if (auto it = m.find(k); it != m.end()) return cf_make_string(it->second);
-    const auto& a = info_plist_arrays();
-    if (auto it = a.find(k); it != a.end()) {
-        std::vector<void*> vals;
-        vals.reserve(it->second.size());
-        for (const auto& s : it->second) vals.push_back(cf_make_string(s));
-        return make_array(vals);
+    if (auto it = s_dicts.find(bundle); it != s_dicts.end()) return it->second;
+    const std::string path = bundle + "/Contents/Info.plist";
+    vfs::ensure_file(path);  // a network game (runtime/vfs)
+    std::ifstream f(path, std::ios::binary);
+    if (!f) MLR_LOGW(kTag, "Info.plist not readable at %s: CFBundle / NSBundle info keys answer nil", path.c_str());
+    std::stringstream ss;
+    if (f) ss << f.rdbuf();
+    void* const d = cf_info_dictionary(ss.str());
+    if (f) {
+        MLR_LOGI(kTag, "Info.plist: %llu keys (CFBundleIdentifier '%s', CFBundleShortVersionString '%s')",
+                 static_cast<unsigned long long>(msg<uint64_t>(d, "count")), cf_info_string(d, "CFBundleIdentifier").c_str(),
+                 cf_info_string(d, "CFBundleShortVersionString").c_str());
     }
-    return nullptr;
+    return s_dicts[bundle] = d;
 }
+void* info_value(void* key) { return key ? msg(info_dictionary(), "objectForKey:", key) : nullptr; }
 void* nsbundle_object_for_info_key(objc::ObjcObject*, objc::SEL, void* key) { return info_value(key); }
-void* nsbundle_info_dictionary(objc::ObjcObject*, objc::SEL) {
-    static std::mutex s_mtx;
-    static std::map<const void*, void*> s_dicts;  // by info_plist()'s map: one per bundle
-    const auto& info = info_plist();
-    std::lock_guard lock(s_mtx);
-    if (auto it = s_dicts.find(&info); it != s_dicts.end()) return it->second;
-    return s_dicts[&info] = [&info] {
-        std::vector<const void*> keys, vals;
-        for (const auto& [k, v] : info) {
-            keys.push_back(cf_make_string(k));
-            vals.push_back(cf_make_string(v));
-        }
-        for (const auto& [k, v] : info_plist_arrays()) {
-            std::vector<void*> items;
-            items.reserve(v.size());
-            for (const auto& s : v) items.push_back(cf_make_string(s));
-            keys.push_back(cf_make_string(k));
-            vals.push_back(make_array(items));
-        }
-        return g_cf_dict_create ? g_cf_dict_create(nullptr, keys.data(), vals.data(), static_cast<long>(keys.size()),
-                                                   nullptr, nullptr)
-                                : nullptr;
-    }();
-}
+void* nsbundle_info_dictionary(objc::ObjcObject*, objc::SEL) { return info_dictionary(); }
 void* resource_path_for(void* name, void* type, void* subdir) {
     std::string file = name ? cf_string_utf8(name) : "";
     std::string ext = type ? cf_string_utf8(type) : "";
@@ -2432,10 +2356,7 @@ void* cf_bundle_lookup(void* bundle, void* name, const char* what) {
 void* compat_cf_bundle_get_with_identifier(void* ident) {
     const std::string id = ident ? cf_string_utf8(ident) : std::string();
     if (id.empty()) return nullptr;
-    const auto& info = info_plist();
-    if (auto it = info.find("CFBundleIdentifier"); it != info.end() && it->second == id) {
-        return main_bundle();
-    }
+    if (cf_info_string(info_dictionary(), "CFBundleIdentifier") == id) return main_bundle();
     if (id.rfind("com.apple.", 0) == 0) {
         const std::string key = "id:" + id;
         std::lock_guard lock(g_plugin_mtx);
@@ -4056,9 +3977,8 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         reg("CoreFoundation", "_kCFAllocatorNull", &s_null_allocator);
     }
     reg("CoreFoundation", "_CFBundleGetIdentifier", +[](void*) -> void* {
-        const auto& m = info_plist();
-        auto it = m.find("CFBundleIdentifier");
-        return it == m.end() ? nullptr : cf_make_string(it->second);
+        const std::string id = cf_info_string(info_dictionary(), "CFBundleIdentifier");
+        return id.empty() ? nullptr : cf_make_string(id);
     });
     reg("CoreFoundation", "_CFBundleGetInfoDictionary", +[](void*) -> void* { return nsbundle_info_dictionary(nullptr, nullptr); });
     reg("CoreFoundation", "_CFBundleCopyExecutableURL", +[](void* bundle) -> void* {
@@ -4080,10 +4000,9 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
                 return url;
             }
         }
-        const auto& m = info_plist();
-        auto it = m.find("CFBundleExecutable");
-        if (it == m.end()) return nullptr;
-        void* url = path_to_url(cf_make_string(bundle_dir() + "/Contents/MacOS/" + it->second));
+        const std::string exe = cf_info_string(info_dictionary(), "CFBundleExecutable");
+        if (exe.empty()) return nullptr;
+        void* url = path_to_url(cf_make_string(bundle_dir() + "/Contents/MacOS/" + exe));
         if (url) objc::retain_object(static_cast<objc::ObjcObject*>(url));  // a "Copy" function: the caller releases
         return url;
     });
