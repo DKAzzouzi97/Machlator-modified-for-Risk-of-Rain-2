@@ -110,10 +110,17 @@ class LiveSettings {
     var gyroInvertY = false
     /** HUD rows over the game: HUD_OFF .. HUD_FULL_LOG. The FPS line by default since 0.1.246 (was FULL + LOG). */
     var hudMode = HUD_FPS
-    /** Where the HUD card stands (GameHud.POS_*), its opacity and its text size, percent. */
-    var hudPos = 0
+    /** Where the HUD's card stands (HudPlace: shares of the free room), its opacity and its size, percent. */
+    var hudX = 0
+    var hudY = 0
     var hudOpacity = 90
     var hudScale = 100
+    /** The dark card behind the figures. */
+    var hudBackground = true
+    /** A finger does not move the card, touches go through it to the game. */
+    var hudLocked = false
+    /** All of it together, as the card takes it. */
+    fun hud() = HudLook(hudMode, hudX, hudY, hudOpacity, hudScale, hudBackground, hudLocked, hudPipelines)
     /** The pipeline rows in the detailed HUD (the overlay's Debug page; off: the detailed HUD has none). */
     var hudPipelines = false
     /**
@@ -317,7 +324,10 @@ class LiveSettings {
         p.setProperty(K_GYRO_INVERT_X, gyroInvertX.toString())
         p.setProperty(K_GYRO_INVERT_Y, gyroInvertY.toString())
         p.setProperty(K_HUD_MODE, hudMode.toString())
-        p.setProperty(K_HUD_POS, hudPos.toString())
+        p.setProperty(K_HUD_X, hudX.toString())
+        p.setProperty(K_HUD_Y, hudY.toString())
+        p.setProperty(K_HUD_BACKGROUND, hudBackground.toString())
+        p.setProperty(K_HUD_LOCKED, hudLocked.toString())
         p.setProperty(K_HUD_OPACITY, hudOpacity.toString())
         p.setProperty(K_HUD_SCALE, hudScale.toString())
         p.setProperty(K_HUD_PIPELINES, hudPipelines.toString())
@@ -364,8 +374,6 @@ class LiveSettings {
         // HUD_FULL_LOG (the last log lines over the game) is no longer offered to the player (removed at the player's wish);
         // the shader warm-up run still shows them (GameActivity.hudMode).
         val HUD_LABELS get() = listOf(str(R.string.off_2), str(R.string.compact), str(R.string.detailed))
-        val HUD_SCALES = listOf(85, 100, 120, 140)
-        val HUD_SCALE_LABELS get() = listOf(str(R.string.small), str(R.string.normal), str(R.string.large), str(R.string.huge))
         const val PAD_SCALE_MIN = 60
         const val PAD_SCALE_MAX = 140
         val HAPTIC_LABELS get() = listOf(str(R.string.off_2), str(R.string.light), str(R.string.strong))
@@ -502,7 +510,11 @@ class LiveSettings {
         private const val K_GYRO_INVERT_X = "gyro_invert_x"
         private const val K_GYRO_INVERT_Y = "gyro_invert_y"
         private const val K_HUD_MODE = "hud_mode"
-        private const val K_HUD_POS = "hud_pos"
+        private const val K_HUD_POS = "hud_pos"  // up to 0.5.55: one of six places
+        private const val K_HUD_X = "hud_x"
+        private const val K_HUD_Y = "hud_y"
+        private const val K_HUD_BACKGROUND = "hud_background"
+        private const val K_HUD_LOCKED = "hud_locked"
         private const val K_HUD_OPACITY = "hud_opacity"
         private const val K_HUD_SCALE = "hud_scale"
         private const val K_HUD_PIPELINES = "hud_pipelines"
@@ -676,9 +688,13 @@ class LiveSettings {
                 else -> HUD_FULL
             }
             s.hudMode = int(K_HUD_MODE, hudFallback).coerceIn(HUD_OFF, HUD_FULL)
-            s.hudPos = int(K_HUD_POS, 0).coerceIn(0, 5)
+            val corner = HudPlace.ofCorner(int(K_HUD_POS, 0))
+            s.hudX = int(K_HUD_X, corner.first).coerceIn(0, HudPlace.FULL)
+            s.hudY = int(K_HUD_Y, corner.second).coerceIn(0, HudPlace.FULL)
+            s.hudBackground = bool(K_HUD_BACKGROUND, true)
+            s.hudLocked = bool(K_HUD_LOCKED, false)
             s.hudOpacity = int(K_HUD_OPACITY, 90).coerceIn(20, 100)
-            s.hudScale = int(K_HUD_SCALE, 100).let { if (it in HUD_SCALES) it else 100 }
+            s.hudScale = int(K_HUD_SCALE, 100).coerceIn(HudPlace.SCALE_MIN, HudPlace.SCALE_MAX)
             s.hudPipelines = bool(K_HUD_PIPELINES, false)
             s.spatialUpscaler = int(K_SPATIAL, SPATIAL_OFF).coerceIn(SPATIAL_OFF, SPATIAL_SGSR1)
             s.spatialSharpness = (int(K_SPATIAL_SHARP, 80).coerceIn(0, 100) / 5) * 5

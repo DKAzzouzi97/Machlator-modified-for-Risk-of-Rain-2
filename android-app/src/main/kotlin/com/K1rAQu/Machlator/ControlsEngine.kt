@@ -367,6 +367,9 @@ class ControlsEngine(private val sink: ControlSink) {
         }
     }
 
+    /** A control stands at that point now. The areas of a floating stick and of the camera are as good as empty. */
+    fun standsAt(x: Float, y: Float): Boolean = items.any { !it.isFloating && !it.isTouchpad && shown(it) && it.hit(x, y, 0f) }
+
     private fun isRightButton(it: Item): Boolean = it.el.bind == ControlElement.Bind.MOUSE_BUTTON && it.el.codes.firstOrNull() == 1
 
     /** Drawn as active: touched, latched, a turbo or macro at work, an armed right click, the mouse mode's switch. */

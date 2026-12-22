@@ -108,7 +108,6 @@ object NetHosts {
     /** The cache size block of the launcher (game screen and "Games from a PC"): choices, what they mean, a warning. */
     fun cacheSizeBlock(ctx: Context, ui: UiKit): android.view.View {
         val box = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        box.addView(ui.label(str(R.string.cache_on_the_phone_per_game), top = 4))
         val note = ui.body("", Ui.DIM, 11.5f)
         val warn = ui.body("", Ui.WARN, 12f)
         fun gb(b: Long) = String.format(java.util.Locale.US, str(R.string.size_gb), b / 1073741824.0)
@@ -130,11 +129,11 @@ object NetHosts {
         // An older value off the list (the 2–8 GB slider) shows as the nearest choice until another is picked.
         val sel = CACHE_OPTIONS_MB.indexOf(current).takeIf { it >= 0 }
             ?: CACHE_OPTIONS_MB.indices.drop(1).minByOrNull { kotlin.math.abs(CACHE_OPTIONS_MB[it] - current) } ?: 0
-        val (seg, _) = ui.segmented(labels, sel) { i ->
+        val (row, _) = ui.choice(str(R.string.cache_on_the_phone_per_game), "", labels, sel, usual = 0) { i ->
             setCacheLimitMb(ctx, CACHE_OPTIONS_MB[i])
             refresh(CACHE_OPTIONS_MB[i])
         }
-        box.addView(seg)
+        box.addView(row)
         box.addView(note)
         box.addView(warn)
         refresh(current)

@@ -160,34 +160,51 @@ internal object GamePage {
 
     @Suppress("UNUSED_PARAMETER")
     private fun hudMode(h: OverlayHost, item: OverlayItem) {
-        // One button that steps through the modes (user, 2026-12-10). The pipeline rows are switched on in Debug.
-        h.cycleRow("HUD", str(R.string.compact_frames_per_second_and_the), LiveSettings.HUD_LABELS, h.live.hudMode.coerceIn(0, 2)) { i ->
+        h.selectRow("HUD", str(R.string.compact_frames_per_second_and_the), LiveSettings.HUD_LABELS, h.live.hudMode.coerceIn(0, 2)) { i ->
+            val turned = (h.live.hudMode == LiveSettings.HUD_OFF) != (i == LiveSettings.HUD_OFF)
             h.live.hudMode = i
             h.save()
             h.onHudChanged()
+            if (turned) h.rebuild()  // the rows below belong to a HUD that is on
         }
     }
 
+    /** Its size, opacity, card and lock; its place is where the player drags it to. */
     @Suppress("UNUSED_PARAMETER")
     private fun hudPlace(h: OverlayHost, item: OverlayItem) {
         val live = h.live
-        h.selectRow(str(R.string.hud_position), "", GameHud.POSITION_LABELS, live.hudPos.coerceIn(0, 5)) { i ->
-            live.hudPos = i
-            h.save()
-            h.onHudChanged()
-        }
-        h.selectRow(str(R.string.hud_text_size), "", LiveSettings.HUD_SCALE_LABELS,
-            LiveSettings.HUD_SCALES.indexOf(live.hudScale).coerceAtLeast(0)) { i ->
-            live.hudScale = LiveSettings.HUD_SCALES[i]
-            h.save()
-            h.onHudChanged()
-        }
+        if (live.hudMode == LiveSettings.HUD_OFF) return
+        h.sliderRow(str(R.string.hud_size), "", HudPlace.SCALE_MIN, HudPlace.SCALE_MAX, live.hudScale, 5, { "$it %" },
+            onChange = { v ->
+                live.hudScale = v
+                h.onHudChanged()
+            },
+            onDone = { h.save() })
         h.sliderRow(str(R.string.hud_opacity), "", 20, 100, live.hudOpacity, 5, { "$it %" },
             onChange = { v ->
                 live.hudOpacity = v
                 h.onHudChanged()
             },
             onDone = { h.save() })
+        h.switchRow(str(R.string.hud_background), str(R.string.hud_background_note), live.hudBackground) { on ->
+            live.hudBackground = on
+            h.save()
+            h.onHudChanged()
+        }
+        h.switchRow(str(R.string.hud_lock), str(R.string.hud_lock_note), live.hudLocked) { on ->
+            live.hudLocked = on
+            h.save()
+            h.onHudChanged()
+        }
+        val back = h.ui.ghost(str(R.string.hud_to_the_corner), Ui.ACCENT) {
+            live.hudX = 0
+            live.hudY = 0
+            h.save()
+            h.onHudChanged()
+        }
+        h.row(str(R.string.hud_place), str(R.string.hud_place_note), back)
+        // It can be dragged with the panel open too.
+        h.ticks += { back.visibility = if (live.hudX == 0 && live.hudY == 0) View.GONE else View.VISIBLE }
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -335,9 +352,8 @@ internal object ControlsPage {
             }.first)
             if (chosen >= 0) {
                 val now = map.action(chosen)
-                into.addView(ui.label(str(R.string.what_sends, PadButtons.name(chosen)), top = 12))
                 val types = listOf(ControlAction.Type.KEY, ControlAction.Type.MOUSE, ControlAction.Type.WHEEL_UP, ControlAction.Type.WHEEL_DOWN, null)
-                into.addView(ui.segmented(listOf(str(R.string.key_2), str(R.string.mouse), str(R.string.wheel),
+                into.addView(ui.choice(str(R.string.what_sends, PadButtons.name(chosen)), "", listOf(str(R.string.key_2), str(R.string.mouse), str(R.string.wheel),
                     str(R.string.wheel_2), str(R.string.nothing)), types.indexOf(type)) { i ->
                     type = types[i]
                     when (val t = type) {

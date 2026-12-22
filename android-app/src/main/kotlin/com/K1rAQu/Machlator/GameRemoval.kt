@@ -408,7 +408,7 @@ class RemoveDialog(private val activity: Activity, private val ui: UiKit, privat
                 else -> str(R.string.remove_2)
             }
             action.background = RoundDrawable(if (busy != null) Ui.SURFACE_HI else if (danger) Ui.DANGER else Ui.ACCENT, 0, 0f, dp(18).toFloat())
-            action.setTextColor(if (busy != null) Ui.DIM else Ui.ON_ACCENT)
+            action.setTextColor(if (busy != null) Ui.DIM else Ui.onColor(if (danger) Ui.DANGER else Ui.ACCENT))
             action.isEnabled = busy == null && (!deleteFiles || dir != null)
             action.setOnClickListener {
                 dialog.dismiss()

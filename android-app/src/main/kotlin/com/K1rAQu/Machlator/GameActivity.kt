@@ -64,6 +64,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
         const val EXTRA_GAME_ROOT = "game_root"
         const val EXTRA_PROFILE_ID = "profile_id"
+        const val EXTRA_ART = "art"                           // the launcher's picture of the start has the store's artwork (LoadingView)
         const val EXTRA_GAME_ID = "game_id"                   // GameLibrary id: whose settings and data this run uses
         const val EXTRA_APP_BUNDLE = "app_bundle"
         const val EXTRA_EXE_PATH = "exe_path"
@@ -657,7 +658,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         reportGameState(loading = false)
     }
 
-    /** The on-screen controls and the HUD, held back while the screen stood upright (onCreate). */
+    /** The on-screen controls and the HUD, held back while the game loaded (onCreate). */
     private fun showGameUi() {
         if (quitting) return
         if (controlsView.visibility != View.VISIBLE) {
@@ -675,10 +676,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             perfHandler.postDelayed({ endTurn("turned") }, TURN_SETTLE_MS)
         } else if (turnWhenReady) {
             // The player turned the phone while the game loads: the loading goes on, on its side from here on (no
-            // way back upright), with the controls and the HUD as in a start from a launcher on its side.
+            // way back upright).
             turnWhenReady = false
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            perfHandler.postDelayed({ if (!isDestroyed) showGameUi() }, TURN_SETTLE_MS)
             if (launched && !gameReturned) MachlatorJni.nativeLogLine("Start screen: the player turned the phone on its side while the game loads")
         }
     }
@@ -737,6 +737,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 return
             }
             if (turning) return
+            showGameUi()
             loadingView.finish()
             reportGameState(loading = false)
             return
@@ -1092,6 +1093,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         requestedOrientation = if (turnWhenReady) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
                                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         L10n.load(this)  // the ":game" process: the language the launcher had when the game was started
+        LauncherTheme.applyOverGame(this)
         // Which game: before any setting is read (live settings and the control layout are filed per game).
         GameLibrary.select(this, intent.getStringExtra(EXTRA_GAME_ID))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1132,22 +1134,31 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             ),
         )
 
-        // The HUD: one small card (GameHud) under the controls, so it never takes a touch. Its place, opacity and size
-        // are the player's (applyHudMode).
+        // The HUD: one small card (GameHud) over the controls, which keep the touches on their own buttons. Its place,
+        // opacity and size are the player's (applyHudMode).
         hud = GameHud(this)
         hud.setFps("0.0", str(R.string.ms), "")
         hud.load.text = hud.line("CPU" to "—", "GPU" to "—", str(R.string.ram) to "—")
         hud.pipe.text = hud.line(str(R.string.pipelines) to "—")
-        val overlay = hud.root
-        root.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        hud.takes = { x, y -> hudTakes(x, y) }
+        hud.onMoved = { x, y ->
+            live.hudX = x
+            live.hudY = y
+            live.save(this)
+        }
+        hudMenu = HudMenu(this, hud, live) { applyHudMode() }
+        hud.onTap = { touch ->
+            settingsPanel.hide()
+            hudMenu.toggle(touch, root)
+        }
         applyHudMode()
 
         // What the runtime is busy with until the first frame (LoadingView): without it a long PSO warm-up or the
         // game's own start-up is a black screen that looks like a hang. Under the HUD (the warm-up run shows the log
         // there), over the game's surface.
         // It opens on the store's sign-in when the game has one; the shaders and the game follow.
-        loadingView = LoadingView(this, GameLibrary.current?.name ?: "", GameLibrary.current?.let { GameLibrary.iconFile(this, it.id) },
-            store = if (storeStepDone) "" else launchStore())
+        loadingView = LoadingView(this, GameLibrary.current, store = if (storeStepDone) "" else launchStore(), art = intent.getBooleanExtra(EXTRA_ART, true))
+        loadingView.onAsks = { if (::padNav.isInitialized) padNav.turn(byPad = false) }
         // Nothing on it moves until the screen has turned and the start begins (settleScreen).
         loadingView.still = screenSettled.count != 0L
         // The sign-in's buttons take touches over the on-screen controls until it is done (finishStoreStep).
@@ -1157,7 +1168,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(
             loadingView,
-            root.indexOfChild(overlay),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
 
@@ -1176,6 +1186,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             controlsView,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
+        root.addView(hud.root)
         root.addView(
             controlsView.pointerView,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT),
@@ -1244,6 +1255,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             onExit = { quitGame() },
             onVisibility = { shown ->
                 if (!shown) controlsView.wake()
+                // The HUD comes out from under the panel and lies over the rest of the screen, so a finger finds it there.
+                val (from, to) = if (shown) settingsPanel.covers(root.width) else 0 to 0
+                hud.root.translationZ = if (shown) 1f else 0f
+                hud.cover(from, to)
+                if (shown) physicalPad.reset()  // the panel has the controller now
+                padNav.turn(openedByPad)
                 applyGameFocus()
                 keyMouse.update()
             },
@@ -1267,15 +1284,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, perfHandler)
         refreshControllers(announce = false)
 
-        // A start that stands upright shows the loading picture alone (user, 2026-12-10): the on-screen controls and
-        // the HUD are laid out for a screen on its side and come when it has turned (endTurn). The warm-up run never
-        // turns and keeps its log card.
-        if (turnWhenReady && !psoWarmupOnly) {
+        // A start shows the loading picture alone (user, 2026-12-10): the on-screen controls and the HUD come with the
+        // game's first frame (showGameUi). The warm-up run keeps its log card over the picture.
+        if (!psoWarmupOnly) {
             controlsView.visibility = View.INVISIBLE
             hud.held = true
         }
 
         setContentView(root)
+        padNav = PadNav.screen(this, padHost)
+        settingsPanel.padStrip(padNav.strip)
         window.insetsController?.let { ctrl ->
             ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
             ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1373,16 +1391,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * The HUD card by the player's settings: rows by mode (off / compact: fps and frame time / detailed: + load,
-     * temperatures, pipelines; the shader warm-up run adds the last log lines), its place, opacity and size. With the
-     * HUD off the card stays only for the stub-shader warning (showShaderStubs) and the app's own messages: a run with
-     * shaders stubbed after GPU faults is never shown without saying so.
+     * The HUD card by the player's settings ([HudLook]). With the HUD off the card stays only for the stub-shader warning
+     * (showShaderStubs) and the app's own messages: a run with shaders stubbed after GPU faults is never shown without
+     * saying so. The warm-up run shows the log instead: its card is wide and stays at the top.
      */
-    private fun applyHudMode() {
-        // The warm-up run shows the log: its card is wide and stays at the top left.
-        if (psoWarmupOnly) hud.apply(hudMode, GameHud.POS_TOP_LEFT, 100, 100)
-        else hud.apply(hudMode, live.hudPos, live.hudOpacity, live.hudScale, live.hudPipelines)
-    }
+    private fun applyHudMode() = hud.apply(if (psoWarmupOnly) HudLook(hudMode) else live.hud())
+
+    private lateinit var hudMenu: HudMenu
+
+    /** A touch on the HUD is the HUD's, unless one of the game's buttons lies there. With the panel open the game has none. */
+    private fun hudTakes(x: Float, y: Float): Boolean = !quitting && loadingView.visibility != View.VISIBLE && !UiForms.isShown && !editor.isShown &&
+        (settingsPanel.isShown || !controlsView.engine.standsAt(x, y))
 
     private lateinit var gyroAim: GyroAim
 
@@ -1449,6 +1468,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (::editor.isInitialized && editor.isShown) finishLayoutEditor()
         // Whatever was held on the controls is released: the panel takes the touches from here on.
         controlsView.reset()
+        hudMenu.close()
         settingsPanel.show()
     }
 
@@ -1552,8 +1572,28 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private val physicalPad = PhysicalGamepad(onModeButton = {
+        openedByPad = true
         if (settingsPanel.isShown) settingsPanel.hide() else openSettings()
+        openedByPad = false
     }, out = padRouter)
+
+    private lateinit var padNav: PadNav
+    private var openedByPad = false
+    /** The controller works the panel while it is open and the start screen's buttons while it has some; else the game has it. */
+    private val padHost = object : PadHost() {
+        override fun takes() = !quitting && (settingsPanel.isShown || loadingView.asks)
+        override fun scope(): View? = when {
+            !takes() -> null
+            settingsPanel.isShown -> settingsPanel.padScope
+            else -> loadingView
+        }
+        override fun screen() = if (settingsPanel.isShown) settingsPanel.padScreen else "start"
+        override fun canBack() = settingsPanel.isShown
+        override fun back() = settingsPanel.hide()
+        override val backLabel get() = str(R.string.close)
+        override fun first(): View? = if (settingsPanel.isShown) settingsPanel.padFirst() else null
+        override fun shoulder(dir: Int) { if (settingsPanel.isShown) settingsPanel.padSection(dir) }
+    }
     private var physicalConnected = false
     private var physicalNames: List<String> = emptyList()
     private var lastControllerReport = ""
@@ -1614,6 +1654,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             if (event.action == KeyEvent.ACTION_UP && keyMouse.onKey(event)) return true
             return super.dispatchKeyEvent(event)
         }
+        // The buttons PadNav has no use for do not reach the game under the panel either.
+        if (padHost.takes() && event.keyCode != KeyEvent.KEYCODE_BUTTON_MODE && PhysicalGamepad.isController(event.device))
+            return if (event.isSystem) super.dispatchKeyEvent(event) else true
         if (keyMouse.onKey(event)) return true
         if (physicalPad.onKey(event)) return true
         return super.dispatchKeyEvent(event)
@@ -2228,6 +2271,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun handleBack() {
         if (quitting) return
+        if (DropDown.close() || hudMenu.close()) return
         if (::editor.isInitialized && editor.isShown) {
             finishLayoutEditor()
             return

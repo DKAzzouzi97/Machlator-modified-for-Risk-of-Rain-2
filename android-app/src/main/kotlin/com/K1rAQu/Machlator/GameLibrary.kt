@@ -173,6 +173,7 @@ object GameLibrary {
     /** Bundle id of Cyberpunk 2077 (GOG): the game the single-game builds up to 0.1.1 were for (see [migrateLegacy]). */
     const val CP2077_ID = "com.cdprojektred.cyberpunk.gog"
     private const val KEY_LAST_GAME = "last_game_id"
+    private const val KEY_PLAYED = "last_played_"
     /**
      * 1: the wrapper check (eON, Cider, Wine) was added to the reading of a bundle. 2: launch scripts (0.2.17).
      * 3: Aspyr Game Guide launchers: the executable is the one GameGuide names (Civilization VI, 2026-12-10).
@@ -266,6 +267,13 @@ object GameLibrary {
 
     fun lastGameId(ctx: Context): String? =
         ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_LAST_GAME, null)
+
+    /** When the game was last started, in ms; 0 = never (or before 0.5.53, which first kept it). */
+    fun played(ctx: Context, id: String): Long =
+        ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_PLAYED + id, 0L)
+
+    fun notePlayed(ctx: Context, id: String) =
+        ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE).edit().putLong(KEY_PLAYED + id, System.currentTimeMillis()).apply()
 
     /**
      * Games the player confirmed playable on the phone (2026-12-07: Cyberpunk 2077, Lies of P, Control; 2026-12-10:

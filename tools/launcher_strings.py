@@ -117,7 +117,11 @@ def test_kotlin(out: Path, res_dir: Path = RES_DIR, functions: bool = True) -> N
     lines += [f"        const val {n}: Int = {i}" for i, n in enumerate(names)]
     lines += ["    }", "    object plurals {"]
     lines += [f"        const val {n}: Int = {i}" for i, n in enumerate(pnames)]
-    lines += ["    }", "}"]
+    lines += ["    }"]
+    if not functions:  # the whole app also names the looks and accents of values/themes.xml (Theme.kt)
+        styles = [e.get("name").replace(".", "_") for e in ET.parse(res_dir / "values" / "themes.xml").getroot() if e.tag == "style"]
+        lines += ["    object style {"] + [f"        const val {n}: Int = {i}" for i, n in enumerate(styles)] + ["    }"]
+    lines += ["}"]
     if not functions:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("\n".join(lines) + "\n", encoding="utf-8")

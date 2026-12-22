@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Outline
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,7 +12,6 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -24,13 +22,18 @@ import android.widget.Toast
 import java.io.File
 
 /**
- * The launcher's main window, three destinations on a bottom bar:
+ * The launcher's main window, four destinations on a bar at the bottom (a rail at the left in landscape):
  *
- *  - Games: the library. "+" opens the system folder picker; the chosen folder is searched for macOS .app bundles
- *    ([MacBundles.scan]) and each one found becomes a card with the name, icon and version read from the bundle. A
+ *  - Games: the library ([LibraryPage]). "+" can open the system folder picker; the chosen folder is searched for macOS .app bundles
+ *    ([MacBundles.scan]) and each one found becomes a cover with the name, icon and version read from the bundle. A
  *    tap opens the game's own screen (MainActivity: start, and every setting of that game).
- *  - Components: what all games share and the player installs: Vulkan drivers, Lossless.dll.
- *  - Settings: the launcher's own settings (language, file access, about).
+ *  - Store: Steam, GOG, Epic ([StoreTab]).
+ *  - Downloads: everything being installed or deleted ([DownloadsPage], [WorkList]).
+ *  - Settings: the launcher's own, by section ([LauncherSettings]): its look, the gamepad ([PadPage]), the components all
+ *    games share (Vulkan drivers, Lossless.dll, the NPU's files), installing, Steam ([SteamPage]), updates ([UpdatePage]),
+ *    language, logs, about.
+ *
+ * All of it can be used with a gamepad ([PadNav]).
  *
  * The first start shows a welcome page that asks for all-files access (games are read through ordinary file paths:
  * the runtime opens them with open(2)). The picker returns a document tree URI, which is turned into a path; a
@@ -38,16 +41,24 @@ import java.io.File
  */
 class LibraryActivity : Activity() {
     companion object {
-        /** Which destination to show: [TAB_GAMES], [TAB_STORE], [TAB_COMPONENTS] or [TAB_SETTINGS]. */
+        /** Which destination to show: [TAB_GAMES], [TAB_STORE], [TAB_DOWNLOADS], [TAB_SETTINGS] or [TAB_COMPONENTS]. */
         const val EXTRA_TAB = "tab"
-        /** Set by the download's notification: the window of downloads is opened. */
+        /** Set by the download's notification: the Downloads page is shown. */
         const val EXTRA_DOWNLOADS = "downloads"
         /** Set by a Steam game's page: the add-ons and language window of that app id is opened (with [TAB_STORE]). */
         const val EXTRA_STEAM_PARTS = "steam_parts"
         const val TAB_GAMES = 0
         const val TAB_STORE = 1
-        const val TAB_COMPONENTS = 2
+        const val TAB_DOWNLOADS = 2
         const val TAB_SETTINGS = 3
+        /** The Settings page, opened at its section of drivers and components. */
+        const val TAB_COMPONENTS = 4
+        private const val SECTION_COMPONENTS = "components"
+        private const val SECTION_INSTALLING = "installing"
+        private const val SECTION_STEAM = "steam"
+        private const val SECTION_UPDATES = "updates"
+        private const val KEY_SECTION = "settings_section"
+        private const val KEY_SECTION_SCROLL = "settings_scroll"
 
         private const val REQ_MANAGE_STORAGE = 2001
         private const val REQ_PICK_TREE = 2002
@@ -59,7 +70,6 @@ class LibraryActivity : Activity() {
         private const val REQ_EXPORT_LAUNCHER_LOG = 2007
         /** How often the removable drives that hold games are looked at while the library is on screen (driveWatch). */
         private const val DRIVE_WATCH_MS = 2500L
-        private const val KEY_LIBRARY_LIST = "library_list"
         private const val KEY_WELCOME_DONE = "welcome_done"
         /** The project's home: source code, releases, bug reports (the About card links to it). */
         private const val PROJECT_URL = "https://github.com/K1rAQu/Machlator"
@@ -79,25 +89,29 @@ class LibraryActivity : Activity() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_INSTALL_DIR)
     }
     private val pages = ArrayList<View>()
-    private lateinit var markTab: (Int) -> Unit
+    private lateinit var nav: NavBar
     private var tab = TAB_GAMES
 
-    private lateinit var gamesTitle: LinearLayout
     private lateinit var gamesBody: LinearLayout
     private lateinit var storeBody: LinearLayout
     private lateinit var storeTab: StoreTab
-    private lateinit var downloads: DownloadsButton
-    private lateinit var componentsBody: LinearLayout
-    private lateinit var settingsBody: LinearLayout
+    private lateinit var works: WorkList
+    private lateinit var libraryPage: LibraryPage
+    private lateinit var downloadsPage: DownloadsPage
+    private lateinit var downloadsBody: LinearLayout
+    private lateinit var settings: LauncherSettings
+    private lateinit var updates: UpdatePage
+    private lateinit var pad: PadNav
     private lateinit var welcome: View
     private var games: List<GameEntry> = emptyList()
-    private var refreshGen = 0
+    @Volatile private var refreshGen = 0
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun prefs() = getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE)
     private fun hasAccess(): Boolean = Environment.isExternalStorageManager()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        LauncherTheme.apply(this)
         super.onCreate(savedInstanceState)
         StoreLog.init(this)
         L10n.load(this)
@@ -120,72 +134,185 @@ class LibraryActivity : Activity() {
 
         // Portrait: pages over a bar of destinations. Landscape: a rail of destinations at the left, pages beside it.
         val wide = ui.landscape
-        val root = LinearLayout(this).apply {
-            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            setBackgroundColor(Ui.BG)
-        }
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        mainRoot = root
         val pageHost = FrameLayout(this)
         gamesBody = pageColumn()
         storeBody = pageColumn()
-        componentsBody = pageColumn()
-        settingsBody = pageColumn()
-        // EXPERIMENTAL (branch experimental/steam): the Store tab.
-        storeTab = StoreTab(this, ui, storeBody, pickFolder = { onPicked -> pickInstallFolder(onPicked) }, openDownloads = { downloads.open() })
-        for (body in listOf(gamesBody, storeBody, componentsBody, settingsBody)) {
-            val scroll = ScrollView(this).apply {
-                isFillViewport = true
-                isVerticalScrollBarEnabled = false
-                addView(body)
-            }
-            pages += scroll
-            pageHost.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT))
+        downloadsBody = pageColumn()
+        storeTab = StoreTab(this, ui, storeBody, pickFolder = { onPicked -> pickInstallFolder(onPicked) }, openDownloads = { selectTab(TAB_DOWNLOADS) },
+            openSteamSettings = { openSection(SECTION_STEAM) })
+        libraryPage = LibraryPage(this, ui, libraryHost)
+        gamesBody.addView(libraryPage.view)
+        downloadsPage = DownloadsPage(this, ui, downloadsHost)
+        downloadsBody.addView(downloadsPage.view)
+        works = WorkList(this, dmgUi) { storeTab.render() }
+        works.onJobs = { if (!isFinishing && !isDestroyed) refreshPending() }
+        settings = LauncherSettings(this, ui, settingsSections())
+        for (body in listOf(gamesBody, storeBody, downloadsBody)) pages += ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(body)
         }
-        val (nav, mark) = ui.bottomNav(listOf(
+        pages += settings.view
+        for (p in pages) {
+            p.visibility = View.GONE
+            pageHost.addView(p, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        nav = ui.nav(listOf(
             Icon.GAMES to str(R.string.games),
             Icon.STORE to str(R.string.store),
-            Icon.COMPONENTS to str(R.string.components),
+            Icon.DOWNLOAD to str(R.string.downloads),
             Icon.SETTINGS to str(R.string.settings),
-        ), vertical = wide) { selectTab(it) }
-        markTab = mark
-        if (wide) {
-            nav.setPadding(0, dp(8), 0, 0)
-            root.addView(nav, LinearLayout.LayoutParams(ui.railWidth, LinearLayout.LayoutParams.MATCH_PARENT))
-            root.addView(pageHost, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        } else {
-            root.addView(pageHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            root.addView(nav)
+        )) { i ->
+            // The destination one is at already: from a section of the settings back to their list.
+            if (i == tab && i == TAB_SETTINGS) settings.back() else selectTab(i)
         }
+        root.addView(pageHost, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            .apply { if (wide) leftMargin = ui.navRailWidth })
+        root.addView(nav, ui.navLp())
 
         welcome = buildWelcome()
         val frame = FrameLayout(this)
         rootFrame = frame
         frame.addView(root)
-        // EXPERIMENTAL (branch experimental/steam): the downloads button floats over every tab, clear of the bar of destinations.
-        downloads = DownloadsButton(this, ui) { storeTab.render() }
-        downloads.onJobs = { if (!isFinishing && !isDestroyed) refreshPending() }
-        frame.addView(downloads.view, FrameLayout.LayoutParams(downloads.size, downloads.size, Gravity.TOP or Gravity.START))
         frame.addView(welcome)
-        val splash = LaunchSplash.attachIfNeeded(this, frame, savedInstanceState, wide)
+        splash = LaunchSplash.attachIfNeeded(this, frame, savedInstanceState, wide)
         frame.setOnApplyWindowInsetsListener { _, insets ->
             // The status bar is hidden and the screen runs under the camera cut-out: only the navigation bar is kept clear.
-            val bars = insets.getInsets(WindowInsets.Type.navigationBars())
+            bars = insets.getInsets(WindowInsets.Type.navigationBars())
             sideInsets = bars.left + bars.right
-            root.setPadding(bars.left, 0, bars.right, 0)
-            if (wide) pageHost.setPadding(0, 0, 0, bars.bottom) else nav.setPadding(dp(8), 0, dp(8), bars.bottom)
+            pad.fit(bars.left, bars.right, bars.bottom)
+            fitScreen()
             welcome.setPadding(bars.left + dp(28), bars.top + dp(24), bars.right + dp(28), bars.bottom + dp(24))
             splash?.applyBarInsets(bars.left, bars.top, bars.right, bars.bottom)
-            // The downloads button may sit anywhere along the side edges that is clear of the camera cut-out, the
-            // navigation bar, the rail of destinations (landscape) and the bar of destinations (portrait).
-            val cut = insets.getInsets(WindowInsets.Type.displayCutout())
-            frame.post {
-                downloads.setRoom(maxOf(bars.left, cut.left) + (if (wide) ui.railWidth else 0), maxOf(bars.top, cut.top) + dp(8),
-                    frame.width - maxOf(bars.right, cut.right), frame.height - bars.bottom - (if (wide) dp(8) else dp(92)))
-            }
             insets
         }
         setContentView(frame)
+        pad = PadNav.screen(this, padHost)
+        frame.addView(pad.strip, frame.indexOfChild(root) + 1,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(PadStrip.HIGH), Gravity.BOTTOM))
+        savedInstanceState?.getString(KEY_SECTION)?.let { id ->
+            settings.show(id, animate = false)
+            settings.scroll = savedInstanceState.getInt(KEY_SECTION_SCROLL)
+        }
         selectTab(intent.getIntExtra(EXTRA_TAB, savedInstanceState?.getInt(EXTRA_TAB) ?: TAB_GAMES))
+    }
+
+    private lateinit var mainRoot: FrameLayout
+    private var splash: LaunchSplashView? = null
+    private var bars: android.graphics.Insets = android.graphics.Insets.NONE
+
+    /** Everything stands clear of the system's bar at the foot, or of the gamepad's hints when they are there. */
+    private fun fitScreen() {
+        val strip = pad.stripHeight
+        mainRoot.setPadding(bars.left, 0, bars.right, strip)
+        // The pages run on under the bar of destinations: what they keep free at their end lets the last card clear it.
+        val foot = ui.fitNav(nav, if (strip > 0) 0 else bars.bottom)
+        for (p in pages) if (p is ScrollView) p.setPadding(0, 0, 0, foot)
+        settings.bottomRoom = foot
+    }
+
+    // ---------------------------------------------------------------- the gamepad
+
+    private val padHost = object : PadHost() {
+        override fun scope(): View? = when {
+            launchSplash != null -> null
+            welcome.visibility == View.VISIBLE -> welcome
+            else -> mainRoot
+        }
+        override fun screen(): String = if (welcome.visibility == View.VISIBLE) "welcome" else
+            "$tab" + if (tab == TAB_SETTINGS && settings.sideList == null) settings.open ?: "" else ""
+        // Out of the launcher only by the phone's own Back or Home: a pad's B is pressed too easily.
+        override fun canBack(): Boolean = welcome.visibility != View.VISIBLE && (tab != TAB_GAMES || libraryPage.isSearching)
+        @Suppress("DEPRECATION")
+        override fun back() = onBackPressed()
+        override fun first(): View? = if (tab == TAB_GAMES) libraryPage.hero else null
+        override fun side(): View? = if (tab == TAB_SETTINGS) settings.sideList else null
+        override fun canSearch(): Boolean = when (tab) {
+            TAB_GAMES -> games.isNotEmpty()
+            TAB_STORE -> storeTab.canSearch
+            TAB_SETTINGS -> settings.searchField != null
+            else -> false
+        }
+        override fun search() {
+            when (tab) {
+                TAB_GAMES -> libraryPage.openSearch()
+                TAB_STORE -> storeTab.openSearch()
+                TAB_SETTINGS -> settings.openSearch()
+            }
+        }
+        override fun shoulder(dir: Int) { if (tab + dir in pages.indices) selectTab(tab + dir) }
+        override val triggers: String get() = when {
+            tab == TAB_STORE -> str(R.string.pad_stores)
+            tab == TAB_GAMES && libraryPage.canFilter -> str(R.string.pad_filters)
+            else -> ""
+        }
+        override fun trigger(dir: Int) {
+            if (tab == TAB_STORE) storeTab.turn(dir) else if (tab == TAB_GAMES) libraryPage.stepFilter(dir)
+        }
+        override fun stripChanged() = fitScreen()
+    }
+
+    // ---------------------------------------------------------------- updates
+
+    /** A section of the settings, from elsewhere. */
+    private fun openSection(id: String) {
+        settings.show(id, animate = false)
+        selectTab(TAB_SETTINGS)
+    }
+
+    private val updatesHost = object : UpdatePage.Host {
+        override fun busyWith(): String? = when {
+            gameRunning() -> str(R.string.a_game_is_running_close_it)
+            GameRemoval.jobs.isNotEmpty() -> str(R.string.files_are_being_deleted_wait)
+            else -> null
+        }
+        override fun openUpdates() = openSection(SECTION_UPDATES)
+    }
+
+    private fun updateChanged() {
+        updates.update()
+        settings.refreshSummaries()
+        markUpdate()
+        goOnAfterUpdate()
+        offerUpdate()
+    }
+
+    /** What stopped for an update goes on: in the new version, or here when the player did not let Android install it. */
+    private fun goOnAfterUpdate() {
+        if (updates.stopping || gameRunning()) return
+        val (keys, image) = AppUpdate.heldDownloads(this) ?: return
+        StoreJob.resumeOnly(this, keys)
+        if (image) works.resumeImage()
+    }
+
+    /** A newer version is offered once, over a launcher that is doing nothing else. */
+    private fun offerUpdate() {
+        if (isFinishing || isDestroyed || !AppUpdate.toOffer(this)) return
+        // The answer from GitHub may be here before the picture of the start is gone.
+        if (splash?.parent != null) { rootFrame.removeCallbacks(offerSoon); rootFrame.postDelayed(offerSoon, 500L); return }
+        if (!hasWindowFocus() || launchSplash != null || welcome.visibility == View.VISIBLE ||
+            Sheet.layer != null || DropDown.layer != null || currentFocus is android.widget.EditText) return
+        if (tab == TAB_SETTINGS && settings.open == SECTION_UPDATES || gameRunning()) return
+        updates.offer()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // A window was in the way, or the player is back from a game.
+        if (!hasFocus || !::updates.isInitialized) return
+        rootFrame.removeCallbacks(offerSoon)
+        rootFrame.postDelayed(offerSoon, 400L)
+    }
+
+    private val offerSoon = Runnable { offerUpdate() }
+
+    /** Back from Android's question about the update, and neither replaced nor told that it was refused. */
+    private val noAnswer = Runnable {
+        AppUpdate.noAnswer()
+        goOnAfterUpdate()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -201,6 +328,27 @@ class LibraryActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_TAB, tab)
+        if (tab == TAB_SETTINGS && settings.open != null) {
+            outState.putString(KEY_SECTION, settings.open)
+            outState.putInt(KEY_SECTION_SCROLL, settings.scroll)
+        }
+    }
+
+    /** Back: an open list, then a section of the settings, then the destination itself; out of the launcher from Games. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (Sheet.close() || DropDown.close()) return
+        if (welcome.visibility != View.VISIBLE) {
+            if (tab == TAB_SETTINGS && settings.back()) return
+            if (tab == TAB_STORE && storeTab.back()) return
+            if (tab != TAB_GAMES) {
+                selectTab(TAB_GAMES)
+                return
+            }
+            if (libraryPage.back()) return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -222,9 +370,9 @@ class LibraryActivity : Activity() {
      */
     private fun showLaunchSplash(e: GameEntry, start: () -> Unit) {
         hideLaunchSplash()
-        val v = LoadingView(this, e.name, GameLibrary.iconFile(this, e.id)).apply {
+        val v = LoadingView(this, e).apply {
             starting()
-            translationZ = dp(64).toFloat()  // above the floating downloads button
+            translationZ = dp(64).toFloat()  // above every page
         }
         rootFrame.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         launchSplash = v
@@ -273,11 +421,15 @@ class LibraryActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        DropDown.close()
+        Sheet.close()
         rootFrame.removeCallbacks(driveWatch)
+        rootFrame.removeCallbacks(noAnswer)
         DmgInstallJob.listener = null
         GameRemoval.listener = null
         storeTab.detach()
-        downloads.detach()
+        works.detach()
+        refreshGen++  // the counting of the games' sizes stops: a game may be about to start
         StoreJob.onLibraryChanged = null
         AppUpdate.onChange = null
     }
@@ -305,234 +457,6 @@ class LibraryActivity : Activity() {
         refreshPending()
     }
 
-    // ---------------------------------------------------------------- installs and deletions on the cards
-
-    /**
-     * A game being installed from a store or deleted, drawn as a card among the games: [remove] tints it red, an
-     * installation is greyed out; both carry a bar. [job]: the store download behind an installation.
-     */
-    private class Pending(
-        val key: String, val name: String, val remove: Boolean, val icon: android.graphics.Bitmap?,
-        val job: StoreJob.Job?, val removal: GameRemoval.Job?,
-        /** A cancelled download whose files are being deleted. */
-        val cleanup: StoreJob.Cleanup? = null,
-        /** An installation from a disk image. */
-        val dmg: DmgInstallUi.Item? = null,
-    )
-
-    /** The bar and the status line of each pending card shown, by key: moved in place between rebuilds. */
-    private class PendingViews(val bar: ProgressLine, val status: TextView)
-    private val pendingViews = HashMap<String, PendingViews>()
-    private var pendingShown = ""
-
-    private fun pendingItems(): List<Pending> {
-        val out = ArrayList<Pending>()
-        for (j in GameRemoval.jobs.values) out += Pending("rm:" + j.path, j.name, true, j.icon, null, j)
-        val dirs = games.map { it.appDir }
-        for (j in StoreJob.jobs) {
-            // A record of a download whose folder holds a game of the library: the game's own card stands for it.
-            if (StoreDownload.holdsInstalled(j.dest, dirs)) continue
-            // A cancelled download turns red at once, like a deletion: that is what it is from this moment on.
-            out += Pending("dl:${j.store}_${j.id}", j.name, j.discarding, null, j, null)
-        }
-        for (c in StoreJob.cleanups) out += Pending("clean:" + c.key, c.name, true, null, null, null, c)
-        dmgUi.item()?.let { out += Pending(it.key, it.name, it.removing, null, null, null, null, it) }
-        return out
-    }
-
-    /** What decides the cards' layout: which pending items there are and in which state. */
-    private fun pendingSignature(items: List<Pending>): String =
-        items.joinToString("|") { it.key + ":" + (it.job?.let { j -> "${j.state}:${j.stopping}:${j.discarding}" } ?: it.dmg?.let { d -> dmgUi.signature(d) } ?: "") }
-
-    private fun pendingStatus(p: Pending): String {
-        p.removal?.let { j ->
-            val pct = (j.share * 100).toInt()
-            return str(R.string.deleting) +
-                if (j.total > 0) "${sizeText(j.done)} / ${sizeText(j.total)} · $pct%" else "$pct%"
-        }
-        p.dmg?.let { return dmgUi.status(it) }
-        p.cleanup?.let { c ->
-            return str(R.string.deleting_the_downloaded_files) +
-                if (c.total > 0) " · ${(c.share * 100).toInt()}%" else "…"
-        }
-        return p.job?.let { downloads.shortStatus(it) } ?: ""
-    }
-
-    private fun pendingShare(p: Pending): Float = p.removal?.share ?: p.cleanup?.share ?: p.dmg?.let { dmgUi.share(it) } ?: p.job?.share ?: 0f
-
-    /** Cards came or went (or changed state): the list again; otherwise only the bars and the lines move. */
-    private fun refreshPending() {
-        if (!::downloads.isInitialized) return
-        val items = pendingItems()
-        if (pendingSignature(items) != pendingShown) {
-            showGames()
-            return
-        }
-        for (p in items) {
-            val v = pendingViews[p.key] ?: continue
-            v.bar.share = pendingShare(p)
-            v.bar.invalidate()
-            val s = pendingStatus(p)
-            if (v.status.text != s) v.status.text = s
-        }
-    }
-
-    /** A thin rounded bar: [share] of it in [color] over a quiet track. */
-    private inner class ProgressLine(private val color: Int) : View(this@LibraryActivity) {
-        var share = 0f
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val rect = android.graphics.RectF()
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val r = height / 2f
-            paint.color = Ui.alpha(color, 0x33)
-            rect.set(0f, 0f, width.toFloat(), height.toFloat())
-            canvas.drawRoundRect(rect, r, r, paint)
-            val w = width * share.coerceIn(0f, 1f)
-            if (w > 0f) {
-                paint.color = color
-                rect.set(0f, 0f, maxOf(w, height.toFloat()), height.toFloat())
-                canvas.drawRoundRect(rect, r, r, paint)
-            }
-        }
-    }
-
-    /** The picture of a pending card: the game's icon, the store's picture or the first letter, tinted for its state. */
-    private fun pendingArt(p: Pending, radius: Float, small: Boolean): View = SquareFrame(this).apply {
-        background = RoundDrawable(Ui.SURFACE_HI, 0, 0f, radius)
-        roundClip(this, radius)
-        val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        val urls = p.job?.let { downloads.artUrls(it) }.orEmpty()
-        val picture: View = when {
-            p.icon != null -> ImageView(this@LibraryActivity).apply {
-                setImageBitmap(p.icon)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                val pad = if (small) dp(4) else dp(10)
-                setPadding(pad, pad, pad, pad)
-            }
-            urls.isNotEmpty() -> StoreArt.view(this@LibraryActivity, p.key.removePrefix("dl:"), urls, dp(40), dp(40), radius)
-            else -> TextView(this@LibraryActivity).apply {
-                text = p.name.trim().take(1).uppercase()
-                setTextColor(if (p.remove) Ui.DANGER else Ui.MUTED)
-                textSize = if (small) 22f else 46f
-                typeface = Ui.BOLD
-                gravity = Gravity.CENTER
-            }
-        }
-        if (!p.remove) {
-            // Installing: the picture greyed out until the game is there.
-            (picture as? ImageView)?.colorFilter = android.graphics.ColorMatrixColorFilter(
-                android.graphics.ColorMatrix().apply { setSaturation(0f) })
-            picture.alpha = 0.45f
-        }
-        addView(picture, lp)
-        if (p.remove) addView(View(this@LibraryActivity).apply { setBackgroundColor(Ui.alpha(Ui.DANGER, 0x38)) }, lp)
-    }
-
-    /** The round button of a pending installation's card: cancel (asks first). Deletions cannot be stopped halfway. */
-    private fun pendingCancel(p: Pending): View? {
-        p.dmg?.let { d ->
-            if (d.removing) return null
-            return ui.iconButton(Icon.CLOSE, Ui.TEXT) { dmgUi.cancel(d) }.apply {
-                background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.LINE, dp(1).toFloat(), dp(22).toFloat())
-                contentDescription = str(R.string.cancel_the_installation)
-            }
-        }
-        val job = p.job ?: return null
-        if (job.discarding) return null  // cancelled already
-        return ui.iconButton(Icon.CLOSE, Ui.TEXT) { downloads.cancel(job) }.apply {
-            background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), Ui.LINE, dp(1).toFloat(), dp(22).toFloat())
-            contentDescription = str(R.string.cancel_the_installation)
-        }
-    }
-
-    private fun pendingStatusView(p: Pending, color: Int): TextView = TextView(this).apply {
-        text = pendingStatus(p)
-        setTextColor(color)
-        textSize = 12f
-        typeface = Ui.MEDIUM
-        maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
-    }
-
-    private fun pendingTapped(p: Pending) {
-        p.dmg?.let { dmgUi.tapped(it); return }
-        val job = p.job
-        if (job == null) {
-            Toast.makeText(this, str(R.string.is_being_deleted, p.name), Toast.LENGTH_SHORT).show()
-            return
-        }
-        downloads.toggle(job)
-    }
-
-    private fun pendingCard(p: Pending): View {
-        val accent = if (p.remove) Ui.DANGER else Ui.ACCENT
-        val bar = ProgressLine(accent).apply { share = pendingShare(p) }
-        val status = pendingStatusView(p, if (p.remove) Ui.DANGER else Ui.MUTED)
-        pendingViews[p.key] = PendingViews(bar, status)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = if (p.remove) RoundDrawable(Ui.DANGER_SOFT, Ui.alpha(Ui.DANGER, 0x80), dp(1).toFloat(), dp(24).toFloat())
-            else RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), dp(24).toFloat())
-            if (ui.landscape) setPadding(dp(8), dp(8), dp(8), dp(10)) else setPadding(dp(10), dp(10), dp(10), dp(14))
-            addView(pendingArt(p, dp(16).toFloat(), small = false).also { art ->
-                pendingCancel(p)?.let { (art as FrameLayout).addView(it, FrameLayout.LayoutParams(dp(44), dp(44),
-                    Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(8)) }) }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(TextView(this@LibraryActivity).apply {
-                text = p.name
-                setTextColor(if (p.remove) Ui.TEXT else Ui.MUTED)
-                textSize = 15.5f
-                typeface = Ui.MEDIUM
-                maxLines = if (ui.landscape) 1 else 2
-                minLines = if (ui.landscape) 1 else 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setLineSpacing(0f, 1.05f)
-                setPadding(dp(4), if (ui.landscape) dp(8) else dp(12), dp(4), 0)
-            })
-            addView(status.apply { setPadding(dp(4), dp(3), dp(4), 0) })
-            addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
-                topMargin = if (ui.landscape) dp(6) else dp(10)
-                leftMargin = dp(4); rightMargin = dp(4)
-            })
-            ui.tappable(this, 24f, if (p.remove) Ui.DANGER else Ui.TEXT)
-            setOnClickListener { pendingTapped(p) }
-            if (p.job != null) setOnLongClickListener { downloads.open(); true }
-        }
-    }
-
-    private fun pendingRow(p: Pending): View {
-        val accent = if (p.remove) Ui.DANGER else Ui.ACCENT
-        val bar = ProgressLine(accent).apply { share = pendingShare(p) }
-        val status = pendingStatusView(p, if (p.remove) Ui.DANGER else Ui.MUTED)
-        pendingViews[p.key] = PendingViews(bar, status)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = if (p.remove) RoundDrawable(Ui.DANGER_SOFT, Ui.alpha(Ui.DANGER, 0x80), dp(1).toFloat(), dp(20).toFloat())
-            else RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), dp(20).toFloat())
-            setPadding(dp(10), dp(10), dp(14), dp(10))
-            addView(pendingArt(p, dp(13).toFloat(), small = true), LinearLayout.LayoutParams(dp(54), LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(LinearLayout(this@LibraryActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), 0, 0, 0)
-                addView(TextView(this@LibraryActivity).apply {
-                    text = p.name
-                    setTextColor(if (p.remove) Ui.TEXT else Ui.MUTED)
-                    textSize = 15.5f
-                    typeface = Ui.MEDIUM
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                addView(status.apply { setPadding(0, dp(2), 0, 0) })
-                addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5)).apply { topMargin = dp(8) })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            pendingCancel(p)?.let { addView(it, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) }) }
-            ui.tappable(this, 20f, if (p.remove) Ui.DANGER else Ui.TEXT)
-            setOnClickListener { pendingTapped(p) }
-            if (p.job != null) setOnLongClickListener { downloads.open(); true }
-        }
-    }
-
     /** The library changed here (removed, added, deleted): the list again now, the leftovers again off the UI thread. */
     private fun libraryChanged() {
         games = GameLibrary.load(this)
@@ -558,6 +482,7 @@ class LibraryActivity : Activity() {
     private var leftoverGen = 0
 
     override fun onResume() {
+        LauncherTheme.load(this)  // a game's page of this process may have shown in the game's own colour
         super.onResume()
         hideLaunchSplash()
         DmgInstallJob.listener = { runOnUiThread { if (!isFinishing && !isDestroyed) refreshDmg() } }
@@ -569,14 +494,17 @@ class LibraryActivity : Activity() {
         rootFrame.removeCallbacks(driveWatch)
         rootFrame.postDelayed(driveWatch, DRIVE_WATCH_MS)
         showGames()
-        // The other pages are filled again when they are next looked at, not on every return to this screen: up to
-        // 0.3.49 all three were rebuilt here (drivers listed, free room asked, dozens of views made) in the very
+        // The settings are filled again when they are next looked at, not on every return to this screen: up to
+        // 0.3.49 all pages were rebuilt here (drivers listed, free room asked, dozens of views made) in the very
         // frames of the way back from a game's page, which stuttered (user, 2026-12-13).
-        componentsStale = true
         settingsStale = true
         freshen(tab)
-        AppUpdate.onChange = { runOnUiThread { if (!isFinishing && !isDestroyed) showUpdate() } }
-        downloads.attach()
+        AppUpdate.onChange = { runOnUiThread { if (!isFinishing && !isDestroyed) updateChanged() } }
+        markUpdate()
+        if (AppUpdate.checksAtStart(this)) AppUpdate.checkIfStale(this)
+        works.attach()
+        goOnAfterUpdate()
+        if (AppUpdate.asking) rootFrame.postDelayed(noAnswer, 30_000L)
         storeTab.attach()
         intent.getIntExtra(EXTRA_STEAM_PARTS, 0).let { appId ->
             if (appId > 0) {
@@ -588,7 +516,7 @@ class LibraryActivity : Activity() {
         if (!gameRunning()) StoreJob.resumeAfterGame(this)
         if (intent.getBooleanExtra(EXTRA_DOWNLOADS, false)) {
             intent.removeExtra(EXTRA_DOWNLOADS)
-            downloads.open()
+            selectTab(TAB_DOWNLOADS)
         }
         StoreJob.onLibraryChanged = {
             runOnUiThread {
@@ -611,36 +539,46 @@ class LibraryActivity : Activity() {
                     lookForLeftovers()
                 }
             }
+            // What the games take on the disk, for those not counted yet; ends with this look at the screen.
+            val parts = GameLibrary.hiddenParts(applicationContext, fresh)
+            for (e in fresh) if (e.id !in parts && gen == refreshGen && GameSizes.measure(applicationContext, listOf(e)) { gen != refreshGen })
+                runOnUiThread { if (!isFinishing && !isDestroyed) showGames() }
         }.start()
     }
 
     /** A page has been shown: from then on a change of tab brings its page in with a short animation (UiKit.showPage). */
     private var tabShown = false
 
-    /** The Components / Settings page shows what was true when it was last filled: it is filled again when next shown. */
-    private var componentsStale = true
+    /** The settings show what was true when they were last filled: they are filled again when next shown. */
     private var settingsStale = true
 
-    /** Fills the page of tab [index] again when what it shows may be out of date ([onResume] marks both so). */
+    /** Fills the page of tab [index] again when what it shows may be out of date. */
     private fun freshen(index: Int) {
-        if (index == TAB_COMPONENTS && componentsStale) showComponents()
-        if (index == TAB_SETTINGS && settingsStale) showSettings()
+        if (index == TAB_GAMES) showGames()
+        if (index == TAB_SETTINGS && settingsStale) {
+            settingsStale = false
+            settings.refresh()
+        }
     }
 
     private fun selectTab(index: Int) {
-        val to = index.coerceIn(0, pages.size - 1)
-        val changed = to != tab
+        if (index == TAB_COMPONENTS) settings.show(SECTION_COMPONENTS, animate = false)
+        val to = (if (index == TAB_COMPONENTS) TAB_SETTINGS else index).coerceIn(0, pages.size - 1)
+        val from = tab
         tab = to
         freshen(tab)
-        ui.showPage(pages, pages[tab], animate = tabShown && changed)
+        ui.showPage(pages, pages[tab], animate = tabShown && to != from, dir = if (to >= from) 1 else -1)
         tabShown = true
-        markTab(tab)
+        nav.mark(tab)
         if (tab == TAB_SETTINGS) AppUpdate.checkIfStale(this)
     }
 
+    /** A dot on Settings while a newer version is known. */
+    private fun markUpdate() = nav.badge(TAB_SETTINGS, if (AppUpdate.supported(this) && AppUpdate.available(this)) "" else null)
+
     private fun pageColumn(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        if (ui.landscape) setPadding(dp(20), dp(12), dp(20), dp(16)) else setPadding(dp(20), dp(20), dp(20), dp(28))
+        if (ui.landscape) setPadding(dp(8), dp(14), dp(20), dp(16)) else setPadding(dp(16), dp(18), dp(16), dp(20))
     }
 
     /** Left and right system insets (a display cut-out in landscape), known after the first layout pass. */
@@ -648,24 +586,7 @@ class LibraryActivity : Activity() {
 
     /** Width a page's content has, in pixels: the screen without the rail, the insets and the page's padding. */
     private fun contentWidth(): Int =
-        resources.displayMetrics.widthPixels - sideInsets - (if (ui.landscape) ui.railWidth else 0) - dp(40)
-
-    /** Lays [items] out in rows of [columns] equal cells with a gap between them. */
-    private fun <T> addGrid(col: LinearLayout, items: List<T>, columns: Int, gap: Int, cell: (T) -> View) {
-        for (rowItems in items.chunked(columns)) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (i in 0 until columns) {
-                val e = rowItems.getOrNull(i)
-                // An empty cell keeps the column width; height 1 (a plain View asked to wrap takes all the room there is).
-                val lp = LinearLayout.LayoutParams(0, if (e != null) LinearLayout.LayoutParams.WRAP_CONTENT else 1, 1f).apply {
-                    if (i > 0) leftMargin = dp(gap)
-                    bottomMargin = dp(gap)
-                }
-                row.addView(if (e != null) cell(e) else View(this), lp)
-            }
-            col.addView(row)
-        }
-    }
+        resources.displayMetrics.widthPixels - sideInsets - (if (ui.landscape) ui.navRailWidth + dp(28) else dp(32))
 
     private fun requestAccess() {
         startActivityForResult(
@@ -780,422 +701,61 @@ class LibraryActivity : Activity() {
 
     // ---------------------------------------------------------------- games
 
-    private fun verdictText(e: GameEntry): Pair<String, Int> = when (e.verdict()) {
-        GameEntry.Verdict.SUPPORTED -> str(R.string.supported) to Ui.OK
-        GameEntry.Verdict.TRY -> str(R.string.experimental) to Ui.WARN
-        GameEntry.Verdict.BROKEN -> str(R.string.will_not_run) to Ui.DANGER
-        // A game on a USB drive or a memory card that is not plugged in is not lost: it is back with the drive.
-        GameEntry.Verdict.MISSING -> if (driveAway(e)) str(R.string.drive_not_connected) to Ui.WARN
-            else str(R.string.folder_not_found) to Ui.DANGER
-    }
-
-    /** The game lies on a drive that can be taken out and is not there now (a USB drive, a memory card). */
-    private fun driveAway(e: GameEntry): Boolean = !e.isNet && StoragePaths.missingVolume(e.appDir) != null
-
-    private fun verdictLong(e: GameEntry): String = when (e.verdict()) {
-        GameEntry.Verdict.SUPPORTED -> str(R.string.supported_the_game_was_checked_and) +
-            (if (GameLibrary.isNativeGpu(e)) str(R.string.cpu_gpu_native_its_vulkan_goes) else "")
-        GameEntry.Verdict.TRY -> str(R.string.experimental_the_game_is_not_checked)
-        GameEntry.Verdict.BROKEN -> str(R.string.will_not_run)
-        GameEntry.Verdict.MISSING -> if (driveAway(e)) str(R.string.the_drive_with_this_game_is)
-            else str(R.string.the_game_s_folder_is_not)
-    }
-
+    /** The Games page and the Downloads page as things stand; what did not change is not drawn again. */
     private fun showGames() {
-        val col = gamesBody
-        col.removeAllViews()
-        val count = games.size
-        // Installations (from a store, from a disk image) and deletions at work: cards of their own among the games (pendingCard).
-        val pending = if (::downloads.isInitialized) pendingItems() else emptyList()
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val subtitle = when {
-            count == 0 -> str(R.string.mac_games_for_apple_silicon)
-            else -> plural(R.plurals.count_games, count)
-        }
-        val wide = ui.landscape
-        val asList = prefs().getBoolean(KEY_LIBRARY_LIST, false)
-        head.addView(ui.screenTitle(str(R.string.library), subtitle, compact = wide),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        // Also while the first game is still being installed: the empty library's own "Add game" is not shown then.
-        if (count > 0 || pending.isNotEmpty()) {
-            // Cards or a list: the button shows the view a tap switches to.
-            head.addView(ui.iconButton(if (asList) Icon.GAMES else Icon.LIST, Ui.TEXT) {
-                prefs().edit().putBoolean(KEY_LIBRARY_LIST, !asList).apply()
-                showGames()
-            }.apply {
-                contentDescription = if (asList) str(R.string.show_as_cards) else str(R.string.show_as_a_list)
-                (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(10)
-            })
-            head.addView(ImageView(this).apply {
-                setImageDrawable(IconDrawable(Icon.PLUS, Ui.ON_ACCENT))
-                setPadding(dp(11), dp(11), dp(11), dp(11))
-                background = RoundDrawable(Ui.ACCENT, 0, 0f, dp(24).toFloat())
-                contentDescription = str(R.string.add_game)
-                ui.once(this) { addGame() }
-            }, if (wide) LinearLayout.LayoutParams(dp(44), dp(44)) else LinearLayout.LayoutParams(dp(48), dp(48)))
-        }
-        col.addView(head)
-        col.addView(spacer(if (wide) 10 else 18))
-        pendingViews.clear()
-        pendingShown = pendingSignature(pending)
+        if (!::works.isInitialized) return
+        val items = works.items(games)
         removalsShown = GameRemoval.jobs.size
-        val removing = pending.mapNotNull { it.removal?.entryId }.toSet()
+        libraryPage.show(LibraryPage.State(games, items, leftovers, hasAccess()))
+        showDownloads(items)
+    }
 
-        if (!hasAccess()) {
-            col.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = RoundDrawable(Ui.DANGER_SOFT, 0, 0f, dp(22).toFloat())
-                setPadding(dp(18), dp(16), dp(18), dp(18))
-                addView(TextView(this@LibraryActivity).apply {
-                    text = str(R.string.no_access_to_files)
-                    setTextColor(Ui.TEXT)
-                    textSize = 16f
-                    typeface = Ui.BOLD
-                })
-                addView(ui.body(str(R.string.without_it_machlator_cannot_find_games), Ui.TEXT, 13f))
-                addView(ui.primary(str(R.string.grant_file_access), Ui.DANGER) { requestAccess() },
-                    ui.full(View(this@LibraryActivity), 14))
-            }, ui.panelLp())
+    /** A download, an installation or a deletion came, went or moved on. */
+    private fun refreshPending() = showGames()
+
+    private fun showDownloads(items: List<Work>) {
+        nav.badge(TAB_DOWNLOADS, items.count { it.kind != Work.Kind.DELETE }.takeIf { it > 0 }?.toString())
+        downloadsPage.show(items, Finished.items)
+    }
+
+    private val libraryHost = object : LibraryPage.Host {
+        override fun open(e: GameEntry) = openGame(e)
+        override fun play(e: GameEntry) = playGame(e)
+        override fun menu(e: GameEntry) = gameMenu(e)
+        override fun add() = addGame()
+        override fun openDownloads() = selectTab(TAB_DOWNLOADS)
+        override fun grantAccess() = requestAccess()
+        override fun restore(l: GameRemoval.Leftover) {
+            for (b in l.bundles) GameLibrary.add(applicationContext, b, beside = l.bundles.map { it.appDir })
+            Toast.makeText(this@LibraryActivity, str(R.string.is_back_in_the_library, l.name), Toast.LENGTH_SHORT).show()
+            libraryChanged()
         }
-
-        if (count == 0 && pending.isEmpty()) {
-            col.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                background = RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), dp(26).toFloat())
-                setPadding(dp(24), dp(34), dp(24), dp(24))
-                addView(ImageView(this@LibraryActivity).apply {
-                    setImageDrawable(IconDrawable(Icon.GAMES, Ui.ACCENT))
-                    setPadding(dp(18), dp(18), dp(18), dp(18))
-                    background = RoundDrawable(Ui.ACCENT_SOFT, 0, 0f, dp(36).toFloat())
-                }, LinearLayout.LayoutParams(dp(72), dp(72)))
-                addView(TextView(this@LibraryActivity).apply {
-                    text = str(R.string.add_your_first_game)
-                    setTextColor(Ui.TEXT)
-                    textSize = 20f
-                    typeface = Ui.BOLD
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(18), 0, 0)
-                })
-                addView(ui.body(str(R.string.choose_the_folder_where_a_mac), Ui.MUTED, 13.5f).apply { gravity = Gravity.CENTER })
-                addView(ui.primary(str(R.string.add_game)) { addGame() }, ui.full(View(this@LibraryActivity), 22))
-            })
-            addLeftovers(col)
-            return
-        }
-
-        // A game being deleted shows as its deletion's card, not as itself. A further program of a game (The Long
-        // Dark's episodes beside the survival game) has no tile unless the player asked for it in the game's details.
-        val parts = GameLibrary.hiddenParts(this, games)
-        val sorted: List<Any> = (games.filter { it.id !in removing && it.id !in parts } + pending)
-            .sortedBy { (if (it is GameEntry) it.name else (it as Pending).name).lowercase() }
-        val widthDp = (contentWidth() / resources.displayMetrics.density).toInt()
-        if (asList) {
-            addGrid(col, sorted, if (wide) 2 else 1, 8) { if (it is GameEntry) gameRow(it) else pendingRow(it as Pending) }
-        } else {
-            // Two cards across on a phone held upright; on its side smaller ones (about 125 dp), as many as fit, so that
-            // a whole row with its captions is in view.
-            addGrid(col, sorted, if (wide) (widthDp / 125).coerceIn(3, 9) else (widthDp / 160).coerceIn(2, 4), 12) {
-                if (it is GameEntry) gameCard(it) else pendingCard(it as Pending)
-            }
-        }
-        col.addView(ui.body(str(R.string.hold_a_game_for_details_or), Ui.DIM, 12f).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        })
-        addLeftovers(col)
+        override fun deleteFiles(l: GameRemoval.Leftover) = RemoveDialog(this@LibraryActivity, ui) { libraryChanged() }.show(l)
+        override fun width(): Int = contentWidth()
     }
 
-    /**
-     * "Not in library": folders of the games roots that hold a game the library does not list (a game removed from the
-     * library whose files stayed). Each can be added back or have its files deleted; nothing is deleted by itself.
-     */
-    private fun addLeftovers(col: LinearLayout) {
-        if (leftovers.isEmpty()) return
-        col.addView(TextView(this).apply {
-            text = str(R.string.not_in_library)
-            setTextColor(Ui.TEXT)
-            textSize = 17f
-            typeface = Ui.BOLD
-            setPadding(dp(4), dp(22), 0, 0)
-        })
-        col.addView(ui.body(str(R.string.games_found_in_the_games_folder), Ui.MUTED, 12.5f).apply {
-            setPadding(dp(4), dp(2), 0, dp(10))
-        })
-        for (l in leftovers) {
-            col.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), dp(20).toFloat())
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                addView(TextView(this@LibraryActivity).apply {
-                    text = l.name
-                    setTextColor(Ui.TEXT)
-                    textSize = 15.5f
-                    typeface = Ui.MEDIUM
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                addView(ui.body(sizeText(l.size.bytes) + " · " + l.dir.path, Ui.MUTED, 12f).apply {
-                    setPadding(0, dp(2), 0, 0)
-                })
-                addView(LinearLayout(this@LibraryActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    addView(ui.ghost(str(R.string.add_to_library)) {
-                        for (b in l.bundles) GameLibrary.add(applicationContext, b, beside = l.bundles.map { it.appDir })
-                        Toast.makeText(this@LibraryActivity, str(R.string.is_back_in_the_library, l.name),
-                            Toast.LENGTH_SHORT).show()
-                        libraryChanged()
-                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(ui.ghost(str(R.string.delete_files), Ui.DANGER) {
-                        RemoveDialog(this@LibraryActivity, ui) { libraryChanged() }.show(l)
-                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-                }, ui.full(View(this@LibraryActivity), 10))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { bottomMargin = dp(8) })
-        }
+    private val downloadsHost = object : DownloadsPage.Host {
+        override fun openSettings() = openSection(SECTION_INSTALLING)
+        override fun pauseAll() = works.pauseAll()
+        override fun resumeAll() = works.resumeAll()
+        override fun game(id: String): GameEntry? = games.firstOrNull { it.id == id }
+        override fun play(e: GameEntry) = playGame(e)
+        override fun freeBytes(): Long = DmgInstallUi.freeBytes(DmgInstallUi.defaultInstallDir(this@LibraryActivity))
     }
 
-    /** A square whose height follows its width: the game's artwork. */
-    private class SquareFrame(ctx: Context) : FrameLayout(ctx) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(widthMeasureSpec, widthMeasureSpec)
-    }
+    /** From a cover, a row or the large card; a press asks first (they are easy to touch by accident). */
+    private fun playGame(e: GameEntry) = PlayConfirm(this, ui) { game, start -> showLaunchSplash(game, start) }.show(e)
 
-    private fun roundClip(v: View, radius: Float) {
-        v.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, radius)
-            }
-        }
-        v.clipToOutline = true
-    }
+    private fun gameMenu(e: GameEntry) = Sheet.show(this, e.name, listOf(
+        Sheet.Item(Icon.SETTINGS, str(R.string.configure), str(R.string.configure_note)) { openGame(e) },
+        Sheet.Item(Icon.SAVE, str(R.string.saves), str(R.string.saves_note)) { openGame(e, MainActivity.SEC_SAVES) },
+        Sheet.Item(Icon.INFO, str(R.string.details), GameLibrary.about(e)) { GameDetails(this).show(e, games) { libraryChanged() } },
+        Sheet.Item(Icon.TRASH, str(R.string.delete), str(R.string.delete_game_note), danger = true) { confirmRemove(e) },
+    ))
 
-    private fun gameCard(e: GameEntry): View {
-        val (verdict, color) = verdictText(e)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), dp(24).toFloat())
-            if (ui.landscape) setPadding(dp(8), dp(8), dp(8), dp(10)) else setPadding(dp(10), dp(10), dp(10), dp(14))
-            addView(artwork(e, dp(16).toFloat()).also { art ->
-                // Play: a round button in the artwork's corner, clear of the name (asks first: PlayConfirm).
-                (art as? FrameLayout)?.addView(playButton(e), FrameLayout.LayoutParams(dp(44), dp(44),
-                    Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(8)) })
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(TextView(this@LibraryActivity).apply {
-                text = e.name
-                setTextColor(Ui.TEXT)
-                textSize = 15.5f
-                typeface = Ui.MEDIUM
-                maxLines = if (ui.landscape) 1 else 2
-                minLines = if (ui.landscape) 1 else 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setLineSpacing(0f, 1.05f)
-                setPadding(dp(4), if (ui.landscape) dp(8) else dp(12), dp(4), 0)
-            })
-            addView(TextView(this@LibraryActivity).apply {
-                text = GameLibrary.about(e, store = false)
-                setTextColor(Ui.MUTED)
-                textSize = 12f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(dp(4), dp(3), dp(4), 0)
-            })
-            addView(LinearLayout(this@LibraryActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(4), if (ui.landscape) dp(5) else dp(9), dp(4), 0)
-                addView(View(this@LibraryActivity).apply { background = RoundDrawable(color, 0, 0f, dp(4).toFloat()) },
-                    LinearLayout.LayoutParams(dp(8), dp(8)))
-                addView(TextView(this@LibraryActivity).apply {
-                    text = verdict + if (e.updated) str(R.string.updated) else ""
-                    setTextColor(color)
-                    textSize = 12f
-                    typeface = Ui.MEDIUM
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(dp(7), 0, 0, 0)
-                })
-            })
-            ui.tappable(this, 24f)
-            ui.once(this) { openGame(e) }
-            setOnLongClickListener { cardMenu(e); true }
-        }
-    }
-
-    /** A game as a row of the list view: a small icon, the name, what it is and whether it runs. */
-    private fun gameRow(e: GameEntry): View {
-        val (verdict, color) = verdictText(e)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), dp(20).toFloat())
-            setPadding(dp(10), dp(10), dp(14), dp(10))
-            addView(artwork(e, dp(13).toFloat(), small = true), LinearLayout.LayoutParams(dp(54), LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(LinearLayout(this@LibraryActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), 0, 0, 0)
-                addView(TextView(this@LibraryActivity).apply {
-                    text = e.name
-                    setTextColor(Ui.TEXT)
-                    textSize = 15.5f
-                    typeface = Ui.MEDIUM
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                addView(TextView(this@LibraryActivity).apply {
-                    text = GameLibrary.about(e)
-                    setTextColor(Ui.MUTED)
-                    textSize = 12f
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(0, dp(2), 0, 0)
-                })
-                addView(LinearLayout(this@LibraryActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(4), 0, 0)
-                    addView(View(this@LibraryActivity).apply { background = RoundDrawable(color, 0, 0f, dp(4).toFloat()) },
-                        LinearLayout.LayoutParams(dp(8), dp(8)))
-                    addView(TextView(this@LibraryActivity).apply {
-                        text = verdict + if (e.updated) str(R.string.updated) else ""
-                        setTextColor(color)
-                        textSize = 12f
-                        typeface = Ui.MEDIUM
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        setPadding(dp(7), 0, 0, 0)
-                    })
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(playButton(e), LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
-            ui.tappable(this, 20f)
-            ui.once(this) { openGame(e) }
-            setOnLongClickListener { cardMenu(e); true }
-        }
-    }
-
-    /** The icon taken from the game's .icns on a quiet square, or the first letter of its name when there is none. */
-    private fun artwork(e: GameEntry, radius: Float, small: Boolean = false): View {
-        val bmp = GameIcons.get(this, e.id)
-        return SquareFrame(this).apply {
-            background = RoundDrawable(Ui.SURFACE_HI, 0, 0f, radius)
-            roundClip(this, radius)
-            val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            if (bmp != null) {
-                addView(ImageView(this@LibraryActivity).apply {
-                    setImageBitmap(bmp)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    val pad = if (small) dp(4) else dp(10)
-                    setPadding(pad, pad, pad, pad)
-                }, lp)
-            } else {
-                addView(TextView(this@LibraryActivity).apply {
-                    text = e.name.trim().take(1).uppercase()
-                    setTextColor(Ui.ACCENT)
-                    textSize = if (small) 22f else 46f
-                    typeface = Ui.BOLD
-                    gravity = Gravity.CENTER
-                }, lp)
-            }
-            // A game that lives on a PC: a network mark in the corner.
-            if (e.isNet) addView(ImageView(this@LibraryActivity).apply {
-                setImageDrawable(IconDrawable(Icon.NETWORK, Ui.TEXT))
-                val pad = if (small) dp(2) else dp(5)
-                setPadding(pad, pad, pad, pad)
-                background = RoundDrawable(Ui.alpha(Ui.BG, 0xCC), 0, 0f, dp(if (small) 8 else 12).toFloat())
-                contentDescription = str(R.string.runs_from_a_pc)
-            }, FrameLayout.LayoutParams(dp(if (small) 18 else 28), dp(if (small) 18 else 28), Gravity.TOP or Gravity.START).apply {
-                val m = if (small) dp(2) else dp(6)
-                setMargins(m, m, 0, 0)
-            })
-        }
-    }
-
-    /** The round Play button of a card or row; a press asks first (the card is easy to touch by accident). */
-    private fun playButton(e: GameEntry): View = ui.iconButton(Icon.PLAY, Ui.TEXT) {
-        PlayConfirm(this, ui) { game, start -> showLaunchSplash(game, start) }.show(e)
-    }.apply {
-        background = RoundDrawable(Ui.ACCENT, 0, 0f, dp(22).toFloat())
-        contentDescription = str(R.string.play)
-    }
-
-    private fun openGame(e: GameEntry) {
-        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_GAME_ID, e.id))
-    }
-
-    private fun cardMenu(e: GameEntry) {
-        val items = arrayOf(str(R.string.open), str(R.string.details), str(R.string.remove_3))
-        AlertDialog.Builder(this)
-            .setTitle(e.name)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> openGame(e)
-                    1 -> showDetails(e)
-                    2 -> confirmRemove(e)
-                }
-            }
-            .show()
-    }
-
-    private fun showDetails(e: GameEntry) {
-        // The game's further programs (bundles under it in the same installation): named here, with their tiles on
-        // the player's word.
-        val partIds = GameLibrary.partsOf(games).filterValues { it == e.id }.keys
-        val partNames = games.filter { it.id in partIds }
-            .map { GameLibrary.bundleLabel(it.appDir, it.installDir).ifEmpty { it.name } }.sorted()
-        val partsShown = GameLibrary.showsParts(this, e.id)
-        fun text(cache: String): String = listOf(
-            str(R.string.status) to (verdictLong(e) + if (e.problem.isNotEmpty()) "\n${e.shownProblem()}" else ""),
-            str(R.string.profile) to e.profileId.ifEmpty { str(R.string.none) },
-            "Bundle id" to e.bundleId,
-            str(R.string.version) to e.version.ifEmpty { "?" },
-            str(R.string.engine) to e.engine.ifEmpty { str(R.string.not_recognised) },
-            str(R.string.store_2) to e.store.ifEmpty { str(R.string.not_recognised) },
-            str(R.string.architecture) to e.arch,
-            str(R.string.executable) to "${File(e.exePath).name} (${sizeText(e.exeSize)})",
-            ".app" to e.appDir,
-            str(R.string.game_folder) to e.dataRoot,
-        ).plus(if (e.isNet) listOf(str(R.string.runs_from_a_pc) to
-            ((NetHosts.find(this, e.netHost)?.let { "${it.name} (${it.addr})" } ?: e.netHost) +
-                "\n" + e.netRoot + (if (e.netBase.isEmpty()) "" else "/" + e.netBase))) else emptyList())
-            .plus(if (partNames.isEmpty()) emptyList() else listOf(
-                str(R.string.other_programs_of_this_game) to
-                    (partNames.joinToString(", ") + "\n" + if (partsShown) str(R.string.each_has_a_tile_of_its)
-                    else str(R.string.the_game_starts_them_from_its))))
-            .plus(str(R.string.machlator_s_data_for_this_game) to cache)
-            .joinToString("\n\n") { (k, v) -> "$k\n$v" }
-
-        val body = TextView(this).apply {
-            text = text(str(R.string.counting))
-            textSize = 13f
-            setLineSpacing(0f, 1.1f)
-            setTextIsSelectable(true)
-            setPadding(dp(24), dp(12), dp(24), dp(12))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(e.name)
-            .setView(ScrollView(this).apply { addView(body) })
-            .setPositiveButton("OK", null)
-            .apply {
-                if (partNames.isNotEmpty()) {
-                    setNeutralButton(if (partsShown) str(R.string.hide_their_tiles)
-                        else str(R.string.show_their_tiles)) { _, _ ->
-                        GameLibrary.setShowsParts(this@LibraryActivity, e.id, !partsShown)
-                        libraryChanged()
-                    }
-                }
-            }
-            .show()
-        // Settings and caches of this game in the app's storage (thousands of shader files: summed off the UI thread).
-        Thread {
-            val dir = GameLibrary.gameDir(applicationContext, e.id)
-            val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            runOnUiThread {
-                if (dialog.isShowing) body.text = text(sizeText(bytes))
-            }
-        }.start()
+    /** [section]: the part of the game's page to open at; null = its first page. */
+    private fun openGame(e: GameEntry, section: String? = null) {
+        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_GAME_ID, e.id).putExtra(MainActivity.EXTRA_SECTION, section))
     }
 
     /** From the library only, or with the game's files: [RemoveDialog] decides with the player what goes. */
@@ -1205,28 +765,24 @@ class LibraryActivity : Activity() {
 
     // ---------------------------------------------------------------- adding games
 
-    /** "+": a folder that already holds the game, or a disk image to unpack. */
+    /** "+": from a store, from a disk image, a folder that already holds the game, or a game on a PC. */
     private fun addGame() {
         if (!hasAccess()) {
             Toast.makeText(this, str(R.string.grant_file_access_first), Toast.LENGTH_LONG).show()
             requestAccess()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle(str(R.string.add_game))
-            .setItems(arrayOf(
-                str(R.string.folder_with_a_game_app),
-                str(R.string.disk_image_dmg_unpack_and_install),
-                str(R.string.from_a_pc_over_the_local),
-            )) { _, which ->
-                if (which == 0) pickFolder()
-                else if (which == 2) NetAddUi(this, ui) { libraryChanged() }.show()
-                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        Sheet.show(this, str(R.string.add_game), listOf(
+            Sheet.Item(Icon.STORE, str(R.string.add_from_store), "Steam, GOG, Epic") { selectTab(TAB_STORE) },
+            Sheet.Item(Icon.COMPONENTS, str(R.string.add_from_image), str(R.string.add_from_image_note)) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
                 }, REQ_PICK_DMG)
-            }
-            .show()
+            },
+            Sheet.Item(Icon.FOLDER, str(R.string.add_from_folder), str(R.string.add_from_folder_note)) { pickFolder() },
+            Sheet.Item(Icon.NETWORK, str(R.string.add_from_pc), str(R.string.add_from_pc_note)) { NetAddUi(this, ui) { libraryChanged() }.show() },
+        ))
     }
 
     private fun pickFolder() {
@@ -1381,17 +937,25 @@ class LibraryActivity : Activity() {
 
     // ---------------------------------------------------------------- components
 
+    /** A component was installed, removed or chosen. */
     private fun showComponents() {
-        componentsStale = false
-        val col = componentsBody
-        col.removeAllViews()
-        col.addView(ui.screenTitle(str(R.string.components), str(R.string.shared_by_all_games), compact = ui.landscape))
-        col.addView(spacer(if (ui.landscape) 10 else 18))
+        driverCount = -1
+        settings.refresh()
+    }
 
+    /** How many drivers are installed, for the quiet line in the list of settings; -1 = to be counted. */
+    private var driverCount = -1
+    private fun drivers(): Int {
+        if (driverCount < 0) driverCount = DriverStore.list(this).size
+        return driverCount
+    }
+
+    private fun fillComponents(col: LinearLayout) {
         val drv = ui.panel()
         drv.addView(ui.header("", str(R.string.vulkan_drivers), "adrenotools"))
         // The phone's own driver is not listed (the player's remark: it is there anyway); only what was installed here.
         val drivers = DriverStore.list(this)
+        driverCount = drivers.size
         if (drivers.isEmpty()) drv.addView(ui.body(str(R.string.no_drivers_installed_yet_games_use), Ui.MUTED, 13.5f))
         for ((n, d) in drivers.withIndex()) {
             val meta = listOf(d.vendor, d.driverVersion, sizeText(d.sizeBytes)).filter { it.isNotBlank() }
@@ -1466,8 +1030,6 @@ class LibraryActivity : Activity() {
         }
         npu.addView(ui.body(str(R.string.fsr_4_lite_is_an_upscaler), Ui.DIM, 12f))
         col.addView(npu, ui.panelLp())
-
-        if (ui.landscape) ui.twoColumns(col, 2, contentWidth())
     }
 
     /** A component in a list: name, a quiet line, an optional warning, "Use" when it can be chosen, and a delete button. */
@@ -1504,225 +1066,53 @@ class LibraryActivity : Activity() {
 
     // ---------------------------------------------------------------- settings
 
-    /** The inside of the "Version and updates" panel, filled again at each step of the update ([showUpdate]). */
-    private lateinit var updateBox: LinearLayout
+    private fun showSettings() = settings.refresh()
 
-    /**
-     * The "Version and updates" panel: the installed version large with a state mark beside it; when a newer version
-     * is out, a card of it (version, test-build mark, size, date, the first lines of its notes) with the one action
-     * and the download's progress; the channel (releases only, or test builds too); "Check" and "All versions".
-     */
-    private fun showUpdate() {
-        // The Settings page is filled when it is first looked at: until then there is no panel to draw into.
-        if (!::updateBox.isInitialized) return
-        val box = updateBox
-        box.removeAllViews()
-        val u = AppUpdate
-        val installed = u.installed(this)
-        val supported = u.supported(this)
-        val latest = u.latest
-        val fresh = supported && u.available(this)
-        val busy = u.state != AppUpdate.State.IDLE
-        val error = u.error
-        val tests = u.testBuilds(this)
-
-        // The installed version and what is known about it.
-        val (mark, markColor) = when {
-            !supported -> null to Ui.MUTED
-            u.state == AppUpdate.State.CHECKING -> str(R.string.checking) to Ui.MUTED
-            fresh -> str(R.string.update_available) to Ui.ACCENT
-            error != null && latest == null -> str(R.string.not_checked) to Ui.WARN
-            latest == null -> null to Ui.MUTED
-            else -> str(R.string.up_to_date) to Ui.OK
-        }
-        box.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@LibraryActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@LibraryActivity).apply {
-                    text = installed
-                    setTextColor(Ui.TEXT)
-                    textSize = 28f
-                    typeface = Ui.BOLD
-                })
-                addView(TextView(this@LibraryActivity).apply {
-                    text = str(R.string.installed_version)
-                    setTextColor(Ui.MUTED)
-                    textSize = 12.5f
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (mark != null) addView(ui.pill(mark, markColor))
-        })
-        if (!supported) {
-            box.addView(ui.body(str(R.string.this_copy_is_built_under_another), Ui.MUTED, 12.5f))
-            return
-        }
-
-        if (latest != null && fresh) box.addView(updateCard(latest, busy), ui.full(View(this), 14))
-        else if (u.state == AppUpdate.State.CHECKING) {
-            box.addView(ui.body(str(R.string.asking_github), Ui.MUTED, 12.5f), ui.full(View(this), 10))
-        } else if (latest != null) {
-            val line = when {
-                AppRelease.newer(installed, latest.version) && !tests -> str(R.string.this_copy_is_a_test_build, latest.version)
-                tests -> str(R.string.no_newer_release_or_test_build)
-                else -> str(R.string.no_newer_release_than_this_one)
-            }
-            box.addView(ui.body(line + checkedText(), Ui.MUTED, 12.5f), ui.full(View(this), 10))
-        }
-        if (error != null) box.addView(ui.body(str(R.string.did_not_work) + error, Ui.WARN, 12.5f), ui.full(View(this), 8))
-
-        // The channel.
-        box.addView(ui.label(str(R.string.what_to_offer), top = 16))
-        box.addView(ui.segmented(listOf(str(R.string.releases), str(R.string.test_builds_too)),
-            if (tests) 1 else 0) { i ->
-            if (!u.setTestBuilds(this, i == 1)) {
-                Toast.makeText(this, str(R.string.wait_until_the_update_in_progress), Toast.LENGTH_SHORT).show()
-            }
-            showUpdate()
-        }.first)
-        box.addView(ui.body(if (tests) str(R.string.test_builds_github_s_pre_releases)
-        else str(R.string.only_releases_versions_that_were_tried), Ui.DIM, 12f))
-
-        box.addView(ui.row(
-            ui.ghost(str(R.string.check_now)) { u.check(this) }.apply { isEnabled = !busy },
-            ui.ghost(str(R.string.all_versions)) { openLink(AppUpdate.RELEASES_PAGE) },
-        ), ui.full(View(this), 6))
+    private fun settingsSections(): List<LauncherSettings.Section> {
+        val look = AppearancePage(this, ui) { recreate() }
+        val controller = PadPage(this, ui) { settings.refresh() }
+        val steam = SteamPage(this, ui) { selectTab(TAB_STORE); storeTab.signInToSteam() }
+        updates = UpdatePage(this, ui, updatesHost)
+        return listOf(
+            LauncherSettings.Section("look", Icon.PAINT, str(R.string.appearance), look::summary, look::fill,
+                str(R.string.theme), str(R.string.accent_color), str(R.string.screen_rotation), str(R.string.cover_size), str(R.string.game_color)),
+            LauncherSettings.Section("controller", Icon.GAMEPAD, str(R.string.gamepad), controller::summary, controller::fill,
+                str(R.string.pad_labels), str(R.string.pad_choose_button), str(R.string.pad_hints), str(R.string.pad_what_buttons_do)),
+            LauncherSettings.Section(SECTION_COMPONENTS, Icon.CHIP, str(R.string.drivers_and_components),
+                { str(R.string.drivers_installed_n, drivers()) }, ::fillComponents,
+                str(R.string.vulkan_drivers), str(R.string.frame_generation), str(R.string.npu_for_fsr_4_lite)),
+            LauncherSettings.Section(SECTION_INSTALLING, Icon.FOLDER, str(R.string.installing_and_downloads),
+                { str(R.string.free) + sizeText(DmgInstallUi.freeBytes(DmgInstallUi.defaultInstallDir(this))) }, ::fillInstalling,
+                str(R.string.folder_for_installed_games), str(R.string.download_over_mobile_data), str(R.string.install_even_if_files_differ_from),
+                str(R.string.access_to_all_files)),
+            LauncherSettings.Section(SECTION_STEAM, Icon.STORE, "Steam", steam::summary, steam::fill,
+                str(R.string.steam_for_games), str(R.string.sign_in_to_steam_when_the), str(R.string.online_status), str(R.string.download_region),
+                str(R.string.all_games_for_mac)),
+            LauncherSettings.Section(SECTION_UPDATES, Icon.REFRESH, str(R.string.version_and_updates), updates::summary, updates::fill,
+                str(R.string.update_channel), str(R.string.check_at_start)),
+            LauncherSettings.Section("language", Icon.LANGUAGE, str(R.string.language),
+                { L10n.LANGUAGES.first { it.first == L10n.selection }.second }, ::fillLanguage),
+            LauncherSettings.Section("logs", Icon.LOG, str(R.string.logs), { str(R.string.logs_section_note) }, ::fillLogs, str(R.string.delete_all_logs)),
+            LauncherSettings.Section("about", Icon.INFO, str(R.string.about), { str(R.string.about_section_note) }, ::fillAbout,
+                str(R.string.project_page), str(R.string.report_a_problem), str(R.string.licences)),
+        )
     }
 
-    /** " · checked at 21:30" after the last answer from GitHub, empty before it. */
-    private fun checkedText(): String {
-        val t = AppUpdate.checkedWall
-        if (t == 0L) return ""
-        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(t))
-        return str(R.string.checked_at, time)
-    }
-
-    /** "11 Dec 2026" in the launcher's language, from GitHub's "published_at"; empty when there is none. */
-    private fun releaseDate(iso: String): String = runCatching {
-        java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(
-            java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
-                .withLocale(java.util.Locale.forLanguageTag(L10n.language)))
-    }.getOrDefault("")
-
-    /** The card of a newer version: what it is, its notes, and the one action (or the progress of it). */
-    private fun updateCard(r: AppRelease, busy: Boolean): View {
-        val u = AppUpdate
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = RoundDrawable(Ui.SURFACE_HI, 0, 0f, dp(16).toFloat())
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-        }
-        card.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(this@LibraryActivity).apply {
-                text = "Machlator ${r.version}"
-                setTextColor(Ui.TEXT)
-                textSize = 16f
-                typeface = Ui.BOLD
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (r.prerelease) addView(ui.pill(str(R.string.test_build), Ui.WARN))
-        })
-        card.addView(ui.body(listOf(sizeText(r.size), releaseDate(r.published)).filter { it.isNotEmpty() }.joinToString(" · "), Ui.MUTED, 12.5f))
-        if (r.notes.isNotEmpty()) card.addView(ui.body(r.notes, Ui.TEXT, 13f).apply { setPadding(0, dp(8), 0, 0) })
-        card.addView(TextView(this).apply {
-            text = str(R.string.all_changes_on_github)
-            setTextColor(Ui.ACCENT2)
-            textSize = 12.5f
-            typeface = Ui.MEDIUM
-            setPadding(0, dp(8), 0, dp(4))
-            ui.once(this) { openLink(r.page) }
-        })
-
-        val step = when (u.state) {
-            AppUpdate.State.DOWNLOADING -> str(R.string.downloading) +
-                " · ${(u.share * 100).toInt()}% · ${sizeText((u.share * r.size).toLong())} / ${sizeText(r.size)}"
-            AppUpdate.State.VERIFYING -> str(R.string.checking_the_file)
-            AppUpdate.State.INSTALLING -> str(R.string.handing_it_to_android)
-            else -> null
-        }
-        if (busy && step != null) {
-            card.addView(progressBar(if (u.state == AppUpdate.State.DOWNLOADING) u.share else 1f), ui.full(View(this), 12))
-            card.addView(ui.body(step, Ui.MUTED, 12.5f))
-        } else if (!busy) {
-            card.addView(ui.primary(
-                if (u.ready) str(R.string.install_3, r.version)
-                else str(R.string.download_and_install)) {
-                if (u.ready) installUpdate() else u.download(this) {
-                    // Android's question can only be shown over a visible launcher: otherwise "Install" waits here.
-                    runOnUiThread { if (AppUpdate.onChange != null && !isFinishing && !isDestroyed) installUpdate() }
-                }
-            }, ui.full(View(this), 12))
-            card.addView(ui.body(str(R.string.games_saves_and_settings_stay), Ui.DIM, 12f).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        }
-        return card
-    }
-
-    /** A thin bar filled to [share] (0..1) with the accent. */
-    private fun progressBar(share: Float): View {
-        val s = share.coerceIn(0f, 1f)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = RoundDrawable(Ui.LINE, 0, 0f, dp(3).toFloat())
-            addView(View(this@LibraryActivity).apply { background = RoundDrawable(Ui.ACCENT, 0, 0f, dp(3).toFloat()) },
-                LinearLayout.LayoutParams(0, dp(6), s))
-            addView(View(this@LibraryActivity), LinearLayout.LayoutParams(0, dp(6), 1f - s))
-        }
-    }
-
-    /** The installation closes the whole app: not under a running game or files being written. */
-    private fun installUpdate() {
-        val why = when {
-            gameRunning() -> str(R.string.a_game_is_running_close_it)
-            DmgInstallJob.running || StoreJob.active != null || GameRemoval.jobs.isNotEmpty() ->
-                str(R.string.a_game_is_being_downloaded_installed)
-            else -> null
-        }
-        if (why != null) {
-            Toast.makeText(this, why, Toast.LENGTH_LONG).show()
-            showUpdate()
-        } else AppUpdate.install(this)
-    }
-
-    private fun showSettings() {
-        settingsStale = false
-        val col = settingsBody
-        col.removeAllViews()
-        col.addView(ui.screenTitle(str(R.string.settings),
-            str(R.string.the_launcher_s_own_a_game),
-            compact = ui.landscape))
-        col.addView(spacer(if (ui.landscape) 10 else 18))
-
-        val update = ui.panel()
-        update.addView(ui.header("", str(R.string.version_and_updates)))
-        updateBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        update.addView(updateBox)
-        update.addView(ui.body(str(R.string.new_versions_come_from_the_project), Ui.DIM, 12f))
-        showUpdate()
-        col.addView(update, ui.panelLp())
-
-        val lang = ui.panel()
-        lang.addView(ui.header("", str(R.string.language)))
+    private fun fillLanguage(col: LinearLayout) {
         // A drop-down (user, 2026-12-10): the row of cells had no room for a third language.
-        lang.addView(ui.select(L10n.LANGUAGES.map { it.second }, L10n.LANGUAGES.indexOfFirst { it.first == L10n.language }.coerceAtLeast(0)) { i ->
-            val code = L10n.LANGUAGES[i].first
-            if (L10n.language != code) {
-                L10n.set(this, code)
-                recreate()
-            }
-        }.first)
-        col.addView(lang, ui.panelLp())
+        col.addView(ui.rows(ui.choice(str(R.string.language), "", L10n.LANGUAGES.map { it.second },
+            L10n.LANGUAGES.indexOfFirst { it.first == L10n.selection }.coerceAtLeast(0), usual = 0) { i ->
+            val was = L10n.language
+            L10n.set(this, L10n.LANGUAGES[i].first)
+            if (L10n.language != was) recreate() else settings.refreshSummaries()
+        }.first), ui.panelLp())
+    }
 
+    private fun fillInstalling(col: LinearLayout) {
         // Where games unpacked from disk images go. Each installation can still name another folder.
-        val install = ui.panel()
-        install.addView(ui.header("", str(R.string.installing_games)))
         val installDir = DmgInstallUi.defaultInstallDir(this)
-        val custom = installDir.absolutePath != DmgInstallUi.builtInInstallDir().absolutePath
-        install.addView(ui.label(str(R.string.folder_for_installed_games), top = 0))
-        install.addView(ui.body(installDir.absolutePath, Ui.TEXT, 13.5f).apply { setTextIsSelectable(true) })
-        install.addView(ui.body(str(R.string.free) + sizeText(DmgInstallUi.freeBytes(installDir)), Ui.MUTED, 12.5f))
-        val installButtons = arrayListOf<View>(ui.ghost(str(R.string.choose_a_folder)) {
+        val folder = arrayListOf<View>(ui.action(str(R.string.folder_for_installed_games),
+            installDir.absolutePath + "\n" + str(R.string.free) + sizeText(DmgInstallUi.freeBytes(installDir)), str(R.string.change)) {
             pickInstallFolder { chosen ->
                 val why = DmgInstallUi.folderProblem(chosen)
                 if (why != null) {
@@ -1737,40 +1127,30 @@ class LibraryActivity : Activity() {
                 }
             }
         })
-        if (custom) installButtons += ui.ghost(str(R.string.back_to_the_standard_one), Ui.MUTED) {
-            DmgInstallUi.setDefaultInstallDir(this, null)
-            showSettings()
-        }
-        install.addView(ui.row(*installButtons.toTypedArray()))
-        install.addView(ui.body(str(R.string.a_game_installed_from_a_disk, DmgInstallUi.builtInInstallDir().absolutePath), Ui.DIM, 12f))
-        // Before an image is used up its files are compared with the hashes the game's publisher signed; an image changed
-        // after signing (Assassin's Creed Shadows: 15 sound files emptied) is refused. Off by default.
-        install.addView(ui.toggle(str(R.string.install_even_if_files_differ_from),
-            str(R.string.for_images_changed_after_the_game),
-            DmgInstallUi.acceptSealMismatch(this)) { on -> DmgInstallUi.setAcceptSealMismatch(this, on) }.first)
-        col.addView(install, ui.panelLp())
+        if (installDir.absolutePath != DmgInstallUi.builtInInstallDir().absolutePath)
+            folder += ui.action(str(R.string.back_to_the_standard_one), DmgInstallUi.builtInInstallDir().absolutePath) {
+                DmgInstallUi.setDefaultInstallDir(this, null)
+                showSettings()
+            }
+        col.addView(ui.rows(*folder.toTypedArray()), ui.panelLp())
+        col.addView(ui.note(str(R.string.a_game_installed_from_a_disk, DmgInstallUi.builtInInstallDir().absolutePath)))
+        col.addView(ui.rows(
+            // Whether a mobile or metered network (a phone's hotspot too) may be used.
+            ui.toggle(str(R.string.download_over_mobile_data), str(R.string.also_on_a_mobile_or_metered),
+                StoreNet.allowMobile(this)) { on -> StoreNet.setAllowMobile(this, on) }.first,
+            // Before an image is used up its files are compared with the hashes the game's publisher signed; an image changed
+            // after signing (Assassin's Creed Shadows: 15 sound files emptied) is refused. Off by default.
+            ui.toggle(str(R.string.install_even_if_files_differ_from), str(R.string.for_images_changed_after_the_game),
+                DmgInstallUi.acceptSealMismatch(this)) { on -> DmgInstallUi.setAcceptSealMismatch(this, on) }.first,
+            ui.action(str(R.string.access_to_all_files), str(R.string.needed_to_read_the_games_you),
+                str(if (hasAccess()) R.string.granted else R.string.not_granted), valueColor = if (hasAccess()) Ui.OK else Ui.DANGER,
+                onClick = if (hasAccess()) null else ({ requestAccess() })),
+        ), ui.panelLp())
+    }
 
-        // Downloads from the stores: whether a mobile or metered network (a phone's hotspot too) may be used.
-        val net = ui.panel()
-        net.addView(ui.header("", str(R.string.downloads)))
-        net.addView(ui.toggle(str(R.string.download_over_mobile_data),
-            str(R.string.also_on_a_mobile_or_metered),
-            StoreNet.allowMobile(this)) { on -> StoreNet.setAllowMobile(this, on) }.first)
-        col.addView(net, ui.panelLp())
-
-        val access = ui.panel()
-        access.addView(ui.header("", str(R.string.file_access)))
-        access.addView(ui.stat(str(R.string.access_to_all_files),
-            if (hasAccess()) str(R.string.granted) else str(R.string.not_granted), if (hasAccess()) Ui.OK else Ui.DANGER))
-        access.addView(ui.body(str(R.string.needed_to_read_the_games_you), Ui.DIM, 12f))
-        if (!hasAccess()) {
-            access.addView(ui.ghost(str(R.string.grant_file_access)) { requestAccess() }, ui.full(View(this), 12))
-        }
-        col.addView(access, ui.panelLp())
-
-        // Machlator's logs and shader dumps of every game (LogCleanup: only our own files inside the logs folders).
+    /** Machlator's logs and shader dumps of every game (LogCleanup: only our own files inside the logs folders). */
+    private fun fillLogs(col: LinearLayout) {
         val logs = ui.panel()
-        logs.addView(ui.header("", str(R.string.logs)))
         // The launcher's own log first: shared, saved or copied here, as a game's log is on that game's Logs page
         // (user, 2026-12-13). Its folder is closed to the phone's file managers, so without this it could not be sent.
         launcherLog.build(logs)
@@ -1796,21 +1176,21 @@ class LibraryActivity : Activity() {
         }, ui.full(View(this), 12))
         logs.addView(ui.body(str(R.string.machlator_s_run_logs_and_shader), Ui.DIM, 12f))
         col.addView(logs, ui.panelLp())
+    }
 
+    private fun fillAbout(col: LinearLayout) {
         val about = ui.panel()
-        about.addView(ui.header("", str(R.string.about)))
         about.addView(ui.stat("Machlator", runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?", Ui.TEXT))
         about.addView(ui.stat(str(R.string.phone), "${Build.MANUFACTURER} ${Build.MODEL}", Ui.TEXT))
         about.addView(ui.stat(str(R.string.processor), SocNames.brand(), Ui.TEXT))
         about.addView(ui.stat("Android", Build.VERSION.RELEASE ?: "?", Ui.TEXT))
-        about.addView(ui.row(
-            ui.ghost(str(R.string.project_page)) { openLink(PROJECT_URL) },
-            ui.ghost(str(R.string.report_a_problem)) { openLink("$PROJECT_URL/issues") },
-        ))
-        about.addView(ui.ghost(str(R.string.licences), Ui.MUTED) { showLicences() }, ui.full(View(this), 8))
-        about.addView(ui.body(str(R.string.free_and_open_source_machlator_contains), Ui.DIM, 12f))
         col.addView(about, ui.panelLp())
-        if (ui.landscape) ui.twoColumns(col, 2, contentWidth())
+        col.addView(ui.rows(
+            ui.action(str(R.string.project_page), "github.com/K1rAQu/Machlator") { openLink(PROJECT_URL) },
+            ui.action(str(R.string.report_a_problem), "") { openLink("$PROJECT_URL/issues") },
+            ui.action(str(R.string.licences), "") { showLicences() },
+        ), ui.panelLp())
+        col.addView(ui.note(str(R.string.free_and_open_source_machlator_contains)))
     }
 
     /** Opens [url] in the phone's browser; a phone without one says so instead of failing silently. */

@@ -106,11 +106,37 @@ private fun testChoices() {
     eq(OverlayModel.frameGenChoice(2, true, mfx), FrameGenChoice.FSR, "FSR engine reads as FSR")
     eq(OverlayModel.frameGenChoice(2, true, plain), FrameGenChoice.LSFG, "an FSR this game cannot run reads as LSFG")
     eq(OverlayModel.frameGenChoice(3, false, mfx), FrameGenChoice.LSFG, "the LSFG engine")
-    // The HUD's one button: off → compact → detailed → off.
-    eq(OverlayModel.nextHudMode(0), 1, "off → compact")
-    eq(OverlayModel.nextHudMode(1), 2, "compact → detailed")
-    eq(OverlayModel.nextHudMode(2), 0, "detailed → off")
-    eq(OverlayModel.nextHudMode(7), 0, "a log mode steps back to off")
+}
+
+/** Where the HUD stands (HudPlace.kt) on a screen 2400 x 1080 with 28 and 16 pixels kept free at the edges. */
+private fun testHudPlace() {
+    fun x(share: Int, card: Int) = HudPlace.at(share, 2400, card, 28)
+    eq((0..5).map { HudPlace.ofCorner(it) }, listOf(0 to 0, 500 to 0, 1000 to 0, 0 to 1000, 500 to 1000, 1000 to 1000), "the six old places")
+    eq(HudPlace.ofCorner(9), 1000 to 1000, "a stored place that never was")
+    eq(listOf(0, 500, 1000).map { x(it, 400) }, listOf(28, 1000, 1972), "left, middle and right")
+    for (card in listOf(1, 400, 1200, 2300, 2400, 3000)) for (share in 0..1000 step 50) {
+        val at = x(share, card)
+        check(at >= 28 && (card > 2400 - 56 || at + card <= 2400 - 28), "a card of $card at $share is on the screen whole")
+        if (card <= 1200) eq(HudPlace.share(at, 2400, card, 28), share, "a card of $card stands where its share says")
+    }
+    eq(HudPlace.share(500, 2400, 2400, 28), 0, "no room: no share")
+    eq(HudPlace.share(-50, 2400, 400, 28), 0, "beyond the edge")
+    eq(listOf(0, 30, 36, 480, 530, 540, 970).map { HudPlace.settle(it, middle = true) }, listOf(0, 0, 36, 500, 500, 540, 1000), "the edges and the middle draw it")
+    eq(HudPlace.settle(480, middle = false), 480, "the middle of the height does not")
+    // The panel at the right takes 1400..2400, at the left 0..1000.
+    fun clear(at: Int, from: Int, to: Int) = HudPlace.clear(at, 2400, 400, 28, from, to)
+    eq(clear(1972, 0, 0), 1972, "no panel")
+    eq(clear(28, 1400, 2400), 28, "clear of the panel already")
+    eq(clear(1972, 1400, 2400), 972, "out from under a panel at the right")
+    eq(clear(990, 1400, 2400), 972, "and not close against it")
+    eq(clear(28, 0, 1000), 1028, "out from under a panel at the left")
+    eq(HudPlace.clear(28, 2400, 1600, 28, 0, 1000), 800, "no room beside it: at the screen's edge")
+    // Its menu, 600 x 460.
+    fun menu(l: Int, t: Int, r: Int, b: Int) = HudPlace.beside(l, t, r, b, 600, 460, 2400, 1080, 20, 16)
+    eq(menu(28, 16, 428, 100), 20 to 116, "under a card at the top")
+    eq(menu(1972, 980, 2372, 1064), 1780 to 504, "over a card at the foot")
+    eq(menu(1000, 460, 1400, 600), 1416 to 300, "beside a card in the middle")
+    eq(menu(1900, 460, 2372, 600), 1284 to 300, "on its other side at the screen's edge")
 }
 
 private fun testMtlfxUpscaler() {
@@ -302,6 +328,7 @@ fun main() {
     testCatalogue()
     testApply()
     testChoices()
+    testHudPlace()
     testMtlfxUpscaler()
     testMetalFxRun()
     testTexts()

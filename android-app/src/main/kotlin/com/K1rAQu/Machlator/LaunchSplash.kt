@@ -84,7 +84,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
 
     /** Subtle animated indigo -> cyan accent pulse bar under the title / footer. */
     private class AccentPulseBar(ctx: Context) : View(ctx) {
-        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SURFACE_HI }
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.night.surfaceHi }
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
         private var lastW = 0f
@@ -101,7 +101,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
                 lastW = w
                 glowPaint.shader = LinearGradient(
                     0f, 0f, w, 0f,
-                    intArrayOf(Ui.ACCENT, Ui.ACCENT2),
+                    intArrayOf(Ui.night.accent, Ui.mix(Ui.night.accent, 0xFFFFFFFF.toInt(), 0.6f)),
                     null,
                     Shader.TileMode.CLAMP,
                 )
@@ -122,7 +122,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
     private val footerBlock: LinearLayout?
 
     init {
-        setBackgroundColor(Ui.BG_DEEP)
+        setBackgroundColor(Ui.night.bg)
         isClickable = true
         isFocusable = true
         // Never hold up a player in a hurry: tapping anywhere fades the splash out right away.
@@ -153,7 +153,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
 
         val titleView = TextView(ctx).apply {
             text = "Machlator"
-            setTextColor(Ui.TEXT)
+            setTextColor(Ui.night.text)
             textSize = if (landscape) 30f else 31f
             typeface = Ui.BOLD
             letterSpacing = 0.01f
@@ -161,7 +161,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
         }
         val subtitleView = TextView(ctx).apply {
             text = str(R.string.apple_silicon_games_on_android)
-            setTextColor(Ui.MUTED)
+            setTextColor(Ui.night.muted)
             textSize = 14f
             typeface = Ui.REGULAR
             gravity = if (landscape) Gravity.START else Gravity.CENTER
@@ -183,7 +183,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
                 if (version.isNotEmpty()) {
                     addView(TextView(ctx).apply {
                         text = "v$version"
-                        setTextColor(Ui.DIM)
+                        setTextColor(Ui.night.dim)
                         textSize = 12f
                         typeface = Ui.MEDIUM
                         setPadding(0, dp(10), 0, 0)
@@ -227,7 +227,7 @@ class LaunchSplashView(ctx: Context, landscape: Boolean) : FrameLayout(ctx) {
                 if (version.isNotEmpty()) {
                     addView(TextView(ctx).apply {
                         text = "v$version"
-                        setTextColor(Ui.DIM)
+                        setTextColor(Ui.night.dim)
                         textSize = 12f
                         typeface = Ui.MEDIUM
                         gravity = Gravity.CENTER

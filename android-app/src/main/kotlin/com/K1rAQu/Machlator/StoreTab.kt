@@ -1,32 +1,29 @@
 package com.K1rAQu.Machlator
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.res.ColorStateList
-import android.graphics.drawable.ColorDrawable
-import android.view.KeyEvent
-import android.widget.ProgressBar
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ImageView
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.util.Locale
 
 /**
- * EXPERIMENTAL (branch experimental/steam): the launcher's Store tab. One page for a store at a time (Steam, GOG):
- * signing in, the account's games that have a Mac build (kept on disk, with a search and a rescan), and installing
- * one. Everything happens on this page; the state itself lives in [SteamStore], so the page can be rebuilt at any
- * moment (a rotation, a return to the launcher) and shows the same thing.
+ * The launcher's Store tab: the stores as a ring of cards ([StoreCarousel]) with the account on the one in the centre, and
+ * under it that account's games that have a Mac build, with a search. Signing in is a window of its own ([SignInUi]). The
+ * state itself lives in [SteamStore], [GogStore] and [EpicStore], so the page can be built anew at any moment (a rotation,
+ * a return to the launcher) and shows the same thing; what differs between the three is one [Shop] each.
  */
 class StoreTab(
     private val activity: Activity,
@@ -34,28 +31,560 @@ class StoreTab(
     private val body: LinearLayout,
     /** Opens the system's folder picker and hands the chosen folder (as a path) to the callback. */
     private val pickFolder: (onPicked: (File) -> Unit) -> Unit,
-    /** Opens the window of downloads (the floating button's). */
+    /** Shows the Downloads tab. */
     private val openDownloads: () -> Unit,
+    /** Shows the settings of the Steam account. */
+    private val openSteamSettings: () -> Unit,
 ) {
-    private var store = 0  // 0 Steam, 1 GOG, 2 Epic
+    /** A game of an account's list. [state]: null for a game that is not one for the Mac. */
+    private class Entry(val id: String, val name: String, val state: StoreListing.State?, val declaredArm: Boolean, val wrapper: () -> String?,
+                        val notes: () -> String, val pictures: () -> List<String>, val sub: () -> String,
+                        val install: () -> Unit, /** What can be done with the installed game, null = nothing. */ val manage: () -> (() -> Unit)?)
 
+    /** [tag]: how the store is called in the names of its games' folders. */
+    private abstract class Shop(val key: String, val name: String, val short: String, val tag: String, val top: Int, val foot: Int,
+                                val signInText: Int, val readingText: Int, val manageIcon: Icon, val manageText: Int) {
+        abstract val signedIn: Boolean
+        abstract val refreshing: Boolean
+        abstract val updatedAt: Long
+        abstract val account: String?
+        abstract val error: String?
+        abstract val checking: Boolean
+        abstract val checked: Pair<Int, Int>
+        abstract fun log(): String
+        abstract fun refresh()
+        abstract fun signOut()
+        abstract fun games(): List<Entry>
+    }
+
+    private val steam = object : Shop("steam", "Steam", "Steam", "Steam", 0xFF2F7FB5.toInt(), 0xFF173A5E.toInt(),
+        R.string.sign_in_to_steam, R.string.reading_the_list_of_your_games, Icon.COMPONENTS, R.string.installed_add_ons_and_language) {
+        override val signedIn get() = SteamStore.auth == SteamStore.Auth.SIGNED_IN
+        override val refreshing get() = SteamStore.refreshing
+        override val updatedAt get() = SteamStore.updatedAt
+        override val account get() = SteamStore.account
+        override val error get() = SteamStore.error
+        override val checking get() = SteamStore.archRunning
+        override val checked get() = SteamStore.archDone to SteamStore.archTotal
+        override fun log() = SteamStore.recentLog()
+        override fun refresh() = SteamStore.refresh(activity)
+        override fun signOut() = SteamStore.signOut(activity)
+        override fun games() = SteamStore.games.map { g ->
+            Entry(g.appId.toString(), g.name, SteamStore.stateOf(g), SteamStore.declaredArm(g), { SteamStore.wrapperOf(g) }, { SteamStore.notesOf(g) },
+                { listOfNotNull(Covers.steamTall(g.appId.toString()), g.pictureUrl) },
+                {
+                    val addOns = SteamStore.addOnsOf(g).size
+                    listOfNotNull(if (g.macBytes > 0) gb(g.macBytes) else null, if (addOns > 0) plural(R.plurals.count_add_ons, addOns) else null).joinToString(" · ")
+                },
+                install = { chooseParts(g, null) },
+                manage = { if (SteamStore.addOnsOf(g).isNotEmpty() || SteamStore.languagesOf(g).isNotEmpty()) ({ chooseParts(g, null) }) else null })
+        }
+    }
+
+    private val gog = object : Shop("gog", "GOG", "GOG", "GOG", 0xFF9A4CC4.toInt(), 0xFF43206B.toInt(),
+        R.string.sign_in_to_gog, R.string.reading_the_list_of_your_games_2, Icon.REFRESH, R.string.installed_check_and_repair_the_files) {
+        override val signedIn get() = GogStore.auth == GogStore.Auth.SIGNED_IN
+        override val refreshing get() = GogStore.refreshing
+        override val updatedAt get() = GogStore.updatedAt
+        override val account get() = GogStore.account
+        override val error get() = GogStore.error
+        override val checking get() = GogStore.archRunning
+        override val checked get() = GogStore.archDone to GogStore.archTotal
+        override fun log() = GogStore.recentLog()
+        override fun refresh() = GogStore.refresh(activity)
+        override fun signOut() { GogStore.signOut(activity); forgetPages() }
+        override fun games() = GogStore.games.map { g ->
+            Entry(g.id, g.title, GogStore.stateOf(g), false, { GogStore.wrapperOf(g) }, { GogStore.notesOf(g) }, { listOfNotNull(g.pictureUrl) }, { "" },
+                install = { askInstallGog(g, null) }, manage = { { repairGog(g) } })
+        }
+    }
+
+    private val epic = object : Shop("epic", "Epic Games", "Epic", "Epic", 0xFF686B76.toInt(), 0xFF26272C.toInt(),
+        R.string.sign_in_to_epic_games, R.string.reading_the_list_of_your_games_3, Icon.CHECK, R.string.installed_5) {
+        override val signedIn get() = EpicStore.auth == EpicStore.Auth.SIGNED_IN
+        override val refreshing get() = EpicStore.refreshing
+        override val updatedAt get() = EpicStore.updatedAt
+        override val account get() = EpicStore.account
+        override val error get() = EpicStore.error
+        override val checking get() = EpicStore.archRunning
+        override val checked get() = EpicStore.archDone to EpicStore.archTotal
+        override fun log() = EpicStore.recentLog()
+        override fun refresh() = EpicStore.refresh(activity)
+        override fun signOut() { EpicStore.signOut(activity); forgetPages() }
+        override fun games() = EpicStore.games.map { g ->
+            Entry(g.appName, g.title, EpicStore.stateOf(g), false, { EpicStore.wrapperOf(g) }, { epicNotes(EpicStore.notesOf(g)) }, { g.pictureUrls }, { "" },
+                install = { askInstallEpic(g, null) }, manage = { null })
+        }
+    }
+
+    private val shops = listOf(steam, gog, epic)  // by STEAM, GOG, EPIC
+    private val shop: Shop get() = shops[store]
+
+    /** The stores' pages remember who signed in: forgotten too, so that another account can sign in. */
+    private fun forgetPages() { runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) } }
+
+    private val signIn = SignInUi(activity, ui)
     private var query = ""
+    private var preparing = ""  // the game (store and id) whose file lists are being read for the install dialog
 
-    /** The games of a store the list shows, and how many Mac games of the account it leaves out. */
-    private class Picked<G>(val rows: List<Pair<G, StoreListing.State>>, val hidden: Int)
+    private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
+    private fun gb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024 * 1024)) + str(R.string.gb)
+    private fun mb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024)) + str(R.string.mb_2)
+    private fun full(top: Int = 8) = ui.full(View(activity), top)
+    private val match = ViewGroup.LayoutParams.MATCH_PARENT
+    private val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+
+    /** Called when the tab is shown and whenever the screen comes back. */
+    fun attach() {
+        SteamStore.load(activity)
+        GogStore.load(activity)
+        EpicStore.load(activity)
+        val redraw = { activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) render() } }
+        val archRedraw = { activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) { renderRows(); renderCheckLine() } } }
+        SteamStore.onChange = redraw
+        SteamStore.onArch = archRedraw
+        GogStore.onChange = redraw
+        GogStore.onArch = archRedraw
+        EpicStore.onChange = redraw
+        EpicStore.onArch = archRedraw
+        render()
+        // Which games run here is read from their files in the background, once a run of the app and after each
+        // reading of the list (what was read is kept by file list, so this is quick when nothing changed).
+        if (!checkStarted) {
+            checkStarted = true
+            if (SteamStore.outdated) SteamStore.refresh(activity)
+            else if (SteamStore.updatedAt != 0L) SteamStore.checkProcessors(activity)
+            if (GogStore.outdated) GogStore.refresh(activity)
+            else if (GogStore.updatedAt != 0L) GogStore.checkProcessors(activity)
+            if (EpicStore.updatedAt != 0L) EpicStore.checkProcessors(activity)
+        }
+    }
+
+    fun detach() {
+        SteamStore.onChange = null
+        SteamStore.onArch = null
+        GogStore.onChange = null
+        GogStore.onArch = null
+        EpicStore.onChange = null
+        EpicStore.onArch = null
+        // A preparation does not outlive its window: it is cancelled (its thread ends at the next step).
+        prepCancel?.invoke()
+    }
+
+    /** The screen is gone: the sign-in window goes with it. */
+    fun destroy() = signIn.destroy()
+
+    // ---------------------------------------------------------------- the page
+
+    private var carousel: StoreCarousel? = null
+    private var refresh: View? = null
+    private var spin: ObjectAnimator? = null
+    private val troubleHost = column()
+    private val content = column()
+    private var contentIs = ""
+
+    private fun column() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+
+    /** Steam in the centre and its sign-in window over it. */
+    fun signInToSteam() {
+        store = STEAM
+        render()
+        if (!steam.signedIn) signIn.open(STEAM)
+    }
+
+    /** The next store of the ring ([by] 1: the one at the right), for the gamepad's triggers. */
+    fun turn(by: Int) { carousel?.turn(by) }
+
+    /** The page has a search: the store is signed in to. */
+    val canSearch: Boolean get() = searchField?.isAttachedToWindow == true
+
+    /** Puts the cursor into the search. False when the page has none (signed out). */
+    fun openSearch(): Boolean {
+        val f = searchField?.takeIf { it.isAttachedToWindow } ?: return false
+        f.requestFocus()
+        activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(f, 0)
+        return true
+    }
+
+    /** Leaves the search, emptying it. False when there is nothing to leave. */
+    fun back(): Boolean {
+        if (query.isEmpty()) return false
+        searchField?.setText("")
+        searchField?.clearFocus()
+        return true
+    }
+
+    private fun build() {
+        // The cards at the sides run on to the edge of the page.
+        var v: ViewGroup? = body
+        while (v != null && v !is ScrollView) {
+            v.clipChildren = false
+            v.clipToPadding = false
+            v = v.parent as? ViewGroup
+        }
+        body.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(44)
+            addView(ui.screenTitle(str(R.string.store), "", compact = ui.landscape), LinearLayout.LayoutParams(0, wrap, 1f))
+            refresh = ui.iconButton(Icon.REFRESH, Ui.TEXT) { if (!shop.refreshing) shop.refresh() }.apply { contentDescription = str(R.string.read_the_list_again) }
+            addView(refresh, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
+        })
+        carousel = StoreCarousel(activity, RING.map { i -> shops[i].let { StoreCarousel.Store(it.name, it.short, it.top, it.foot) } }, RING.indexOf(store), ui,
+            onSelect = { i, dir -> store = RING[i]; render(dir) }, onCentre = { accountTouched() })
+        body.addView(carousel, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(if (ui.landscape) 8 else 14); bottomMargin = dp(14) })
+        body.addView(troubleHost, LinearLayout.LayoutParams(match, wrap))
+        body.addView(content, LinearLayout.LayoutParams(match, wrap))
+        // The list grows as it is scrolled: an account may have thousands of games.
+        scroller()?.setOnScrollChangeListener { _, _, _, _, _ -> moreRows() }
+    }
+
+    private fun scroller(): ScrollView? {
+        var v = body.parent
+        while (v is ViewGroup) {
+            if (v is ScrollView) return v
+            v = v.parent
+        }
+        return null
+    }
+
+    /** What is shown follows the stores' state. [from]: another store was chosen, its games come in from that side. */
+    fun render(from: Int = 0) {
+        if (body.childCount == 0) build()
+        carousel?.let { c -> if (RING[c.current] != store) c.turnTo(RING.indexOf(store), quiet = true) }
+        signIn.update()
+        val s = shop
+        refresh?.let { r ->
+            r.visibility = if (s.signedIn) View.VISIBLE else View.INVISIBLE
+            if (s.signedIn && s.refreshing) {
+                if (spin == null) spin = ObjectAnimator.ofFloat(r, "rotation", 0f, 360f).apply {
+                    duration = 1100
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = android.view.animation.LinearInterpolator()
+                    start()
+                }
+            } else {
+                spin?.cancel()
+                spin = null
+                r.rotation = 0f
+            }
+        }
+        troubleHost.removeAllViews()
+        // What went wrong with a sign-in stands in its window.
+        if (!signIn.isOpen) s.error?.let { troubleHost.addView(errorCard(it, s.name) { s.log() }, ui.panelLp()) }
+        val now = "$store:${s.signedIn}:${s.updatedAt != 0L}:${s.refreshing && s.updatedAt == 0L}"
+        if (now != contentIs) {
+            contentIs = now
+            fillContent(s)
+            if (from != 0) {
+                content.animate().cancel()
+                content.alpha = 0f
+                content.translationX = dp(44f * from)
+                content.animate().alpha(1f).translationX(0f).setStartDelay(60L).setDuration(320L).setInterpolator(Motion.EASE).start()
+            }
+        }
+        renderCheckLine()
+        renderRows()
+        faces()
+    }
+
+    private fun dp(v: Float): Float = v * activity.resources.displayMetrics.density
+
+    /** What the cards of the ring say. */
+    private fun faces() = RING.forEachIndexed { place, i ->
+        val s = shops[i]
+        val who = s.account ?: s.name
+        carousel?.say(place, when {
+            !s.signedIn -> str(R.string.signed_out)
+            s.refreshing -> who + str(R.string.reading_the_list)
+            s.updatedAt == 0L -> who
+            else -> who + " · " + plural(R.plurals.count_games, counted(s))
+        }, if (s.signedIn) "" else str(R.string.sign_in_2))
+    }
+
+    /** How many games the list of [s] holds without a search. */
+    private fun counted(s: Shop): Int {
+        val all = SteamStore.showAll(activity)
+        return s.games().count { g -> g.state != null && StoreListing.shown(g.state, all, g.declaredArm) }
+    }
+
+    /** The card in the centre was touched: the account, or signing in to it. */
+    private fun accountTouched() {
+        val s = shop
+        if (!s.signedIn) { signIn.open(store); return }
+        val items = ArrayList<Sheet.Item>()
+        if (s === steam) items += Sheet.Item(Icon.SETTINGS, str(R.string.steam_settings), str(R.string.steam_settings_note)) { openSteamSettings() }
+        items += Sheet.Item(Icon.LOGOUT, str(R.string.sign_out_account), str(R.string.downloaded_games_stay), danger = true) {
+            AlertDialog.Builder(activity)
+                .setTitle(str(R.string.sign_out_of, s.name))
+                .setMessage(str(R.string.the_key_of_this_device_and))
+                .setPositiveButton(str(R.string.sign_out)) { _, _ -> s.signOut() }
+                .setNegativeButton(str(R.string.cancel), null).show()
+        }
+        Sheet.show(activity, s.account ?: s.name, items)
+    }
+
+    private fun errorCard(text: String, title: String, details: () -> String): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        background = RoundDrawable(Ui.DANGER_SOFT, 0, 0f, dp(18f))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        addView(TextView(activity).apply {
+            this.text = str(R.string.that_did_not_work)
+            setTextColor(Ui.DANGER)
+            textSize = 15f
+            typeface = Ui.MEDIUM
+        })
+        addView(ui.body(text, Ui.TEXT, 13f).apply { setTextIsSelectable(true) })
+        addView(TextView(activity).apply {
+            this.text = str(R.string.details_2)
+            setTextColor(Ui.ACCENT)
+            textSize = 13.5f
+            typeface = Ui.MEDIUM
+            setPadding(0, dp(8), dp(16), dp(4))
+            setOnClickListener { AlertDialog.Builder(activity).setTitle(title).setMessage(details().ifEmpty { "-" }).setPositiveButton("OK", null).show() }
+        }, LinearLayout.LayoutParams(wrap, wrap))
+    }
+
+    private var searchField: EditText? = null
+    private var checkLine: TextView? = null
+    private var listHost: LinearLayout? = null
+
+    /** What is under the ring: a word on signing in, that the list is being read, or the search and the list. */
+    private fun fillContent(s: Shop) {
+        content.removeAllViews()
+        searchField = null
+        checkLine = null
+        listHost = null
+        listed = emptyList()
+        rowsShown = ""
+        if (!s.signedIn) {
+            content.addView(quietCard(str(s.signInText), str(R.string.your_games_will_be_here), busy = false))
+            return
+        }
+        if (s.updatedAt == 0L) {
+            if (!s.refreshing && s.error == null) s.refresh()
+            content.addView(quietCard("", if (s.refreshing) str(s.readingText) else str(R.string.the_list_has_not_been_read), busy = s.refreshing))
+            return
+        }
+        val (bar, field) = ui.search(str(R.string.search_by_name), query) { q -> if (q != query) { query = q; renderRows() } }
+        searchField = field
+        content.addView(bar, LinearLayout.LayoutParams(match, dp(48)))
+        checkLine = ui.body("", Ui.MUTED, 12.5f).apply { setPadding(dp(4), dp(8), dp(4), 0) }
+        content.addView(checkLine)
+        listHost = column()
+        content.addView(listHost, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(12) })
+    }
+
+    private fun quietCard(title: String, text: String, busy: Boolean): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        background = RoundDrawable(Ui.SURFACE, 0, 0f, dp(22f))
+        setPadding(dp(24), dp(28), dp(24), dp(28))
+        if (busy) addView(ProgressBar(activity).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(Ui.ACCENT)
+        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(12) })
+        if (title.isNotEmpty()) addView(TextView(activity).apply {
+            this.text = title
+            setTextColor(Ui.TEXT)
+            textSize = 18f
+            typeface = Ui.BOLD
+            gravity = Gravity.CENTER
+        })
+        addView(ui.body(text, Ui.MUTED, 14f).apply { gravity = Gravity.CENTER })
+    }
 
     /**
-     * What the list shows ([StoreListing]): the short list (the default; user, 2026-12-10: what can run here) leaves
-     * out the games known not to run, the long one ([SteamStore.showAll]) holds every Mac game, those that run first.
-     * A game that could not be checked is in both. [state]: null for a game that is not one for the Mac.
+     * The games are looked at in the background (each game's file list and the start of its executable) and join the
+     * short list when they turn out to fit. While that look runs, one quiet line says how far it is. Up to 0.2.94 this
+     * place held two lines of counts and three buttons: the player asked for the list alone (2026-12-10).
      */
-    private fun <G> pick(games: List<G>, name: (G) -> String, declaredArm: (G) -> Boolean, state: (G) -> StoreListing.State?): Picked<G> {
+    private fun renderCheckLine() {
+        val line = checkLine ?: return
+        val (done, total) = shop.checked
+        line.visibility = if (shop.checking) View.VISIBLE else View.GONE
+        if (shop.checking) line.text = str(R.string.looking_for_games_that_run_here, done, total)
+    }
+
+    // ---------------------------------------------------------------- the list
+
+    /** What an empty list says: the look is still running, nothing was found for the search, or there is nothing to show. */
+    private fun emptyText(running: Boolean): String = when {
+        query.isNotBlank() -> str(R.string.nothing_found_for, query)
+        running -> str(R.string.no_game_found_yet)
+        SteamStore.showAll(activity) -> str(R.string.the_account_has_no_games_for)
+        else -> str(R.string.the_account_has_no_games_with)
+    }
+
+    /**
+     * The library's installations as the store tabs see them, after giving the [store]'s earlier ones (from before
+     * 0.2.17) their store id ([GameLibrary.migrateStoreAppIds]; [candidates]: the store's games, id and folder).
+     */
+    private fun installedRecs(store: String, candidates: List<Pair<String, String>>): List<StoreInstalls.Rec> = runCatching {
+        GameLibrary.storeRecs(GameLibrary.migrateStoreAppIds(activity, store, candidates))
+    }.getOrDefault(emptyList())
+
+    /** A row to be: the game and how it stands with it on this phone. */
+    private class Line(val game: Entry, val state: StoreListing.State, val mine: Boolean, val here: Boolean)
+
+    private var listed: List<Line> = emptyList()
+    private var rowsShown = ""
+    private var listCard: LinearLayout? = null
+    private var rowsBuilt = 0
+    private var footer: View? = null
+    private val columns = if (ui.landscape && activity.resources.configuration.smallestScreenWidthDp >= 600) 2 else 1
+
+    /**
+     * The list ([StoreListing]): the short one (the default; user, 2026-12-10: what can run here) leaves out the games
+     * known not to run, the long one ([SteamStore.showAll]) holds every Mac game, those that run first. A game that could
+     * not be checked is in both. Built anew only when something in it changed.
+     */
+    private fun renderRows() {
+        val host = listHost ?: return
+        val s = shop
         val all = SteamStore.showAll(activity)
+        val games = s.games().filter { it.state != null }
         val q = query.trim().lowercase()
-        val found = games.filter { q.isEmpty() || name(it).lowercase().contains(q) }.mapNotNull { g -> state(g)?.let { g to it } }
-        val rows = found.filter { (g, s) -> StoreListing.shown(s, all, declaredArm(g)) }
-        val hidden = found.count { (g, s) -> s != StoreListing.State.CHECKING && !StoreListing.shown(s, all, declaredArm(g)) }
-        return Picked(if (all) rows.sortedBy { (_, s) -> StoreListing.rank(s) } else rows, hidden)
+        val found = games.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+        val picked = found.filter { StoreListing.shown(it.state!!, all, it.declaredArm) }.let { l -> if (all) l.sortedBy { StoreListing.rank(it.state!!) } else l }
+        val hidden = found.count { it.state != StoreListing.State.CHECKING && !StoreListing.shown(it.state!!, all, it.declaredArm) }
+        val installDir = DmgInstallUi.defaultInstallDir(activity)
+        val folders = games.associate { it.id to StoreJob.folderFor(installDir, it.name, "${s.tag} ${it.id}").absolutePath }
+        val installed = installedRecs(s.key, folders.toList())
+        // Installed by this store only: the same game installed from another store is not this tab's (StoreInstalls).
+        val lines = picked.map { Line(it, it.state!!, StoreJob.find(s.key, it.id) != null, StoreInstalls.isInstalled(installed, s.key, it.id, folders.getValue(it.id))) }
+        val now = buildString {
+            append(s.key).append(all).append(hidden).append(preparing).append(s.checking && lines.isEmpty()).append(if (lines.isEmpty()) query else "")
+            for (l in lines) append('\n').append(l.game.id).append(l.game.name).append(l.state).append(l.mine).append(l.here).append(if (l.state == StoreListing.State.CHECKING) s.checking else "")
+        }
+        if (now == rowsShown) return
+        rowsShown = now
+        // As many rows as there were stay there, so that the page does not jump under the finger.
+        val keep = if (rowsBuilt > 0 && listCard?.parent === host) rowsBuilt else 0
+        host.removeAllViews()
+        listed = lines
+        rowsBuilt = 0
+        footer = null
+        if (lines.isEmpty()) {
+            listCard = null
+            host.addView(ui.body(emptyText(s.checking), Ui.MUTED, 14f).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(28), dp(16), dp(28))
+            })
+        } else {
+            listCard = column().apply {
+                background = RoundDrawable(Ui.SURFACE, 0, 0f, dp(22f))
+                setPadding(dp(14), dp(4), dp(14), dp(4))
+            }
+            host.addView(listCard, LinearLayout.LayoutParams(match, wrap))
+            addRows(maxOf(keep, ROWS_AT_ONCE))
+        }
+        // How many Mac games the list leaves out, with the touch that shows them, and back.
+        if (all || hidden > 0) host.addView(ui.ghost(if (all) str(R.string.show_only_games_that_run_here)
+            else str(R.string.show) + plural(R.plurals.count_more_mac_games_not_running, hidden), Ui.MUTED) {
+            SteamStore.setShowAll(activity, !all)
+            render()
+        }, full(12))
+        host.post { moreRows() }
+    }
+
+    /** Adds rows while the end of those there is near the lower edge of the screen. */
+    private fun moreRows() {
+        val card = listCard ?: return
+        val scroll = scroller() ?: return
+        if (rowsBuilt >= listed.size || !card.isShown || card.height == 0) return
+        val at = IntArray(2)
+        card.getLocationInWindow(at)
+        if (at[1] + card.height < scroll.height * 2) addRows(rowsBuilt + ROWS_AT_ONCE)
+    }
+
+    private fun addRows(upTo: Int) {
+        val card = listCard ?: return
+        while (rowsBuilt < minOf(upTo, listed.size)) {
+            if (rowsBuilt > 0) card.addView(View(activity).apply { setBackgroundColor(Ui.LINE) },
+                LinearLayout.LayoutParams(match, dp(1).coerceAtLeast(1)).apply { leftMargin = if (columns == 1) dp(66) else 0 })
+            if (columns == 1) {
+                card.addView(row(listed[rowsBuilt++]), LinearLayout.LayoutParams(match, wrap))
+                continue
+            }
+            card.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                for (c in 0 until columns) {
+                    val l = listed.getOrNull(rowsBuilt)
+                    if (l != null) rowsBuilt++
+                    addView(if (l != null) row(l) else View(activity), LinearLayout.LayoutParams(0, wrap, 1f).apply { if (c > 0) leftMargin = dp(28) })
+                }
+            }, LinearLayout.LayoutParams(match, wrap))
+        }
+    }
+
+    /**
+     * A game of the list: its picture, name, a quiet line, what speaks against it and what can be done with it. One that
+     * will not run is greyed; its button reads its files anew and says what was found (user, 2026-12-15), nothing is
+     * downloaded before the player says so there.
+     */
+    private fun row(l: Line): View {
+        val g = l.game
+        val s = shop
+        val hopeless = StoreListing.hopeless(l.state)
+        val key = "${s.key}_${g.id}"
+        val texts = column()
+        texts.addView(TextView(activity).apply {
+            text = g.name
+            setTextColor(if (hopeless) Ui.MUTED else Ui.TEXT)
+            textSize = 15.5f
+            typeface = Ui.MEDIUM
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        g.sub().let { if (it.isNotEmpty()) texts.addView(ui.body(it, Ui.MUTED, 12.5f).apply { setPadding(0, dp(1), 0, 0) }) }
+        for ((text, color) in marksOf(l.state, s.name, g.wrapper(), g.notes(), s.checking))
+            texts.addView(ui.body(text, color, 12.5f).apply { setPadding(0, dp(2), 0, 0) })
+        val manage = if (l.here) g.manage() else null
+        val action: View = when {
+            l.mine -> ui.iconButton(Icon.DOWNLOAD, Ui.ACCENT) { openDownloads() }.apply {
+                background = RoundDrawable(Ui.ACCENT_SOFT, 0, 0f, dp(22f))
+                ui.tappable(this, 22f, Ui.ACCENT)
+                contentDescription = str(R.string.in_downloads)
+            }
+            manage != null -> ui.iconButton(s.manageIcon, Ui.OK) { manage() }.apply {
+                background = RoundDrawable(Ui.alpha(Ui.OK, 0x26), 0, 0f, dp(22f))
+                ui.tappable(this, 22f, Ui.OK)
+                contentDescription = str(s.manageText)
+            }
+            l.here -> ui.iconButton(Icon.CHECK, Ui.OK, filled = false) {}.apply {
+                isClickable = false
+                contentDescription = str(R.string.installed_5)
+            }
+            else -> installButton(hopeless) { g.install() }.apply {
+                isEnabled = preparing.isEmpty()
+                alpha = if (preparing.isEmpty() || preparing == key) 1f else 0.4f
+            }
+        }
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(9), 0, dp(9))
+            minimumHeight = dp(70)
+            addView(Covers.small(activity, g.name, null, key to g.pictures(), dp(52), dp(13f)).apply { if (hopeless) alpha = 0.5f },
+                LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(14) })
+            addView(texts, LinearLayout.LayoutParams(0, wrap, 1f))
+            addView(action, LinearLayout.LayoutParams(if (action is TextView) wrap else dp(44), if (action is TextView) dp(40) else dp(44)).apply { leftMargin = dp(10) })
+        }
+    }
+
+    /** "Install" as a word; on a narrow screen, where it would leave no room for the game's name, as an icon. */
+    private fun installButton(hopeless: Boolean, run: () -> Unit): View {
+        val word = str(if (hopeless) R.string.check else R.string.install_2)
+        if (activity.resources.configuration.screenWidthDp < 360) return ui.iconButton(if (hopeless) Icon.SEARCH else Icon.DOWNLOAD, if (hopeless) Ui.MUTED else Ui.ACCENT) { run() }
+            .apply { contentDescription = word }
+        return ui.ghost(word, if (hopeless) Ui.MUTED else Ui.ACCENT) { run() }.apply {
+            textSize = 14f
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(14), 0, dp(14), 0)
+        }
     }
 
     /** What is said under a game's name of how it stands here, and its colour; null when nothing speaks against it. */
@@ -93,394 +622,6 @@ class StoreTab(
     private fun marksOf(state: StoreListing.State, shop: String, wrapper: String?, notes: String, checking: Boolean): List<Pair<String, Int>> =
         listOfNotNull(mark(state, shop, wrapper, checking),
             onlineNote(notes).takeIf { it.isNotEmpty() && !StoreListing.hopeless(state) }?.let { it to Ui.WARN })
-
-    /** The line under a store's list: how many Mac games it leaves out, with the touch that shows them, and back. */
-    private fun listFooter(host: LinearLayout, hidden: Int) {
-        val all = SteamStore.showAll(activity)
-        if (!all && hidden == 0) return
-        host.addView(ui.ghost(if (all) str(R.string.show_only_games_that_run_here)
-            else str(R.string.show) + plural(R.plurals.count_more_mac_games_not_running, hidden), Ui.MUTED) {
-            SteamStore.setShowAll(activity, !all)
-            renderRows(); renderGogRows(); renderEpicRows()
-        }, full(14))
-    }
-    private var listHost: LinearLayout? = null
-    private var preparing = ""  // the game (store and id) whose file lists are being read for the install dialog
-    private var gogWeb: android.webkit.WebView? = null  // GOG's sign-in page, kept while the tab is redrawn
-    private var epicWeb: android.webkit.WebView? = null  // Epic's sign-in page, the same way
-
-    private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
-    private fun gb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024 * 1024)) + str(R.string.gb)
-    private fun mb(bytes: Long): String = String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024)) + str(R.string.mb_2)
-    private fun full(top: Int = 8) = ui.full(View(activity), top)
-
-    /** Called when the tab is shown and whenever the screen comes back. */
-    fun attach() {
-        SteamStore.load(activity)
-        GogStore.load(activity)
-        EpicStore.load(activity)
-        val redraw = { activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) render() } }
-        SteamStore.onChange = redraw
-        val archRedraw = { activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) { renderRows(); renderGogRows(); renderEpicRows(); renderCheckLine() } } }
-        SteamStore.onArch = archRedraw
-        GogStore.onArch = archRedraw
-        GogStore.onChange = redraw
-        EpicStore.onArch = archRedraw
-        EpicStore.onChange = redraw
-        render()
-        // Which games run here is read from their files in the background, once a run of the app and after each
-        // reading of the list (what was read is kept by file list, so this is quick when nothing changed).
-        if (!checkStarted) {
-            checkStarted = true
-            if (SteamStore.outdated) SteamStore.refresh(activity)
-            else if (SteamStore.updatedAt != 0L) SteamStore.checkProcessors(activity)
-            if (GogStore.outdated) GogStore.refresh(activity)
-            else if (GogStore.updatedAt != 0L) GogStore.checkProcessors(activity)
-            if (EpicStore.updatedAt != 0L) EpicStore.checkProcessors(activity)
-        }
-    }
-
-    fun detach() {
-        SteamStore.onChange = null
-        SteamStore.onArch = null
-        GogStore.onChange = null
-        GogStore.onArch = null
-        EpicStore.onChange = null
-        EpicStore.onArch = null
-        // A preparation does not outlive its window: it is cancelled (its thread ends at the next step).
-        prepCancel?.invoke()
-    }
-
-    /** The window is gone: the sign-in pages go with it (a WebView holds its Activity and a Chromium renderer). */
-    fun destroy() {
-        gogWeb?.let { w -> (w.parent as? android.view.ViewGroup)?.removeView(w); runCatching { w.destroy() } }
-        gogWeb = null
-        epicWeb?.let { w -> (w.parent as? android.view.ViewGroup)?.removeView(w); runCatching { w.destroy() } }
-        epicWeb = null
-    }
-
-    fun render() {
-        body.removeAllViews()
-        body.addView(header())
-        body.addView(ui.segmented(listOf("Steam", "GOG", "Epic"), store) { i -> store = i; render() }.first,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(if (ui.landscape) 8 else 14); bottomMargin = dp(12)
-            })
-        if (store == 1) { renderGog(); return }
-        if (store == 2) { renderEpic(); return }
-        SteamStore.error?.let { body.addView(errorCard(it, "Steam") { SteamStore.recentLog() }, ui.panelLp()) }
-        when (SteamStore.auth) {
-            SteamStore.Auth.SIGNED_IN -> renderLibrary()
-            SteamStore.Auth.SIGNED_OUT -> renderSignIn()
-            SteamStore.Auth.BUSY -> renderWait(SteamStore.busyText, null)
-            SteamStore.Auth.WAIT_APP -> renderWait(str(R.string.approve_the_sign_in_in_the), str(R.string.steam_is_waiting))
-            SteamStore.Auth.NEED_CODE -> renderCode()
-            SteamStore.Auth.QR -> renderQr()
-        }
-    }
-
-    /**
-     * The top of the tab: the title with the account's name under it, and at the right the account's actions as
-     * icons (read the list again, sign out). Signed out: a short description instead, and no icons.
-     */
-    private fun header(): View {
-        val steam = store == 0
-        val epic = store == 2
-        val signedIn = when (store) { 0 -> SteamStore.auth == SteamStore.Auth.SIGNED_IN; 1 -> GogStore.auth == GogStore.Auth.SIGNED_IN; else -> EpicStore.auth == EpicStore.Auth.SIGNED_IN }
-        val refreshing = when (store) { 0 -> SteamStore.refreshing; 1 -> GogStore.refreshing; else -> EpicStore.refreshing }
-        val shop = when (store) { 0 -> "Steam"; 1 -> "GOG"; else -> "Epic Games" }
-        val name = when (store) { 0 -> SteamStore.account; 1 -> GogStore.account; else -> EpicStore.account } ?: shop
-        val sub = when {
-            !signedIn -> str(R.string.your_games_that_have_a_mac)
-            refreshing -> name + str(R.string.reading_the_list)
-            else -> name
-        }
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        row.addView(ui.screenTitle(str(R.string.store), sub, compact = ui.landscape), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (signedIn) {
-            val refresh = ui.iconButton(Icon.REFRESH, if (refreshing) Ui.DIM else Ui.TEXT) {
-                when (store) { 0 -> SteamStore.refresh(activity); 1 -> GogStore.refresh(activity); else -> EpicStore.refresh(activity) }
-            }.apply {
-                contentDescription = str(R.string.read_the_list_again)
-                isEnabled = !refreshing
-                // While the list is being read the icon turns.
-                if (refreshing) {
-                    val spin = android.animation.ObjectAnimator.ofFloat(this, "rotation", 0f, 360f).apply {
-                        duration = 1100
-                        repeatCount = android.animation.ValueAnimator.INFINITE
-                        interpolator = android.view.animation.LinearInterpolator()
-                        start()
-                    }
-                    // The tab is rebuilt at every change of the store's state: the animation ends with its icon
-                    // instead of ticking on a removed view until the collector finds it.
-                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) {}
-                        override fun onViewDetachedFromWindow(v: View) { spin.cancel() }
-                    })
-                }
-            }
-            row.addView(refresh, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
-            if (steam) row.addView(ui.iconButton(Icon.SETTINGS, Ui.TEXT) { steamSettings() }.apply {
-                contentDescription = str(R.string.steam_settings)
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
-            row.addView(ui.iconButton(Icon.LOGOUT, Ui.DANGER) {
-                AlertDialog.Builder(activity)
-                    .setTitle(str(R.string.sign_out_of, shop))
-                    .setMessage(str(R.string.the_key_of_this_device_and))
-                    .setPositiveButton(str(R.string.sign_out)) { _, _ ->
-                        if (steam) SteamStore.signOut(activity) else {
-                            if (epic) EpicStore.signOut(activity) else GogStore.signOut(activity)
-                            // The store's page remembers who signed in: forgotten too, so that another account can sign in.
-                            runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
-                        }
-                    }
-                    .setNegativeButton(str(R.string.cancel), null).show()
-            }.apply { contentDescription = str(R.string.sign_out) }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
-        }
-        return row
-    }
-
-    private fun errorCard(text: String, shop: String, details: () -> String): View {
-        val p = ui.panel()
-        p.addView(ui.header("", str(R.string.that_did_not_work)))
-        p.addView(ui.body(text, Ui.DANGER, 13f).apply { setTextIsSelectable(true) })
-        p.addView(ui.ghost(str(R.string.details_2), Ui.MUTED) {
-            AlertDialog.Builder(activity).setTitle(shop).setMessage(details().ifEmpty { "-" }).setPositiveButton("OK", null).show()
-        }, full(10))
-        return p
-    }
-
-    // ---------------------------------------------------------------- signing in
-
-    private fun renderSignIn() {
-        val p = ui.panel()
-        p.addView(ui.header("", str(R.string.sign_in_to_steam)))
-        p.addView(ui.label(str(R.string.account_name), top = 0))
-        val name = ui.input(SteamStore.account ?: "", mono = false).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        p.addView(name)
-        p.addView(ui.label(str(R.string.password)))
-        val password = ui.input("", mono = false).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        p.addView(password)
-        p.addView(ui.primary(str(R.string.sign_in_2)) {
-            val n = name.text.toString().trim()
-            val pass = password.text.toString()
-            if (n.isNotEmpty() && pass.isNotEmpty()) SteamStore.signInWithPassword(activity, n, pass)
-        }, full(14))
-        p.addView(ui.body(str(R.string.the_password_goes_to_steam_over), Ui.DIM, 12f))
-        p.addView(ui.ghost(str(R.string.with_a_qr_code_from_another), Ui.MUTED) {
-            SteamStore.signInWithQr(activity)
-        }, full(12))
-        body.addView(p, ui.panelLp())
-    }
-
-    private fun renderWait(text: String, title: String?) {
-        val p = ui.panel()
-        p.addView(ui.header("", title ?: str(R.string.sign_in_to_steam)))
-        p.addView(ui.body(text, Ui.TEXT, 14f))
-        p.addView(ui.ghost(str(R.string.cancel), Ui.MUTED) { SteamStore.cancelSignIn() }, full(14))
-        body.addView(p, ui.panelLp())
-    }
-
-    private fun renderCode() {
-        val p = ui.panel()
-        p.addView(ui.header("", if (SteamStore.codeWasWrong) str(R.string.that_code_did_not_fit_once) else str(R.string.steam_guard_code)))
-        p.addView(ui.body(if (SteamStore.codeMailedTo.isEmpty()) str(R.string.the_code_the_steam_app_shows)
-            else str(R.string.the_code_steam_mailed_to) + SteamStore.codeMailedTo))
-        val field = ui.input("", mono = true).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        p.addView(field, full(10))
-        p.addView(ui.row(
-            ui.ghost(str(R.string.cancel), Ui.MUTED) { SteamStore.cancelSignIn() },
-            ui.primary(str(R.string.continue_text)) { if (field.text.toString().isNotBlank()) SteamStore.submitCode(field.text.toString()) },
-        ))
-        body.addView(p, ui.panelLp())
-    }
-
-    private fun renderQr() {
-        val p = ui.panel()
-        p.addView(ui.header("", str(R.string.sign_in_with_a_qr_code)))
-        // The address is not opened on this phone: the Steam app refuses a sign-in opened that way (tried, 0.1.34).
-        p.addView(ui.body(str(R.string.scan_the_code_with_the_steam)))
-        SteamStore.qrUrl?.let { QrCode.encode(it) }?.let { code ->
-            val quiet = 4
-            val side = code.size + 2 * quiet
-            val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(Color.WHITE)
-            for (y in code.indices) for (x in code.indices) if (code[y][x]) bmp.setPixel(x + quiet, y + quiet, Color.BLACK)
-            val px = dp(210)
-            p.addView(ImageView(activity).apply { setImageBitmap(Bitmap.createScaledBitmap(bmp, px, px, false)) },
-                LinearLayout.LayoutParams(px, px).apply { topMargin = dp(14); gravity = Gravity.CENTER_HORIZONTAL })
-        }
-        p.addView(ui.ghost(str(R.string.back_to_the_name_and_password), Ui.MUTED) { SteamStore.cancelSignIn() }, full(14))
-        body.addView(p, ui.panelLp())
-    }
-
-    // ---------------------------------------------------------------- the library of the store
-
-    private fun renderLibrary() {
-        if (SteamStore.updatedAt == 0L) {
-            if (!SteamStore.refreshing && SteamStore.error == null) SteamStore.refresh(activity)
-            val wait = ui.panel()
-            wait.addView(ui.body(if (SteamStore.refreshing) str(R.string.reading_the_list_of_your_games)
-                else str(R.string.the_list_has_not_been_read), Ui.TEXT, 14f))
-            body.addView(wait, ui.panelLp())
-            return
-        }
-        val list = ui.panel()
-        val search = ui.input(query, mono = false).apply {
-            hint = str(R.string.search_by_name)
-            setHintTextColor(Ui.DIM)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    val q = s?.toString() ?: ""
-                    if (q != query) { query = q; renderRows() }
-                }
-            })
-        }
-        list.addView(search)
-        checkHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(checkHost)
-        listHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(listHost)
-        body.addView(list, ui.panelLp())
-        renderCheckLine()
-        renderRows()
-    }
-
-    private var checkHost: LinearLayout? = null
-
-    /**
-     * The games are looked at in the background (each game's file list and the start of its executable) and join the
-     * short list when they turn out to fit. While that look runs,
-     * one quiet line says how far it is. Up to 0.2.94 this place held two lines of counts and three buttons (show all,
-     * check now, stop): the player asked for the list alone (2026-12-10).
-     */
-    private fun renderCheckLine() {
-        val host = checkHost ?: return
-        host.removeAllViews()
-        val running = when (store) { 0 -> SteamStore.archRunning; 1 -> GogStore.archRunning; else -> EpicStore.archRunning }
-        if (!running) return
-        val done = when (store) { 0 -> SteamStore.archDone; 1 -> GogStore.archDone; else -> EpicStore.archDone }
-        val total = when (store) { 0 -> SteamStore.archTotal; 1 -> GogStore.archTotal; else -> EpicStore.archTotal }
-        host.addView(ui.body(str(R.string.looking_for_games_that_run_here, done, total), Ui.DIM, 12f).apply { setPadding(0, dp(8), 0, 0) })
-    }
-
-    /** What an empty list says: the look is still running, nothing was found for the search, or there is nothing to show. */
-    private fun emptyText(running: Boolean): String = when {
-        query.isNotBlank() -> str(R.string.nothing_found_for, query)
-        running -> str(R.string.no_game_found_yet)
-        SteamStore.showAll(activity) -> str(R.string.the_account_has_no_games_for)
-        else -> str(R.string.the_account_has_no_games_with)
-    }
-
-    /**
-     * The library's installations as the store tabs see them, after giving the [store]'s earlier ones (from before
-     * 0.2.17) their store id ([GameLibrary.migrateStoreAppIds]; [candidates]: the store's games, id and folder).
-     */
-    private fun installedRecs(store: String, candidates: List<Pair<String, String>>): List<StoreInstalls.Rec> = runCatching {
-        GameLibrary.storeRecs(GameLibrary.migrateStoreAppIds(activity, store, candidates))
-    }.getOrDefault(emptyList())
-
-    private fun renderRows() {
-        val host = listHost ?: return
-        if (store != 0) return
-        host.removeAllViews()
-        val picked = pick(SteamStore.games, { it.name }, SteamStore::declaredArm, SteamStore::stateOf)
-        val all = picked.rows
-        if (all.isEmpty()) {
-            host.addView(ui.body(emptyText(SteamStore.archRunning), Ui.MUTED, 13f).apply { setPadding(0, dp(14), 0, dp(4)) })
-            listFooter(host, picked.hidden)
-            return
-        }
-        val installDir = DmgInstallUi.defaultInstallDir(activity)
-        val installed = installedRecs("steam", SteamStore.games.map { it.appId.toString() to StoreJob.folderFor(installDir, it.name, "Steam ${it.appId}").absolutePath })
-        for ((g, state) in all.take(MAX_ROWS)) {
-            // The line under the name: the size and the add-ons the account has for the game; then what speaks against
-            // it. A game that will not run can be touched all the same: that reads its files anew and says what it is.
-            val addOns = SteamStore.addOnsOf(g).size
-            val sub = listOfNotNull(
-                if (g.macBytes > 0) gb(g.macBytes) else null,
-                if (addOns > 0) plural(R.plurals.count_add_ons, addOns) else null,
-            ).joinToString(" · ")
-            host.addView(ui.divider(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(10) })
-            host.addView(row("steam", g.appId.toString(), g.name, sub, listOfNotNull(g.pictureUrl),
-                StoreJob.folderFor(installDir, g.name, "Steam ${g.appId}"), installed,
-                marks = marksOf(state, "Steam", SteamStore.wrapperOf(g), SteamStore.notesOf(g), SteamStore.archRunning), greyed = StoreListing.hopeless(state),
-                manage = if (addOns > 0 || SteamStore.languagesOf(g).isNotEmpty()) ({ chooseParts(g, null) }) else null) { chooseParts(g, null) })
-        }
-        moreRows(host, all.size)
-        listFooter(host, picked.hidden)
-    }
-
-    private fun moreRows(host: LinearLayout, count: Int) {
-        if (count > MAX_ROWS) host.addView(ui.body(str(R.string.more_narrow_the_search_to_see, count - MAX_ROWS), Ui.DIM, 12f).apply { setPadding(0, dp(12), 0, 0) })
-    }
-
-    /**
-     * A game of a store's list: its picture, name, a quiet line, what speaks against it ([marks], each with its
-     * colour), and one icon for what can be done with it. [greyed]: it will not run; only the icon stays bright.
-     */
-    private fun row(shop: String, id: String, name: String, sub: String, pictures: List<String>, folder: File,
-                    installed: List<StoreInstalls.Rec>, marks: List<Pair<String, Int>> = emptyList(), greyed: Boolean = false,
-                    manage: (() -> Unit)? = null, manageIcon: Icon = Icon.COMPONENTS,
-                    manageText: String = str(R.string.installed_add_ons_and_language),
-                    install: () -> Unit): View {
-        val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(activity).apply {
-            text = name
-            setTextColor(if (greyed) Ui.MUTED else Ui.TEXT)
-            textSize = 15f
-            typeface = Ui.MEDIUM
-        })
-        if (sub.isNotEmpty()) texts.addView(ui.body(sub, if (greyed) Ui.DIM else Ui.MUTED, 12.5f).apply { setPadding(0, dp(2), 0, 0) })
-        for ((text, color) in marks) texts.addView(ui.body(text, color, 12f).apply { setPadding(0, dp(2), 0, 0) })
-        val key = "${shop}_$id"
-        // Installed by this store only: the same game installed from another store is not this tab's (StoreInstalls).
-        val here = StoreInstalls.isInstalled(installed, shop, id, folder.absolutePath)
-        val mine = StoreJob.find(shop, id) != null
-        // One icon, 44 dp to hit: install; in the downloads (opens their window); installed.
-        val action: View = when {
-            mine -> ui.iconButton(Icon.DOWNLOAD, Ui.ACCENT) { openDownloads() }.apply {
-                background = RoundDrawable(Ui.ACCENT_SOFT, Ui.ACCENT, dp(1).toFloat(), dp(22).toFloat())
-                contentDescription = str(R.string.in_downloads)
-            }
-            // Installed. Where the game has add-ons or language packs, the button opens their choice (what is missing
-            // is downloaded); up to 0.2.94 that was a touch on the tick, which nobody took for a button.
-            here && manage != null -> ui.iconButton(manageIcon, Ui.OK) { manage() }.apply {
-                background = RoundDrawable(Ui.alpha(Ui.OK, 0x26), Ui.OK, dp(1).toFloat(), dp(22).toFloat())
-                contentDescription = manageText
-            }
-            here -> ui.iconButton(Icon.CHECK, Ui.OK, filled = false) {}.apply {
-                isClickable = false
-                contentDescription = str(R.string.installed_5)
-            }
-            else -> ui.iconButton(Icon.DOWNLOAD, if (preparing == key) Ui.DIM else Ui.TEXT) { install() }.apply {
-                // Also for a game that will not run: the touch reads its files anew and shows what was found (user,
-                // 2026-12-15); nothing is downloaded before the player says so there.
-                isEnabled = preparing.isEmpty()
-                alpha = if (isEnabled || preparing == key) 1f else 0.4f
-                contentDescription = str(R.string.install_2)
-            }
-        }
-        return LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, 0)
-            addView(StoreArt.view(activity, key, pictures, dp(ART_W), dp(ART_H), dp(8).toFloat()).apply { if (greyed) alpha = 0.45f },
-                LinearLayout.LayoutParams(dp(ART_W), dp(ART_H)).apply { rightMargin = dp(12) })
-            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(action, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(10) })
-        }
-    }
 
     // ---------------------------------------------------------------- installing
 
@@ -529,33 +670,19 @@ class StoreTab(
         val body = ui.panel()
         body.addView(ui.header("", name))
         val text = ui.body("", Ui.TEXT, 14f)
-        val line = LinearLayout(activity).apply {
+        body.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(ProgressBar(activity).apply {
                 isIndeterminate = true
                 indeterminateTintList = ColorStateList.valueOf(Ui.ACCENT)
             }, LinearLayout.LayoutParams(dp(28), dp(28)))
-            addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
-        }
-        body.addView(line, full(4))
-        body.addView(ui.ghost(str(R.string.cancel), Ui.MUTED) { onCancel() }, full(16))
-        val dialog = Dialog(activity).apply {
-            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-            setContentView(FrameLayout(activity).apply {
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                addView(body, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            })
-            window?.apply {
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(480)), ViewGroup.LayoutParams.WRAP_CONTENT)
-                setGravity(Gravity.CENTER)
-            }
-            setCancelable(false)
-            setCanceledOnTouchOutside(false)
-            setOnKeyListener { _, code, e ->
-                if (code == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) onCancel(); true } else false
-            }
+            addView(text, LinearLayout.LayoutParams(0, wrap, 1f).apply { leftMargin = dp(14) })
+        }, full(4))
+        body.addView(ui.ghost(str(R.string.cancel), Ui.TEXT) { onCancel() }, full(16))
+        val dialog = ui.dialog(activity, body, cancelable = false)
+        dialog.setOnKeyListener { _, code, e ->
+            if (code == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) onCancel(); true } else false
         }
         val posted = java.util.concurrent.atomic.AtomicBoolean(false)
         fun update() { text.text = stageText(prep) }
@@ -576,7 +703,7 @@ class StoreTab(
     private fun withPrepWindow(key: String, name: String, logTag: String, run: (StorePrep, (Boolean, String?, () -> Unit) -> Unit) -> Unit) {
         if (preparing.isNotEmpty()) return
         preparing = key
-        renderRows(); renderGogRows(); renderEpicRows()
+        renderRows()
         val prep = StorePrep { StoreLog.i(logTag, it) }
         var dialog: Dialog? = null
         val cancel = {
@@ -587,7 +714,7 @@ class StoreTab(
             prepCancel = null
             dialog?.dismiss()
             preparing = ""
-            if (!activity.isFinishing && !activity.isDestroyed) { renderRows(); renderGogRows(); renderEpicRows() }
+            if (!activity.isFinishing && !activity.isDestroyed) { renderRows() }
         }
         prepCancel = cancel
         dialog = prepWindow(name, prep) { cancel() }
@@ -607,8 +734,6 @@ class StoreTab(
             preparing = ""
             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
             renderRows()
-            renderGogRows()
-            renderEpicRows()
             if (!ok) AlertDialog.Builder(activity).setTitle(str(R.string.cannot_be_installed))
                 .setMessage(plain(why)).setPositiveButton("OK", null).show()
             else show()
@@ -658,9 +783,8 @@ class StoreTab(
             }
         }
         if (languages.isNotEmpty()) {
-            content.addView(ui.label(str(R.string.language_pack)))
             val options = listOf(str(R.string.english_only)) + languages
-            content.addView(ui.select(options, (languages.indexOf(language) + 1).coerceAtLeast(0)) { i -> language = if (i == 0) "" else languages[i - 1] }.first)
+            content.addView(ui.choice(str(R.string.language_pack), "", options, (languages.indexOf(language) + 1).coerceAtLeast(0)) { i -> language = if (i == 0) "" else languages[i - 1] }.first)
         }
         val changes = addOns.any { it.second > 0 } || languages.isNotEmpty()
         val b = AlertDialog.Builder(activity)
@@ -695,7 +819,7 @@ class StoreTab(
      * is shown under it). Says why when it cannot be shown.
      */
     fun openParts(appId: Int) {
-        store = 0
+        store = STEAM
         render()
         val game = SteamStore.games.firstOrNull { it.appId == appId }
         val why = when {
@@ -756,7 +880,7 @@ class StoreTab(
             }
         }, waitForWifi = {
             StoreJob.enqueueWaiting(activity, "gog", game.id, game.title, StoreJob.destFor(activity, "gog", game.id, parent, game.title, "GOG ${game.id}"))
-            renderGogRows()
+            renderRows()
         })
     }
 
@@ -806,7 +930,7 @@ class StoreTab(
         if (plan.leftOut.isNotEmpty()) StoreLog.i("MLR_STORE", "install $title: left out: ${plan.leftOut.joinToString("; ")}")
         if (plan.links.isNotEmpty()) StoreLog.i("MLR_STORE", "install $title: ${plan.links.size} links made as copies (${mb(plan.linkBytes)})")
         if (plan.skippedLinks.isNotEmpty()) line(str(R.string.links_that_cannot_be_followed_and) + plan.skippedLinks.take(4).joinToString("; "), Ui.WARN)
-        if (storeNote.isNotEmpty()) line(storeNote, Ui.DIM)
+        if (storeNote.isNotEmpty()) line(storeNote, Ui.MUTED)
         val b = AlertDialog.Builder(activity)
             .setTitle(title)
             .setView(android.widget.ScrollView(activity).apply { addView(content) })
@@ -819,364 +943,6 @@ class StoreTab(
             start()
         }
         b.show()
-    }
-
-    // ---------------------------------------------------------------- Steam's settings
-
-    /**
-     * The Steam settings window, in the style of the downloads window: for now the download region. A region is the
-     * cell id asked for with the list of content servers. The regions and their names are Steam's own list (the one its
-     * desktop client offers, read from app 7's description: [SteamRegions]); until it was read once, the regions Steam's
-     * server lists named so far are shown by number.
-     */
-    private fun steamSettings() {
-        val body = ui.panel()
-        body.addView(ui.header("", str(R.string.steam_settings)))
-        // Which games the list holds (user, 2026-12-15); the same choice as the line under the list.
-        body.addView(ui.label(str(R.string.games_in_the_list), top = 0))
-        body.addView(ui.select(listOf(str(R.string.only_arm64_what_runs_here),
-            str(R.string.all_games_for_mac)), if (SteamStore.showAll(activity)) 1 else 0) { i ->
-            SteamStore.setShowAll(activity, i == 1)
-            renderRows(); renderGogRows(); renderEpicRows()
-        }.first)
-        body.addView(ui.body(str(R.string.with_all_games_shown_those_that), Ui.DIM, 12f))
-        body.addView(ui.label(str(R.string.download_region), top = 18))
-        val logon = SteamStore.logonRegion(activity)
-        val named = SteamRegions.sortedIn(SteamStore.namedRegions(activity), L10n.language)
-        val nameOf = named.associate { it.cell to it.nameIn(L10n.language) }
-        fun label(cell: Int) = nameOf[cell] ?: str(R.string.region, cell)
-        val chosen = SteamStore.region(activity)
-        val options = ArrayList<String>()
-        val cells = ArrayList<Int>()
-        options += str(R.string.automatic) + if (logon != 0) " (${label(logon)})" else ""
-        cells += 0
-        if (named.isNotEmpty()) {
-            for (r in named) {
-                options += r.nameIn(L10n.language) + if (r.cell == logon) str(R.string.steam_s_choice) else ""
-                cells += r.cell
-            }
-        } else {
-            for (r in SteamStore.regions(activity)) {
-                options += label(r.cell) + (if (r.cell == logon) str(R.string.steam_s_choice) else "")
-                cells += r.cell
-            }
-        }
-        // A region chosen earlier keeps showing as chosen, also when Steam's list no longer has it.
-        if (chosen != 0 && chosen !in cells) { options += label(chosen); cells += chosen }
-        body.addView(ui.select(options, cells.indexOf(chosen).coerceAtLeast(0)) { i -> SteamStore.setRegion(activity, cells[i]) }.first)
-        body.addView(ui.body(str(R.string.steam_serves_files_from_servers_in), Ui.DIM, 12f))
-
-        // The account's online status (user, 2026-12-08: here, not in the store's header): what friends see while Steam
-        // for games (the host) is signed in; a change applies at once when it is.
-        body.addView(ui.label(str(R.string.online_status), top = 18))
-        val personas = SteamHost.PERSONAS
-        val personaNow = personas.indexOfFirst { it.state == SteamHost.personaState(activity) }.coerceAtLeast(0)
-        body.addView(ui.select(personas.map { it.label }, personaNow) { i ->
-            SteamHost.setPersonaState(activity, personas[i].state)
-        }.first)
-        body.addView(ui.body(str(R.string.friends_see_it_while_steam_for), Ui.DIM, 12f))
-
-        // Steam for games (Steamworks): Valve's client for Android, downloaded from Valve, and the host signed in with it.
-        body.addView(ui.label(str(R.string.steam_for_games), top = 18))
-        val runtimeLine = ui.body("", Ui.TEXT, 13f)
-        val hostLine = ui.body("", Ui.MUTED, 12.5f)
-        val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(runtimeLine)
-        body.addView(hostLine)
-        body.addView(actions)
-        // The host signs in when the app starts (SteamHost.startWithApp), unless switched off here (user, 2026-12-10).
-        body.addView(ui.toggle(str(R.string.sign_in_to_steam_when_the),
-            str(R.string.with_the_steam_client_downloaded_a),
-            SteamHost.autoSignIn(activity)) { on ->
-            SteamHost.setAutoSignIn(activity, on)
-            if (on) SteamHost.startWithApp(activity)
-        }.first, full(10))
-        body.addView(ui.body(str(R.string.games_that_use_steamworks_achievements_friends), Ui.DIM, 12f))
-        fun fillSteamRuntime() {
-            val installed = SteamRuntime.installedVersion(activity)
-            val avail = SteamRuntime.available
-            runtimeLine.text = when {
-                SteamRuntime.busy != null -> SteamRuntime.busy + if (SteamRuntime.progress > 0f) " ${(SteamRuntime.progress * 100).toInt()}%" else ""
-                installed != null -> str(R.string.steam_client_installed, installed) +
-                    (if (avail != null && avail.version != installed) str(R.string.update_available_2, avail.version) else "")
-                else -> str(R.string.steam_client_not_downloaded)
-            } + (SteamRuntime.lastError?.let { "\n" + str(R.string.error) + it } ?: "")
-            hostLine.text = str(R.string.steam_host) + SteamHost.describe(activity)
-            actions.removeAllViews()
-            if (SteamRuntime.busy != null) return
-            if (!SteamHost.signedIn(activity)) {
-                actions.addView(ui.body(str(R.string.sign_in_to_steam_first), Ui.MUTED, 12f))
-                return
-            }
-            if (installed == null || (avail != null && avail.version != installed)) {
-                actions.addView(ui.ghost(if (installed == null) str(R.string.download_the_steam_client_from_valve)
-                    else str(R.string.update_the_steam_client), Ui.ACCENT) { SteamRuntime.download(activity) }, full(8))
-            } else {
-                actions.addView(ui.ghost(str(R.string.check_for_an_update), Ui.MUTED) { SteamRuntime.check(activity) }, full(8))
-            }
-            if (installed != null) {
-                if (SteamHost.alive(activity)) actions.addView(ui.ghost(str(R.string.stop_the_steam_host), Ui.MUTED) { SteamHost.stop(activity) }, full(8))
-                else actions.addView(ui.ghost(str(R.string.start_the_steam_host_sign_in), Ui.MUTED) {
-                    SteamHost.start(activity, 0, null)?.let { android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_LONG).show() }
-                }, full(8))
-                actions.addView(ui.ghost(str(R.string.remove_the_steam_client), Ui.DANGER) { SteamRuntime.remove(activity) }, full(8))
-            }
-        }
-        fillSteamRuntime()
-        val ticker = android.os.Handler(android.os.Looper.getMainLooper())
-        val tick = object : Runnable { override fun run() { fillSteamRuntime(); ticker.postDelayed(this, 1000) } }
-        SteamRuntime.onChange = { activity.runOnUiThread { fillSteamRuntime() } }
-        ticker.postDelayed(tick, 1000)
-        if (SteamHost.signedIn(activity) && SteamRuntime.available == null && SteamRuntime.busy == null) SteamRuntime.check(activity)
-
-        var dialog: Dialog? = null
-        body.addView(ui.ghost(str(R.string.close), Ui.MUTED) { dialog?.dismiss() }, full(14))
-        dialog = Dialog(activity).apply {
-            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-            setContentView(FrameLayout(activity).apply {
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                addView(android.widget.ScrollView(activity).apply { addView(body) },
-                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            })
-            window?.apply {
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(480)), ViewGroup.LayoutParams.WRAP_CONTENT)
-                setGravity(Gravity.CENTER)
-            }
-            setOnDismissListener { ticker.removeCallbacks(tick); SteamRuntime.onChange = null }
-            show()
-        }
-    }
-
-    // ---------------------------------------------------------------- GOG
-
-    private var gogListHost: LinearLayout? = null
-
-    private fun renderGog() {
-        GogStore.error?.let { body.addView(errorCard(it, "GOG") { GogStore.recentLog() }, ui.panelLp()) }
-        if (GogStore.auth != GogStore.Auth.WEB) gogWeb?.let { runCatching { it.destroy() }; gogWeb = null }
-        when (GogStore.auth) {
-            GogStore.Auth.SIGNED_OUT -> {
-                val p = ui.panel()
-                p.addView(ui.header("", str(R.string.sign_in_to_gog)))
-                p.addView(ui.body(str(R.string.gog_s_own_sign_in_page)))
-                p.addView(ui.primary(str(R.string.sign_in_2)) { GogStore.beginWeb() }, full(14))
-                body.addView(p, ui.panelLp())
-            }
-            GogStore.Auth.WEB -> renderGogWeb()
-            GogStore.Auth.BUSY -> {
-                val p = ui.panel()
-                p.addView(ui.header("", str(R.string.sign_in_to_gog)))
-                p.addView(ui.body(str(R.string.finishing_the_sign_in), Ui.TEXT, 14f))
-                body.addView(p, ui.panelLp())
-            }
-            GogStore.Auth.SIGNED_IN -> renderGogLibrary()
-        }
-    }
-
-    /** GOG's sign-in page inside the tab. When it ends on GOG's "signed in" address, the code in it is taken. */
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun renderGogWeb() {
-        val p = ui.panel()
-        p.addView(ui.header("", str(R.string.sign_in_to_gog)))
-        val web = gogWeb ?: android.webkit.WebView(activity).apply {
-            settings.javaScriptEnabled = true  // GOG's page does not work without it
-            settings.domStorageEnabled = true
-            fun seen(url: String?): Boolean {
-                val code = GogSession.codeFrom(url ?: return false) ?: return false
-                GogStore.finishSignIn(activity, code)
-                return true
-            }
-            webViewClient = object : android.webkit.WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean = seen(request.url.toString())
-                override fun onPageStarted(view: android.webkit.WebView, url: String?, favicon: Bitmap?) { seen(url) }
-            }
-            // Inside the tab's own scrolling: a touch on the page scrolls the page.
-            setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
-            loadUrl(GogSession.AUTH_URL)
-            gogWeb = this
-        }
-        (web.parent as? ViewGroup)?.removeView(web)
-        p.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (ui.landscape) 300 else 540)))
-        p.addView(ui.ghost(str(R.string.cancel), Ui.MUTED) { GogStore.cancelSignIn() }, full(12))
-        body.addView(p, ui.panelLp())
-    }
-
-    private fun renderGogLibrary() {
-        if (GogStore.updatedAt == 0L) {
-            if (!GogStore.refreshing && GogStore.error == null) GogStore.refresh(activity)
-            val wait = ui.panel()
-            wait.addView(ui.body(if (GogStore.refreshing) str(R.string.reading_the_list_of_your_games_2)
-                else str(R.string.the_list_has_not_been_read), Ui.TEXT, 14f))
-            body.addView(wait, ui.panelLp())
-            return
-        }
-        val list = ui.panel()
-        list.addView(ui.input(query, mono = false).apply {
-            hint = str(R.string.search_by_name)
-            setHintTextColor(Ui.DIM)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    val q = s?.toString() ?: ""
-                    if (q != query) { query = q; renderGogRows() }
-                }
-            })
-        })
-        checkHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(checkHost)
-        gogListHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(gogListHost)
-        body.addView(list, ui.panelLp())
-        renderCheckLine()
-        renderGogRows()
-    }
-
-    private fun renderGogRows() {
-        val host = gogListHost ?: return
-        if (store != 1) return
-        host.removeAllViews()
-        val picked = pick(GogStore.games, { it.title }, { false }, GogStore::stateOf)
-        val all = picked.rows
-        if (all.isEmpty()) {
-            host.addView(ui.body(emptyText(GogStore.archRunning), Ui.MUTED, 13f).apply { setPadding(0, dp(14), 0, dp(4)) })
-            listFooter(host, picked.hidden)
-            return
-        }
-        val installDir = DmgInstallUi.defaultInstallDir(activity)
-        val installed = installedRecs("gog", GogStore.games.filter { GogStore.stateOf(it) != null }.map { it.id to StoreJob.folderFor(installDir, it.title, "GOG ${it.id}").absolutePath })
-        for ((g, state) in all.take(MAX_ROWS)) {
-            host.addView(ui.divider(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(10) })
-            host.addView(row("gog", g.id, g.title, "", listOfNotNull(g.pictureUrl),
-                StoreJob.folderFor(installDir, g.title, "GOG ${g.id}"), installed,
-                marks = marksOf(state, "GOG", GogStore.wrapperOf(g), GogStore.notesOf(g), GogStore.archRunning), greyed = StoreListing.hopeless(state),
-                manage = { repairGog(g) }, manageIcon = Icon.REFRESH,
-                manageText = str(R.string.installed_check_and_repair_the_files)) { askInstallGog(g, null) })
-        }
-        moreRows(host, all.size)
-        listFooter(host, picked.hidden)
-    }
-
-    // ---------------------------------------------------------------- Epic Games
-
-    private var epicListHost: LinearLayout? = null
-
-    private fun renderEpic() {
-        EpicStore.error?.let { body.addView(errorCard(it, "Epic Games") { EpicStore.recentLog() }, ui.panelLp()) }
-        if (EpicStore.auth != EpicStore.Auth.WEB) epicWeb?.let { runCatching { it.destroy() }; epicWeb = null }
-        when (EpicStore.auth) {
-            EpicStore.Auth.SIGNED_OUT -> {
-                val p = ui.panel()
-                p.addView(ui.header("", str(R.string.sign_in_to_epic_games)))
-                p.addView(ui.body(str(R.string.epic_s_own_sign_in_page)))
-                p.addView(ui.primary(str(R.string.sign_in_2)) { EpicStore.beginWeb() }, full(14))
-                body.addView(p, ui.panelLp())
-            }
-            EpicStore.Auth.WEB -> renderEpicWeb()
-            EpicStore.Auth.BUSY -> {
-                val p = ui.panel()
-                p.addView(ui.header("", str(R.string.sign_in_to_epic_games)))
-                p.addView(ui.body(str(R.string.finishing_the_sign_in), Ui.TEXT, 14f))
-                body.addView(p, ui.panelLp())
-            }
-            EpicStore.Auth.SIGNED_IN -> renderEpicLibrary()
-        }
-    }
-
-    /**
-     * Epic's sign-in page inside the tab. After the sign-in it goes to an address whose text is a small JSON object with
-     * a one-time code: the text is read there (the code is in no address).
-     */
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun renderEpicWeb() {
-        val p = ui.panel()
-        p.addView(ui.header("", str(R.string.sign_in_to_epic_games)))
-        val web = epicWeb ?: android.webkit.WebView(activity).apply {
-            settings.javaScriptEnabled = true  // Epic's page does not work without it
-            settings.domStorageEnabled = true
-            var taken = false
-            var empty = 0
-            webViewClient = object : android.webkit.WebViewClient() {
-                override fun onPageFinished(view: android.webkit.WebView, url: String?) {
-                    if (taken || !EpicSession.isRedirect(url)) return
-                    view.evaluateJavascript("document.body ? document.body.innerText : ''") { text ->
-                        val code = EpicSession.codeFromPage(text ?: "")
-                        if (code != null && !taken) {
-                            taken = true
-                            EpicStore.finishSignIn(activity, code)
-                        } else if (code == null && ++empty <= 3) {
-                            // Not signed in yet (the redirect without a session): back to the sign-in page.
-                            StoreLog.i("MLR_EPIC", "sign-in: the redirect page holds no code yet; showing the sign-in page again")
-                            view.loadUrl(EpicSession.AUTH_URL)
-                        }
-                    }
-                }
-            }
-            setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
-            loadUrl(EpicSession.AUTH_URL)
-            epicWeb = this
-        }
-        (web.parent as? ViewGroup)?.removeView(web)
-        p.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (ui.landscape) 300 else 540)))
-        p.addView(ui.ghost(str(R.string.cancel), Ui.MUTED) { EpicStore.cancelSignIn() }, full(12))
-        body.addView(p, ui.panelLp())
-    }
-
-    private fun renderEpicLibrary() {
-        if (EpicStore.updatedAt == 0L) {
-            if (!EpicStore.refreshing && EpicStore.error == null) EpicStore.refresh(activity)
-            val wait = ui.panel()
-            wait.addView(ui.body(if (EpicStore.refreshing) str(R.string.reading_the_list_of_your_games_3)
-                else str(R.string.the_list_has_not_been_read), Ui.TEXT, 14f))
-            body.addView(wait, ui.panelLp())
-            return
-        }
-        val list = ui.panel()
-        list.addView(ui.input(query, mono = false).apply {
-            hint = str(R.string.search_by_name)
-            setHintTextColor(Ui.DIM)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    val q = s?.toString() ?: ""
-                    if (q != query) { query = q; renderEpicRows() }
-                }
-            })
-        })
-        checkHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(checkHost)
-        epicListHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(epicListHost)
-        body.addView(list, ui.panelLp())
-        renderCheckLine()
-        renderEpicRows()
-    }
-
-    private fun renderEpicRows() {
-        val host = epicListHost ?: return
-        if (store != 2) return
-        host.removeAllViews()
-        val picked = pick(EpicStore.games, { it.title }, { false }, EpicStore::stateOf)
-        val all = picked.rows
-        if (all.isEmpty()) {
-            host.addView(ui.body(emptyText(EpicStore.archRunning), Ui.MUTED, 13f).apply { setPadding(0, dp(14), 0, dp(4)) })
-            listFooter(host, picked.hidden)
-            return
-        }
-        val installDir = DmgInstallUi.defaultInstallDir(activity)
-        val installed = installedRecs("epic", EpicStore.games.map { it.appName to StoreJob.folderFor(installDir, it.title, "Epic ${it.appName}").absolutePath })
-        for ((g, state) in all.take(MAX_ROWS)) {
-            host.addView(ui.divider(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(10) })
-            host.addView(row("epic", g.appName, g.title, "", g.pictureUrls,
-                StoreJob.folderFor(installDir, g.title, "Epic ${g.appName}"), installed,
-                marks = marksOf(state, "Epic Games", EpicStore.wrapperOf(g), epicNotes(EpicStore.notesOf(g)), EpicStore.archRunning), greyed = StoreListing.hopeless(state)) { askInstallEpic(g, null) })
-        }
-        moreRows(host, all.size)
-        listFooter(host, picked.hidden)
     }
 
     /** Games of Epic's store carry its library as a rule and are given their sign-in here: nothing to warn of. */
@@ -1197,16 +963,20 @@ class StoreTab(
             }
         }, waitForWifi = {
             StoreJob.enqueueWaiting(activity, "epic", game.appName, game.title, StoreJob.destFor(activity, "epic", game.appName, parent, game.title, "Epic ${game.appName}"))
-            renderEpicRows()
+            renderRows()
         })
     }
 
     companion object {
+        const val STEAM = 0
+        const val GOG = 1
+        const val EPIC = 2
+        /** The order of the ring, from the left to the right. */
+        private val RING = listOf(STEAM, EPIC, GOG)
+        /** The store on the page; a rotation keeps it. */
+        private var store = STEAM
         /** The background check of the games' processors was started in this run of the app. */
         private var checkStarted = false
-        const val MAX_ROWS = 150
-        // The stores' small pictures are 231x87.
-        const val ART_W = 85
-        const val ART_H = 32
+        private const val ROWS_AT_ONCE = 30
     }
 }

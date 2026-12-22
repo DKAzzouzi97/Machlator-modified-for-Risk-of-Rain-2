@@ -47,6 +47,13 @@ fun downloadControlTests() {
     eq("cross queued", DownloadControl.cross(Phase.QUEUED, false), DownloadControl.Cross.DISCARD_NOW)
     eq("cross twice", DownloadControl.cross(Phase.RUNNING, true), DownloadControl.Cross.NONE)
     // The worker ends.
+    val queue = listOf("run", "a", "paused", "b", "c")
+    val waits = { s: String -> s.length == 1 }
+    eq("sooner: past what does not wait", DownloadControl.sooner(queue, "b", waits), listOf("run", "b", "paused", "a", "c"))
+    eq("sooner: one place at a time", DownloadControl.sooner(queue, "c", waits), listOf("run", "a", "paused", "c", "b"))
+    eq("sooner: the first stays", DownloadControl.sooner(queue, "a", waits), queue)
+    eq("sooner: not one that does not wait", DownloadControl.sooner(queue, "paused", waits), queue)
+    eq("sooner: not one that has gone", DownloadControl.sooner(queue, "z", waits), queue)
     eq("ended, cancelled", DownloadControl.afterWorker(installed = false, discarding = true), DownloadControl.After.DISCARD)
     eq("ended, paused", DownloadControl.afterWorker(false, false), DownloadControl.After.KEEP)
     eq("ended installed, cancel too late", DownloadControl.afterWorker(true, true), DownloadControl.After.INSTALLED)

@@ -2,7 +2,7 @@
 """PC test of the in-game overlay's model: sections, restart marks, quick actions, its settings' keys, the swipe.
 
 Compiles the overlay's Android-free sources (OverlayModel.kt: what the panel behind the gear holds and how it behaves,
-as data; MtlfxUpscaler.kt and MetalFxProbe.kt: the choices of the game's MetalFX upscaler and when they are offered) with
+as data; HudPlace.kt: where the HUD stands; MtlfxUpscaler.kt and MetalFxProbe.kt: the choices of the game's MetalFX upscaler and when they are offered) with
 tests/test_overlay/OverlayTest.kt and runs them on this machine's JVM. Run it after any change of those files. Whether the whole app still compiles is checked by tests/test_controls/run_controls_test.py --compile-app.
 
 Usage: python tests/test_overlay/run_overlay_test.py
@@ -22,7 +22,7 @@ import toolchain  # noqa: E402
 
 WORK = ROOT / "work" / "test_overlay"
 KT = ROOT / "android-app" / "src" / "main" / "kotlin" / "com" / "K1rAQu" / "Machlator"
-SOURCES = [KT / "OverlayModel.kt", KT / "MtlfxUpscaler.kt", KT / "MetalFxProbe.kt", KT / "GameProfiles.kt",
+SOURCES = [KT / "OverlayModel.kt", KT / "HudPlace.kt", KT / "MtlfxUpscaler.kt", KT / "MetalFxProbe.kt", KT / "GameProfiles.kt",
            Path(__file__).resolve().parent / "OverlayTest.kt"]
 
 

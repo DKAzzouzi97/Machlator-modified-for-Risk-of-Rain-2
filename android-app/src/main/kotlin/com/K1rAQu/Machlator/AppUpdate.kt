@@ -20,7 +20,7 @@ import java.net.URL
  * (releases only, or test builds too: GitHub's pre-releases), downloads its APK, checks it (GitHub's SHA-256, this
  * app's package name and signing key, a newer version) and hands it to Android's package installer, which asks the
  * player. Nothing is downloaded or installed without a tap; the only request made without one is the check when the
- * settings are opened, at most once an hour.
+ * launcher or its settings are opened, at most once an hour (the first of the two can be switched off).
  */
 object AppUpdate {
     private const val TAG = "MLR_Update"
@@ -30,6 +30,11 @@ object AppUpdate {
     const val RELEASES_PAGE = "https://github.com/${AppRelease.REPO}/releases"
     private const val STALE_MS = 3600_000L
     private const val KEY_TEST_BUILDS = "update_test_builds"
+
+    private const val KEY_AT_START = "update_check_at_start"
+    private const val KEY_LATER = "update_later"
+    private const val KEY_HELD = "update_held_downloads"
+    private const val KEY_HELD_IMAGE = "update_held_image"
 
     enum class State { IDLE, CHECKING, DOWNLOADING, VERIFYING, INSTALLING }
 
@@ -50,6 +55,61 @@ object AppUpdate {
     val ready: Boolean get() = apk != null
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Whether opening the launcher asks GitHub for a newer version and offers it. On by default. */
+    fun checksAtStart(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_AT_START, true)
+    fun setChecksAtStart(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_AT_START, on).apply()
+
+    /** The version offered in this run of the app. */
+    @Volatile var offered: String? = null
+
+    /** "Later": [version] is not offered at the start again; the settings and their dot still name it. */
+    fun putOff(ctx: Context, version: String) = prefs(ctx).edit().putString(KEY_LATER, version).apply()
+
+    /** Whether the newest version is to be offered now: known, newer, not offered yet and not put off. */
+    fun toOffer(ctx: Context): Boolean {
+        val r = latest ?: return false
+        return state == State.IDLE && supported(ctx) && available(ctx) && checksAtStart(ctx) && offered != r.version &&
+            prefs(ctx).getString(KEY_LATER, "") != r.version
+    }
+
+    /**
+     * The installation ends this app: what is being downloaded or unpacked is stopped and remembered, for
+     * [heldDownloads] to go on with when the launcher is there again (updated, or because the player said no).
+     */
+    fun holdDownloads(ctx: Context) {
+        // With what an earlier try stopped, when "Install" is pressed again before that has gone on.
+        val before = prefs(ctx)
+        val keys = StoreJob.goingOn() + before.getStringSet(KEY_HELD, null).orEmpty()
+        val image = DmgInstallJob.running && !DmgInstallJob.pausing || before.getBoolean(KEY_HELD_IMAGE, false)
+        prefs(ctx).edit().putStringSet(KEY_HELD, keys).putBoolean(KEY_HELD_IMAGE, image).commit()  // before the app is ended
+        if (keys.isEmpty() && !image) return
+        Log.i(TAG, "held for the update: ${keys.size} downloads${if (image) ", an installation from an image" else ""}")
+        StoreJob.pauseAll(ctx, str(R.string.paused_for_the_update))
+        if (DmgInstallJob.running && !DmgInstallJob.pausing) DmgInstallJob.requestPause()
+    }
+
+    /**
+     * Android was asked to install and has not said how it ended. The launcher may be on the screen again meanwhile (the
+     * question is answered and the installation at work, which ends this app within seconds): nothing goes on yet.
+     */
+    @Volatile var asking = false; private set
+    /** The installer's session of the last try; its answers are the ones that count. 0 = none in this process. */
+    @Volatile private var session = 0
+
+    /** No answer came although the launcher has been back for a while: as if the player had said no. */
+    fun noAnswer() { asking = false }
+
+    /** What [holdDownloads] stopped, once: the downloads, and whether an installation from an image was among it. Null = nothing. */
+    fun heldDownloads(ctx: Context): Pair<Set<String>, Boolean>? {
+        if (state == State.INSTALLING || asking) return null
+        val p = prefs(ctx)
+        val keys = p.getStringSet(KEY_HELD, null)?.toSet().orEmpty()
+        val image = p.getBoolean(KEY_HELD_IMAGE, false)
+        if (keys.isEmpty() && !image) return null
+        p.edit().remove(KEY_HELD).remove(KEY_HELD_IMAGE).apply()
+        return keys to image
+    }
 
     /** Whether test builds (GitHub's pre-releases) are offered too. Off by default. */
     fun testBuilds(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_TEST_BUILDS, false)
@@ -109,6 +169,8 @@ object AppUpdate {
             try {
                 block()
                 ok = true
+            } catch (e: Stopped) {
+                Log.i(TAG, "$what: stopped by the player")
             } catch (e: Throwable) {
                 Log.w(TAG, "$what: $e")
                 error = if (e is java.net.UnknownHostException) str(R.string.no_connection_to_github)
@@ -127,7 +189,7 @@ object AppUpdate {
         return c
     }
 
-    /** The check made by opening the settings: not again within an hour of the last answer. */
+    /** The check made by opening the launcher ([checksAtStart]) or the settings: not again within an hour of the last answer. */
     fun checkIfStale(ctx: Context) {
         if (!supported(ctx) || (checkedAt != 0L && SystemClock.elapsedRealtime() - checkedAt < STALE_MS)) return
         check(ctx)
@@ -174,11 +236,18 @@ object AppUpdate {
         }
     }
 
+    private class Stopped : Exception()
+    @Volatile private var stop = false
+
+    /** Gives the download up; it ends at its next piece. */
+    fun cancel() { stop = true }
+
     /** Downloads and checks the latest release; [then] runs (on the worker) when the APK is ready to be installed. */
     fun download(ctx: Context, then: () -> Unit) {
         val app = ctx.applicationContext
         val r = latest ?: return
         share = 0f
+        stop = false
         work(State.DOWNLOADING, "download", after = then) {
             val d = dir(app)
             d.deleteRecursively()
@@ -195,6 +264,7 @@ object AppUpdate {
                             var told = 0L
                             while (true) {
                                 val n = input.read(buf)
+                                if (stop) throw Stopped()
                                 if (n < 0) break
                                 out.write(buf, 0, n)
                                 done += n
@@ -248,12 +318,14 @@ object AppUpdate {
         Thread({
             try {
                 val pi = app.packageManager.packageInstaller
-                // Sessions of earlier tries that the player left unanswered.
+                // Sessions of earlier tries that the player left unanswered; that they end is no answer to this one.
+                session = -1
                 for (s in pi.mySessions) runCatching { pi.abandonSession(s.sessionId) }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)
                 params.setSize(f.length())
                 val id = pi.createSession(params)
+                session = id
                 pi.openSession(id).use { s ->
                     s.openWrite("machlator.apk", 0, f.length()).use { out ->
                         f.inputStream().use { it.copyTo(out) }
@@ -276,11 +348,13 @@ object AppUpdate {
     fun onInstaller(ctx: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         Log.i(TAG, "installer: status $status, ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+        if (session != 0 && intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, session) != session) return
+        asking = false
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                if (ask != null) runCatching { ctx.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                if (ask != null) runCatching { ctx.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); asking = true }
                     .onFailure { error = it.message ?: it.toString() }
             }
             PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> {}  // the player said no: the button stays

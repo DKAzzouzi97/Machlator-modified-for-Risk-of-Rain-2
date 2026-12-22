@@ -115,6 +115,7 @@ class PlayConfirm(
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(460)), ViewGroup.LayoutParams.WRAP_CONTENT)
                 setGravity(Gravity.CENTER)
+                PadNav.watch(this, activity)
             }
             setCanceledOnTouchOutside(true)  // outside and Back = Cancel
             show()

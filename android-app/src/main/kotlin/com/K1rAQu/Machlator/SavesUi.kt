@@ -45,16 +45,19 @@ class SavesUi(
         return SaveArchive.Info(game.bundleId, game.name, game.version, app)
     }
 
-    fun build(number: String): LinearLayout {
-        val panel = ui.panel(Ui.ACCENT2)
-        panel.addView(ui.header(number, str(R.string.saves), "SAVE"))
-        info = ui.body(str(R.string.counting_3), Ui.MUTED, 11.5f)
+    fun build(): LinearLayout {
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            val d = activity.resources.displayMetrics.density
+            setPadding(0, (8 * d).toInt(), 0, (14 * d).toInt())
+        }
+        info = ui.body(str(R.string.counting_3), Ui.TEXT, 15f)
         panel.addView(info)
         panel.addView(ui.row(
             ui.ghost(str(R.string.export_saves), Ui.ACCENT) { startExport() },
             ui.ghost(str(R.string.import_saves), Ui.ACCENT) { startImport() },
         ))
-        panel.addView(ui.body(str(R.string.the_saves_and_the_game_s), Ui.DIM, 11f))
+        panel.addView(ui.body(str(R.string.the_saves_and_the_game_s), Ui.MUTED, 13f))
         refresh()
         return panel
     }

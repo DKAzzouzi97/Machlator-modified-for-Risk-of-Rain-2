@@ -69,8 +69,6 @@ object StoreJob {
         val share: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
     }
     @Volatile var cleanups: List<Cleanup> = emptyList(); private set
-    /** What the player should read after a download ended (installed, or installed with a remark). */
-    @Volatile var notice: String? = null
 
     /** Called on any thread: [onChange] when the set of downloads or a state changed, [onProgress] when only numbers did. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -167,7 +165,6 @@ object StoreJob {
             save(app)
             markDest(app, job)
         }
-        notice = null
         onChange?.invoke()
         pump(app)
         DownloadService.sync(app)
@@ -252,6 +249,15 @@ object StoreJob {
         onChange?.invoke()
     }
 
+    /** One that waits its turn changes places with the one before it. */
+    fun sooner(ctx: Context, job: Job) {
+        synchronized(this) {
+            jobs = DownloadControl.sooner(jobs, job) { it.state == State.QUEUED }
+            save(ctx.applicationContext)
+        }
+        onChange?.invoke()
+    }
+
     /** Pauses everything that is at work or waits, with [why] shown beside each (the system's doing, not the player's). */
     fun pauseAll(ctx: Context, why: String?) {
         for (j in jobs) if (j.state == State.RUNNING || j.state == State.PREPARING || j.state == State.QUEUED) {
@@ -270,6 +276,15 @@ object StoreJob {
             j.pauseNote = str(R.string.paused_while_a_game_runs_continues)
             pause(ctx, j)
         }
+    }
+
+    /** The downloads that go on by themselves now or later (at work, in the queue, waiting for Wi-Fi or the servers), as "store_id". */
+    fun goingOn(): Set<String> = jobs.filter { j -> !j.discarding && (j.state == State.RUNNING || j.state == State.PREPARING || j.state == State.QUEUED ||
+        j.state == State.PAUSED && (j.waitWifi || j.retryAt != 0L || j.afterGame)) }.mapTo(HashSet()) { "${it.store}_${it.id}" }
+
+    /** Lets the downloads named in [keys] ([goingOn]) go on, if they are paused. */
+    fun resumeOnly(ctx: Context, keys: Set<String>) {
+        for (j in jobs) if ("${j.store}_${j.id}" in keys) resumeWhenStopped(ctx, j)
     }
 
     /** The player is back in the launcher and no game runs: what [pauseForGame] paused goes on. */
@@ -301,7 +316,7 @@ object StoreJob {
         val folders = job.plan?.folders ?: kept?.second.orEmpty()
         if (delete && which != null && which.isEmpty() && job.done > 0 && File(job.dest).exists()) {
             log("download: ${job.dest} was there before the download and what the download put there is not known: nothing deleted")
-            notice = str(R.string.the_folder_was_there_before_the, job.name, job.dest)
+            Finished.add(Finished.Item(job.name, null, str(R.string.the_folder_was_there_before_the, job.name, job.dest), ok = false))
         }
         journalDir(app, job.store, job.id).deleteRecursively()
         job.discarding = false
@@ -598,18 +613,22 @@ object StoreJob {
                     // Named as the store names it ("Doki Doki Literature Club Plus!", not the bundle's "DDLC").
                     // Each bundle stays, also two with one bundle id (The Long Dark and its Episode 5 build): up to 0.3.58
                     // the second took the first one's tile (issue 13).
-                    for (b in found) GameLibrary.add(app, b, job.store, plan.dest.absolutePath, if (found.size == 1) job.name else "",
-                        storeAppId = job.id, beside = found.map { it.appDir })
+                    val added = found.map { b -> GameLibrary.add(app, b, job.store, plan.dest.absolutePath, if (found.size == 1) job.name else "",
+                        storeAppId = job.id, beside = found.map { it.appDir }) }
+                    GameSizes.forget(app, added.map { it.id })
                     GameLibrary.applyStoreTitles(app)
                     // What a game started with Steam is told about its add-ons (GameActivity.setSteamEnv).
                     if (job.store == "steam") runCatching { SteamStore.noteInstalledAddOns(app, job.id, plan.addOnIds) }
                         .onFailure { log("download: the add-ons of ${job.id} were not kept: $it") }
                     log("download: done, ${found.size} bundle(s) added to the library from ${plan.dest}")
-                    notice = if (found.isEmpty()) str(R.string.downloaded_but_no_app_was_found, plan.name, plan.dest)
-                    else str(R.string.is_installed_and_added_to_games, plan.name)
                     // The download went round entries the drive refused (StoreDownload.remake): the game is whole, but
                     // the drive is not, and the player should know before more is lost on it.
-                    if (down.setAside > 0) notice += str(R.string.the_drive_refused_to_open_the, filesText(down.setAside), StoreDownload.ASIDE_DIR)
+                    Finished.add(Finished.Item(plan.name, added.firstOrNull()?.id, when {
+                        found.isEmpty() -> str(R.string.downloaded_but_no_app_was_found, plan.name, plan.dest)
+                        down.setAside > 0 -> str(R.string.is_installed_and_added_to_games, plan.name) +
+                            str(R.string.the_drive_refused_to_open_the, filesText(down.setAside), StoreDownload.ASIDE_DIR)
+                        else -> ""
+                    }, ok = found.isNotEmpty()))
                     // Its own record goes, and any other record of the same folder with it.
                     synchronized(this) { jobs = jobs.filter { it !== job && it.dest != job.dest } }
                     journalDir(app, job.store, job.id).deleteRecursively()

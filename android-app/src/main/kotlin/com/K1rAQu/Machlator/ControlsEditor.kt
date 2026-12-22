@@ -112,7 +112,11 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
     }
     private val card = ScrollView(activity).apply {
         isVerticalScrollBarEnabled = false
-        setBackgroundColor(Ui.alpha(Ui.BG, 0xF4))
+        background = RoundDrawable(Ui.alpha(Ui.BG, 0xF6), Ui.LINE, dpf(1f), dpf(26f))
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) = outline.setRoundRect(0, 0, view.width, view.height, dpf(26f))
+        }
+        clipToOutline = true
         isClickable = true
         visibility = View.GONE
         addView(cardContent)
@@ -148,7 +152,7 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
     private fun cardParams(side: Int): FrameLayout.LayoutParams {
         val screenW = longSidePx()
         return FrameLayout.LayoutParams(minOf(dp(400), (screenW * 0.46f).toInt()).coerceAtLeast(dp(260)),
-            FrameLayout.LayoutParams.MATCH_PARENT, side)
+            FrameLayout.LayoutParams.MATCH_PARENT, side).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) }
     }
 
     private fun flip() {
@@ -281,9 +285,16 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
     // ---------------------------------------------------------------- card
 
     private fun openCard(side: Int) {
-        card.layoutParams = cardParams(side)
+        val lp = cardParams(side)
+        val from = lp.width.toFloat() * if (side == Gravity.START) -1f else 1f
+        val moves = card.visibility != View.VISIBLE || (card.layoutParams as FrameLayout.LayoutParams).gravity != side
+        card.layoutParams = lp
         card.visibility = View.VISIBLE
         bar.visibility = View.GONE
+        if (!moves) return
+        card.animate().cancel()
+        card.translationX = from
+        card.animate().translationX(0f).setDuration(Motion.PAGE_MS).setInterpolator(Motion.EASE).start()
     }
 
     private fun closeCard() {
@@ -662,9 +673,8 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
                 onText(edit) { name = it }
                 c.addView(edit)
             }
-            c.addView(ui.label(str(R.string.what_it_sends), top = 12))
             val types = listOf(ControlAction.Type.KEY, ControlAction.Type.MOUSE, ControlAction.Type.PAD, ControlAction.Type.WHEEL_UP, ControlAction.Type.WHEEL_DOWN)
-            c.addView(ui.segmented(listOf(str(R.string.key_2), str(R.string.mouse), str(R.string.gamepad), str(R.string.wheel), str(R.string.wheel_2)),
+            c.addView(ui.choice(str(R.string.what_it_sends), "", listOf(str(R.string.key_2), str(R.string.mouse), str(R.string.gamepad), str(R.string.wheel), str(R.string.wheel_2)),
                 types.indexOf(pickType).coerceAtLeast(0)) { i ->
                 pickType = types[i]
                 card.post { build() }
@@ -726,8 +736,7 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
                 else -> buttonBinds
             }
             if (binds.isNotEmpty()) {
-                c.addView(ui.label(if (isTouchpad) str(R.string.the_swipe_turns_the_camera_with) else str(R.string.action), top = 12))
-                c.addView(ui.select(binds.map { bindName(it) }, binds.indexOf(el.bind).coerceAtLeast(0)) { i ->
+                c.addView(ui.choice(if (isTouchpad) str(R.string.the_swipe_turns_the_camera_with) else str(R.string.action), "", binds.map { bindName(it) }, binds.indexOf(el.bind).coerceAtLeast(0)) { i ->
                     changeAndRebuild(el) { rebind(el, binds[i], defaultCodes(binds[i], el)) }
                 }.first)
             }
@@ -741,8 +750,7 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
                     }.first)
                 }
                 ControlElement.Bind.MOUSE_BUTTON -> {
-                    c.addView(ui.label(str(R.string.button)))
-                    c.addView(ui.segmented(listOf(0, 1, 2).map { ControlTemplates.mouseButtonName(it) },
+                    c.addView(ui.choice(str(R.string.button), "", listOf(0, 1, 2).map { ControlTemplates.mouseButtonName(it) },
                         (el.codes.firstOrNull() ?: 0).coerceIn(0, 2)) { i ->
                         change { rebind(el, el.bind, intArrayOf(i)) }
                         syncLabel()
@@ -765,9 +773,8 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
                             changeAndRebuild(el) { rebind(el, el.bind, intArrayOf(MacKeys.UP, MacKeys.DOWN, MacKeys.LEFT, MacKeys.RIGHT)) }
                         },
                     ))
-                    c.addView(ui.label(str(R.string.your_own_keys_pick_a_direction)))
                     val arrows = listOf("↑", "↓", "←", "→")
-                    c.addView(ui.segmented(arrows.mapIndexed { i, a -> "$a ${MacKeys.name(codes[i])}" }, stickDirection) { i ->
+                    c.addView(ui.choice(str(R.string.stick_direction), str(R.string.stick_direction_note), arrows.mapIndexed { i, a -> "$a ${MacKeys.name(codes[i])}" }, stickDirection) { i ->
                         stickDirection = i
                         card.post { if (cardElement === el) openEdit(el, keepScroll = true) }
                     }.first)
@@ -786,19 +793,18 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
             val holds = el.bind == ControlElement.Bind.KEY || el.bind == ControlElement.Bind.MOUSE_BUTTON ||
                 el.bind == ControlElement.Bind.PAD_BUTTON || (el.bind == ControlElement.Bind.MACRO && el.chord)
             if (isButton && (holds || el.bind == ControlElement.Bind.LAYER)) {
-                c.addView(section(str(R.string.how_it_is_pressed)))
                 val modes = if (el.bind == ControlElement.Bind.LAYER) listOf(ControlElement.Press.HOLD, ControlElement.Press.TOGGLE)
                 else listOf(ControlElement.Press.HOLD, ControlElement.Press.TOGGLE, ControlElement.Press.TURBO)
                 val names = mapOf(ControlElement.Press.HOLD to str(R.string.hold), ControlElement.Press.TOGGLE to str(R.string.toggle),
                     ControlElement.Press.TURBO to str(R.string.turbo))
-                c.addView(ui.segmented(modes.map { names[it] ?: "" }, modes.indexOf(el.press).coerceAtLeast(0)) { i ->
-                    changeAndRebuild(el) { el.press = modes[i] }
-                }.first, ui.full(c, 8))
-                c.addView(ui.body(when (el.press) {
+                val how = when (el.press) {
                     ControlElement.Press.HOLD -> str(R.string.held_while_the_finger_is_on)
                     ControlElement.Press.TOGGLE -> str(R.string.a_tap_presses_and_holds_it)
                     ControlElement.Press.TURBO -> str(R.string.pressed_again_and_again_while_the)
-                }, Ui.DIM, 12f))
+                }
+                c.addView(ui.choice(str(R.string.how_it_is_pressed), how, modes.map { names[it] ?: "" }, modes.indexOf(el.press).coerceAtLeast(0)) { i ->
+                    changeAndRebuild(el) { el.press = modes[i] }
+                }.first, ui.full(c, 6))
                 if (el.press == ControlElement.Press.TURBO) {
                     c.addView(ui.slider(str(R.string.presses_per_second), 2, 30, el.turboHz, { "$it" },
                         onChange = { v -> change("turbo") { el.turboHz = v } }).first)
@@ -810,8 +816,7 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
                     el.aim) { on -> changeAndRebuild(el) { el.aim = on } }.first)
                 if (el.aim) {
                     val looks = listOf(ControlElement.Look.AUTO, ControlElement.Look.MOUSE, ControlElement.Look.STICK_RIGHT)
-                    c.addView(ui.label(str(R.string.the_camera_turns_with)))
-                    c.addView(ui.segmented(listOf(str(R.string.auto), str(R.string.mouse), str(R.string.right_stick)),
+                    c.addView(ui.choice(str(R.string.the_camera_turns_with), "", listOf(str(R.string.auto), str(R.string.mouse), str(R.string.right_stick)),
                         looks.indexOf(el.aimTo).coerceAtLeast(0)) { i -> change { el.aimTo = looks[i] } }.first)
                     buildLook(c, el)
                 }
@@ -850,10 +855,8 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
                     onChange = { v -> change("dead") { el.dead = v } }, step = 2).first)
                 if (el.bind != ControlElement.Bind.KEYS_STICK) {
                     val curves = listOf(100, 150, 200)
-                    c.addView(ui.label(str(R.string.response)))
-                    c.addView(ui.segmented(listOf(str(R.string.linear), str(R.string.smooth), str(R.string.precise)),
+                    c.addView(ui.choice(str(R.string.response), str(R.string.smooth_and_precise_make_small_moves), listOf(str(R.string.linear), str(R.string.smooth), str(R.string.precise)),
                         curves.indexOfFirst { it >= el.curve }.coerceAtLeast(0)) { i -> change { el.curve = curves[i] } }.first)
-                    c.addView(ui.body(str(R.string.smooth_and_precise_make_small_moves), Ui.DIM, 12f))
                 }
                 c.addView(actionRow(str(R.string.held_at_the_edge_run_stick), el.edge,
                     onChoose = {
@@ -890,9 +893,8 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
 
         // ---- look ----
         if (isButton || isWheel) {
-            c.addView(ui.label(str(R.string.shape)))
             val shapes = listOf(ControlElement.Shape.CIRCLE, ControlElement.Shape.ROUNDED, ControlElement.Shape.SQUARE, ControlElement.Shape.PILL)
-            c.addView(ui.segmented(listOf(str(R.string.circle), str(R.string.rounded), str(R.string.square), str(R.string.pill)),
+            c.addView(ui.choice(str(R.string.shape), "", listOf(str(R.string.circle), str(R.string.rounded), str(R.string.square), str(R.string.pill)),
                 shapes.indexOf(el.shape).coerceAtLeast(0)) { i ->
                 changeAndRebuild(el) { el.shape = shapes[i] }
             }.first)
@@ -943,11 +945,9 @@ class ControlsEditor(private val activity: Activity, private val onDone: () -> U
 
         // ---- when it is shown ----
         if (!el.isService && isKbm) {
-            c.addView(ui.label(str(R.string.when_it_is_shown)))
             val modes = listOf(ControlElement.Mode.GAME, ControlElement.Mode.MENU, ControlElement.Mode.BOTH)
-            c.addView(ui.segmented(listOf(str(R.string.in_game), str(R.string.in_menus), str(R.string.always)),
+            c.addView(ui.choice(str(R.string.when_it_is_shown), str(R.string.in_game_while_the_game_holds), listOf(str(R.string.in_game), str(R.string.in_menus), str(R.string.always)),
                 modes.indexOf(el.mode).coerceAtLeast(0)) { i -> change { el.mode = modes[i] } }.first)
-            c.addView(ui.body(str(R.string.in_game_while_the_game_holds), Ui.DIM, 12f))
         }
         if (!el.isFixed) {
             c.addView(ui.row(
@@ -1107,16 +1107,14 @@ class ControlProfilesBlock(
         val all = profiles()
         val cur = all.selected
         root.removeAllViews()
-        root.addView(ui.label(str(R.string.layout_2), top = 4))
-        root.addView(ui.select(all.profiles.map { p -> if (all.isBuiltIn(p)) p.name else "${p.name} · ${typeName(p.type)}" },
+        root.addView(ui.choice(str(R.string.layout_2), if (cur.type == ControlProfile.Type.KBM)
+            str(R.string.touches_act_as_keyboard_and_mouse)
+        else str(R.string.the_game_sees_a_connected_controller), all.profiles.map { p -> if (all.isBuiltIn(p)) p.name else "${p.name} · ${typeName(p.type)}" },
             all.profiles.indexOf(cur)) { i ->
             all.select(all.profiles[i].id)
             form = FORM_NONE
             commit()
         }.first)
-        root.addView(ui.body(if (cur.type == ControlProfile.Type.KBM)
-            str(R.string.touches_act_as_keyboard_and_mouse)
-        else str(R.string.the_game_sees_a_connected_controller), Ui.MUTED, 12f))
 
         when (form) {
             FORM_ADD -> buildAdd(all, cur)
@@ -1209,13 +1207,18 @@ class ControlProfilesBlock(
     // (with the gamepad kind preselected they were not to be found).
     private var addType = ControlProfile.Type.KBM
     private var addTemplate = 0
+    private var addName = ""
 
     private fun buildAdd(all: ControlProfiles, cur: ControlProfile) {
         root.addView(ui.divider())
         root.addView(ui.label(str(R.string.new_layout), Ui.TEXT, 14f, top = 2))
-        val name = ui.input("", mono = false).apply { hint = str(R.string.name) }
+        val name = ui.input(addName, mono = false).apply { hint = str(R.string.name) }
+        name.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { addName = s?.toString() ?: "" }
+        })
         root.addView(name)
-        root.addView(ui.label(str(R.string.kind)))
         val types = listOf(ControlProfile.Type.GAMEPAD, ControlProfile.Type.KBM)
         // What a layout of the chosen kind can start from: (label, template id; "" = a copy of the current layout).
         fun templates(): List<Pair<String, String>> {
@@ -1225,18 +1228,13 @@ class ControlProfilesBlock(
             list += str(R.string.empty_only_the_service_buttons) to ControlTemplates.EMPTY
             return list
         }
-        lateinit var setTemplates: (List<String>, Int) -> Unit
-        root.addView(ui.segmented(listOf(str(R.string.gamepad), str(R.string.keyboard_and_mouse)),
-            types.indexOf(addType)) { i ->
+        root.addView(ui.choice(str(R.string.kind), "", listOf(str(R.string.gamepad), str(R.string.keyboard_and_mouse)), types.indexOf(addType)) { i ->
             addType = types[i]
             addTemplate = 0
-            setTemplates(templates().map { it.first }, 0)
+            refresh()  // another kind starts from other templates
         }.first)
-        root.addView(ui.label(str(R.string.start_from)))
         addTemplate = addTemplate.coerceIn(0, templates().size - 1)
-        val (sel, set) = ui.select(templates().map { it.first }, addTemplate) { i -> addTemplate = i }
-        setTemplates = set
-        root.addView(sel)
+        root.addView(ui.choice(str(R.string.start_from), "", templates().map { it.first }, addTemplate) { i -> addTemplate = i }.first)
         root.addView(ui.row(
             ui.ghost(str(R.string.cancel), Ui.MUTED) {
                 form = FORM_NONE
@@ -1249,6 +1247,7 @@ class ControlProfilesBlock(
                 }
                 val p = if (template.isEmpty()) all.duplicate(cur, title) else all.add(title, addType, template)
                 all.select(p.id)
+                addName = ""
                 form = FORM_NONE
                 commit()
             },

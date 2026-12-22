@@ -270,9 +270,6 @@ object OverlayModel {
         return label.substring(0, 1) + label.substring(1).lowercase()
     }
 
-    /** The HUD's one button steps through its modes: off, compact, detailed, off again (user, 2026-12-10). */
-    fun nextHudMode(mode: Int): Int = (mode.coerceIn(0, 2) + 1) % 3
-
     /** A page this wide (dp) splits its block into two columns (a tablet's wider sheet). */
     const val TWO_COLUMNS_DP = 560
 }
@@ -361,7 +358,7 @@ object OverlayGesture {
     fun sheetWidthDp(screenDp: Int): Int =
         // A tablet (1100 dp and wider) gets a sheet that holds two columns of settings; still at most 55 % of the screen.
         if (screenDp >= 1100) minOf(760, (screenDp * 0.55f).toInt())
-        else minOf(440, (screenDp * 0.55f).toInt()).coerceAtLeast(300).coerceAtMost(screenDp)
+        else minOf(470, (screenDp * 0.55f).toInt()).coerceAtLeast(300).coerceAtMost(screenDp)
 
     /**
      * A finger moved by ([dx], [dy]) since it came down: does it start dragging the sheet shut? [dir] is the way out:
