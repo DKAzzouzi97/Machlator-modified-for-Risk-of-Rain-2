@@ -122,6 +122,7 @@
     <string name="as_they_were">Como estavam</string>
     <string name="ask_every_time">Perguntar sempre</string>
     <string name="asking_epic_for_a_one_time">Pedindo à Epic um código de login de uso único…</string>
+    <string name="asking_steam_cloud">Consultando o Steam Cloud…</string>
     <string name="aspect_ratio">Proporção da tela</string>
     <string name="at_half_the_frame_s_size">Com metade do tamanho do quadro: menos trabalho de GPU, sombras e partículas um pouco mais ásperas.</string>
     <string name="at_its_start_and_while_it">Ao iniciar e ao carregar um nível, a Unreal Engine 5 cria antecipadamente todos os pipelines gráficos da sua lista salva e todos os que seus objetos possam precisar: milhares deles, muitos nunca desenhados. Eles ocupam a memória do driver da GPU e tornam as inicializações e os carregamentos longos e pesados (memória, calor). Ligado: um pipeline é criado na primeira vez em que é desenhado: menos memória e carregamentos bem mais curtos, mas algo novo na tela pode aparecer com um instante de atraso. Tem efeito na próxima inicialização do jogo.</string>
@@ -366,6 +367,7 @@
     <string name="do_not_fit_the_free_space">%1$s não cabe no espaço livre: o jogo fica com %2$s.</string>
     <string name="do_not_keep">Não salvar</string>
     <string name="do_not_offer_this_version">Não oferecer mais esta versão</string>
+    <string name="do_not_wait">Não esperar</string>
     <string name="does_not_exist_if_the_game">%1$s não existe. Se o jogo foi movido, adicione-o novamente à biblioteca.</string>
     <string name="done">Pronto</string>
     <string name="done_2">concluído</string>
@@ -1054,8 +1056,9 @@
     <string name="on_by_default_no_man_s_3">Ativado por padrão. No Man\'s Sky com limite de tamanho de textura: o jogo pinta e comprime suas texturas na GPU, e os tamanhos acima do limite ficam de fora, então os mundos carregam com travadas mais curtas. Desmarque se naves, criaturas ou construções tiverem texturas erradas e compare.</string>
     <string name="on_by_default_opengl_errors_go">Ativado por padrão: os erros do OpenGL vão para o log. Desmarque para ver se coletá-los custa velocidade.</string>
     <string name="on_by_default_our_fast_allocator">Ativado por padrão: nosso alocador rápido para os pequenos blocos de memória do Turnip, que cria shaders e pipelines mais rapidamente. Desmarque se o jogo fechar sozinho, para comparar. Nenhum efeito no driver da Qualcomm: ele sempre usa o do próprio Android.</string>
-    <string name="on_by_default_the_game_s">Ativado por padrão: os salvamentos do Steam Cloud do jogo são sincronizados antes de iniciar com Steam, e suas alterações são enviadas quando o jogo termina. Desmarque para mantê-los como estão.</string>
+    <string name="on_by_default_the_game_s">Ativado por padrão: antes de iniciar com a Steam, os saves do jogo são comparados com o Steam Cloud e os mais novos são usados; o que o jogo mudou vai para a nuvem quando ele termina. Desmarque para não mexer neles.</string>
     <string name="on_by_default_the_graphics_chip">Ativado por padrão: o chip gráfico informa ao jogo quais objetos estão escondidos atrás de outros, para que ele não os desenhe. Desmarque para comparar se o chip gráfico trava; o jogo então desenha mais e pode ficar mais lento.</string>
+    <string name="on_by_default_the_upload">Ativado por padrão: os saves alterados vão para o Steam Cloud. A cópia da nuvem é guardada no celular antes de ser substituída. Desmarque para apenas baixar.</string>
     <string name="on_by_default_turnip_adreno_8xx">Ativado por padrão (Turnip, Adreno 8xx): os pixel shaders mantêm seus pixels auxiliares até depois da última leitura de textura. O Turnip original os encerra mais cedo e o chip gráfico se perde nas leituras seguintes (novo jogo em Resident Evil Village). Desmarque para comparar. Os shaders são compilados novamente uma vez. Nenhum efeito no driver da Qualcomm.</string>
     <string name="on_by_default_unreal_engine_4">Ativado por padrão. Unreal Engine 4 e 5: os próprios objetos gráficos do mecanismo são liberados como em um Mac, para que ele saiba quanta memória suas texturas ocupam e as mantenha nítidas. Os jogos empacotados com nxnative liberam suas texturas antigas do mesmo modo. Desmarque se um jogo começar a travar e compare.</string>
     <string name="on_screen_controls">Controles na tela</string>
@@ -1710,6 +1713,7 @@
     <string name="update_the_steam_client">Atualizar o cliente Steam</string>
     <string name="updated">" · atualizado"</string>
     <string name="updating_2">Atualizando </string>
+    <string name="uploading_your_saves_to_steam">Enviando seus saves para o Steam Cloud: %1$s de %2$s</string>
     <string name="upscaler">upscaler</string>
     <string name="upscaler_2">Upscaler</string>
     <string name="upscaler_in_the_files_never_run">upscaler (nos arquivos, nunca executado)</string>
@@ -1748,6 +1752,7 @@
     <string name="walks_to_it">Anda até lá</string>
     <string name="watches_the_small_memory_blocks_of">Observa os pequenos blocos de memória do runtime e do jogo: quando algo grava em um bloco que não é seu, o log indica o bloco e quem o criou. Mais lento e usa mais memória; para falhas que ocorrem cada vez em um lugar diferente.</string>
     <string name="weapon">Arma</string>
+    <string name="what_is_not_uploaded_yet_goes">O que ainda não foi enviado vai para a nuvem no próximo início do jogo.</string>
     <string name="what_it_sends">O que ele envia</string>
     <string name="what_sends">O que %1$s envia</string>
     <string name="what_the_game_is_told_the">O que é informado ao jogo sobre a máquina: a memória dela, e 3/8 dessa memória para a placa de vídeo. Muitos jogos dimensionam seus caches e a qualidade por isso; quanto um jogo economiza depende dele, e alguns ignoram o valor. Automático: a memória do próprio telefone. Aplicado quando o jogo inicia.</string>

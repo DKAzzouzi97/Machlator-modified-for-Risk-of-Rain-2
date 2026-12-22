@@ -1516,10 +1516,8 @@ std::atomic<void (*)(const char*)> g_relaunch_sink{nullptr};
 std::atomic<bool> g_relaunch_requested{false};  // spawn_prepare wrote <log folder>/machlator_relaunch
 
 std::atomic<void (*)()> g_game_end_hook{nullptr};
-std::string g_cloud_data_dir;  // set before the game starts: the exit hook uploads its Steam Cloud saves
 
 void on_process_end() {
-    frameworks::steam_cloud_after_game(g_cloud_data_dir);
     if (auto* hook = g_game_end_hook.load()) hook();
     game_log_copy().finish();
     gfx::vk::restore_gpu_power_signal_safe();
@@ -1531,7 +1529,9 @@ void on_process_end() {
         } else {
             MLR_LOGW(kTag, "Game ended after asking for another app, but no launcher takes the request (%s)", file.c_str());
         }
+        return;  // the app that follows syncs the saves at its start
     }
+    frameworks::steam_cloud_after_game();  // last: it may take a while, and the player may cut it short
 }
 
 // --- exec: a program of the game starts another one in its place ------------------------------------------------------
@@ -3039,8 +3039,7 @@ int run_game(const RunnerConfig& cfg) {
         gfx::vk::restore_gpu_power();
         return 0;
     }
-    // Steam Cloud saves sync before the game reads them (MACHLATOR_CLOUD_SAVES=download/sync, Steam mode only).
-    g_cloud_data_dir = cfg.data_dir;
+    // Steam Cloud saves sync before the game reads them (MACHLATOR_CLOUD_SAVES, Steam mode only).
     frameworks::steam_cloud_before_start(cfg.data_dir);
     if (!markers.no_shader_pretranslate) {
         // After the warm-up (which needs the cores) and in parallel with the game's start: every shader of the shader
@@ -3106,13 +3105,15 @@ int run_game(const RunnerConfig& cfg) {
         MLR_LOGI(kTag, "%.*s", static_cast<int>(n > 0 && s[n - 1] == '\n' ? n - 1 : n), s);
     }, false);
     // Deliberately never freed: see GameWorld above. The launcher ends the process right after this returns.
-    // A game whose main() returned normally: upload its changed Steam Cloud saves before the launcher ends the process.
-    frameworks::steam_cloud_after_game(cfg.data_dir);
     (void)world.release();
     gfx::metal::shutdown_flush();  // pipeline cache + log
     gfx::vk::restore_gpu_power();
     std::fflush(stdout);
     std::fflush(stderr);
+    // A game whose main() returned (one that calls exit() comes by on_process_end): its changed saves go to Steam Cloud,
+    // after everything a process killed meanwhile would lose.
+    if (!g_relaunch_requested.load()) frameworks::steam_cloud_after_game();
+    machlator::flush_log();
     return ret;
 }
 

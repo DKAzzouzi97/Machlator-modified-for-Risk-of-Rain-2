@@ -122,6 +122,7 @@
     <string name="as_they_were">Como estaban</string>
     <string name="ask_every_time">Preguntar siempre</string>
     <string name="asking_epic_for_a_one_time">Pidiendo a Epic un código de inicio de sesión de un solo uso…</string>
+    <string name="asking_steam_cloud">Consultando Steam Cloud…</string>
     <string name="aspect_ratio">Relación de aspecto</string>
     <string name="at_half_the_frame_s_size">Con la mitad del tamaño del fotograma: menos trabajo de GPU, sombras y partículas un poco más ásperas.</string>
     <string name="at_its_start_and_while_it">Al iniciarse y al cargar un nivel, Unreal Engine 5 crea por adelantado todas las canalizaciones gráficas de su lista guardada y todas las que sus objetos podrían necesitar: miles de ellas, muchas nunca dibujadas. Ocupan la memoria del controlador de la GPU y hacen que los inicios y las cargas de nivel sean largos y pesados (memoria, calor). Encendido: una canalización se crea la primera vez que se dibuja: menos memoria y cargas mucho más cortas, pero algo nuevo en pantalla puede aparecer un instante tarde. Se aplica en el próximo inicio del juego.</string>
@@ -368,6 +369,7 @@
     <string name="do_not_fit_the_free_space">%1$s no cabe en el espacio libre: el juego obtiene %2$s.</string>
     <string name="do_not_keep">No guardar</string>
     <string name="do_not_offer_this_version">No volver a ofrecer esta versión</string>
+    <string name="do_not_wait">No esperar</string>
     <string name="does_not_exist_if_the_game">%1$s no existe. Si el juego fue movido, agréguelo nuevamente a la biblioteca.</string>
     <string name="done">Listo</string>
     <string name="done_2">hecho</string>
@@ -1056,8 +1058,9 @@
     <string name="on_by_default_no_man_s_3">Activado de forma predeterminada. No Man\'s Sky con límite de tamaño de textura: el juego pinta y comprime sus texturas en la GPU, y los tamaños por encima del límite se omiten, así que los mundos se cargan con parones más cortos. Desmarque si las naves, criaturas o edificios tienen texturas incorrectas y compare.</string>
     <string name="on_by_default_opengl_errors_go">Activado de forma predeterminada: los errores de OpenGL van al registro. Desmarque para ver si recolectarlos cuesta velocidad.</string>
     <string name="on_by_default_our_fast_allocator">Activado de forma predeterminada: nuestro asignador rápido para los pequeños bloques de memoria de Turnip, que crea sombreadores y canalizaciones más rápido. Desmárquelo si el juego se cierra solo, para comparar. Ningún efecto en el controlador de Qualcomm: siempre usa el propio de Android.</string>
-    <string name="on_by_default_the_game_s">Activado de forma predeterminada: las partidas guardadas de Steam Cloud del juego se sincronizan antes de iniciar con Steam y sus cambios se suben al terminar el juego. Desmarque para dejarlas en paz.</string>
+    <string name="on_by_default_the_game_s">Activado de forma predeterminada: antes de iniciar con Steam, las partidas del juego se comparan con Steam Cloud y se toman las más nuevas; lo que el juego cambió se sube a la nube al terminar. Desmarca para no tocarlas.</string>
     <string name="on_by_default_the_graphics_chip">Activado de forma predeterminada: el chip gráfico le dice al juego qué objetos están ocultos detrás de otros, para que no los dibuje. Desmarque para comparar si el chip gráfico se cuelga; el juego dibuja entonces más y puede ir más lento.</string>
+    <string name="on_by_default_the_upload">Activado de forma predeterminada: las partidas cambiadas se suben a Steam Cloud. La copia de la nube se guarda en el teléfono antes de reemplazarla. Desmarca para solo descargar.</string>
     <string name="on_by_default_turnip_adreno_8xx">Activado de forma predeterminada (Turnip, Adreno 8xx): los sombreadores de píxeles mantienen sus píxeles auxiliares hasta después de la última lectura de textura. El Turnip original los termina antes y el chip gráfico se pierde en las lecturas siguientes (partida nueva en Resident Evil Village). Desmarque para comparar. Los sombreadores se compilan de nuevo una vez. Ningún efecto en el controlador de Qualcomm.</string>
     <string name="on_by_default_unreal_engine_4">Activado de forma predeterminada. Unreal Engine 4 y 5: los objetos gráficos propios del motor se liberan como en un Mac, por lo que sabe cuánta memoria ocupan sus texturas y las mantiene nítidas. Los juegos empaquetados con nxnative liberan sus texturas antiguas del mismo modo. Desmarca si un juego comenzó a fallar y compara.</string>
     <string name="on_screen_controls">Controles en pantalla</string>
@@ -1715,6 +1718,7 @@
     <string name="update_the_steam_client">Actualizar el cliente Steam</string>
     <string name="updated">" · actualizado"</string>
     <string name="updating_2">Actualizando </string>
+    <string name="uploading_your_saves_to_steam">Subiendo tus partidas a Steam Cloud: %1$s de %2$s</string>
     <string name="upscaler">escalador</string>
     <string name="upscaler_2">Escalador</string>
     <string name="upscaler_in_the_files_never_run">escalador (en los archivos, nunca ejecutado)</string>
@@ -1753,6 +1757,7 @@
     <string name="walks_to_it">Camina hasta allí</string>
     <string name="watches_the_small_memory_blocks_of">Vigila los pequeños bloques de memoria del runtime y del juego: cuando algo escribe en un bloque que no es el suyo, el registro indica el bloque y quién lo creó. Más lento y usa más memoria; para fallos que ocurren cada vez en un lugar diferente.</string>
     <string name="weapon">Arma</string>
+    <string name="what_is_not_uploaded_yet_goes">Lo que aún no se ha subido irá a la nube en el próximo inicio del juego.</string>
     <string name="what_it_sends">Lo que envía</string>
     <string name="what_sends">Lo que envía %1$s</string>
     <string name="what_the_game_is_told_the">Lo que se le dice al juego que tiene la máquina: su memoria, y 3/8 de ella para la tarjeta gráfica. Muchos juegos ajustan sus cachés y la calidad según esto; cuánto ahorra un juego depende de él, y algunos lo ignoran. Automático: la memoria del propio teléfono. Se aplica cuando el juego se inicia.</string>

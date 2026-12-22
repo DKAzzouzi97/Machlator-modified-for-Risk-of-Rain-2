@@ -663,7 +663,7 @@ class MainActivity : Activity(), TurnedScreen {
         // pipelines are compiled, not on this page), then the game starts with Valve's client or, if the player chooses,
         // offline. Only a Steam install shows the switch, so only one starts with Steam (a stored "on" of another game is kept).
         val steamApp = if (setup.steamMode && !psoWarmupOnly && setup.canUseSteamMode()) setup.steamAppId() else 0
-        // Steam Cloud saves downloaded before every start with Steam (owner, 2026-12-18: on by default on Android; the
+        // Steam Cloud saves, both ways, with every start with Steam (owner, 2026-12-18 and 22: on by default on Android; the
         // debug switch MACHLATOR_CLOUD_SAVES=off turns it off): the runtime needs the game's save rules, which the
         // launcher's own Steam session reads meanwhile.
         val cloudSaves = steamApp > 0 && !(dbg && "MACHLATOR_CLOUD_SAVES=off" in LogStorage.parseEnvVars(setup.envVars))

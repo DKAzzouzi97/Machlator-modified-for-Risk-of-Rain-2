@@ -124,6 +124,7 @@
     <string name="as_they_were">As they were</string>
     <string name="ask_every_time">Ask every time</string>
     <string name="asking_epic_for_a_one_time">Asking Epic for a one-time sign-in code…</string>
+    <string name="asking_steam_cloud">Checking Steam Cloud…</string>
     <string name="aspect_ratio">Aspect ratio</string>
     <string name="at_half_the_frame_s_size">At half the frame\'s size: less GPU work, shadows and particles a little rougher.</string>
     <string name="at_its_start_and_while_it">At its start and while it loads a level, Unreal Engine 5 builds ahead of time every graphics pipeline of its saved list and every one its objects might need: thousands of them, many never drawn. They take the GPU driver\'s memory and make starts and level loads long and heavy (memory, heat). On: a pipeline is built the first time it is drawn: less memory and much shorter loads, but something new on screen may appear a moment late. Takes effect at the next start of the game.</string>
@@ -366,6 +367,7 @@
     <string name="do_not_fit_the_free_space">%1$s do not fit the free space: the game gets %2$s.</string>
     <string name="do_not_keep">Don\'t keep</string>
     <string name="do_not_offer_this_version">Don\'t offer this version again</string>
+    <string name="do_not_wait">Do not wait</string>
     <string name="does_not_exist_if_the_game">%1$s does not exist. If the game was moved, add it again in the library.</string>
     <string name="done">Done</string>
     <string name="done_2">done</string>
@@ -1082,8 +1084,9 @@
     <string name="on_by_default_no_man_s_3">On by default. No Man\'s Sky with a texture size limit: the game paints and compresses its textures on the GPU, and the sizes above the limit are left out, so worlds load with shorter freezes. Untick if ships, creatures or buildings have wrong textures, and compare.</string>
     <string name="on_by_default_opengl_errors_go">On by default: OpenGL errors go to the log. Untick to see whether collecting them costs speed.</string>
     <string name="on_by_default_our_fast_allocator">On by default: our fast allocator for Turnip\'s small memory blocks, which builds shaders and pipelines faster. Untick it if the game crashes, to compare. No effect on Qualcomm\'s driver: it always uses Android\'s own.</string>
-    <string name="on_by_default_the_game_s">On by default: the game\'s Steam Cloud saves are synced before a start with Steam, and its changes are uploaded when the game ends. Untick to leave them alone.</string>
+    <string name="on_by_default_the_game_s">On by default: before a start with Steam the game\'s saves are compared with Steam Cloud, and the newer ones are taken; what the game changed goes to the cloud when it ends. Untick to leave them alone.</string>
     <string name="on_by_default_the_graphics_chip">On by default: the graphics chip tells the game which objects are hidden behind others, so it does not draw them. Untick to compare if the graphics chip hangs; the game then draws more and may run slower.</string>
+    <string name="on_by_default_the_upload">On by default: the game\'s changed saves go to Steam Cloud. The cloud\'s copy is kept on the phone before it is replaced. Untick to only download.</string>
     <string name="on_by_default_turnip_adreno_8xx">On by default (Turnip, Adreno 8xx): pixel shaders keep their helper pixels until after the last texture read. Stock Turnip ends them earlier and the graphics chip is lost on the reads after that (Resident Evil Village\'s new game). Untick to compare. Shaders are compiled again once. No effect on Qualcomm\'s driver.</string>
     <string name="on_by_default_unreal_engine_4">On by default. Unreal Engine 4 and 5: the engine\'s own graphics objects are freed as on a Mac, so it knows how much memory its textures take and keeps them sharp. Games packed with nxnative free their old textures the same way. Untick if a game began to crash, and compare.</string>
     <string name="on_screen_controls">On-screen controls</string>
@@ -1754,6 +1757,7 @@
     <string name="update_the_steam_client">Update the Steam client</string>
     <string name="updated">" · updated"</string>
     <string name="updating_2">Updating </string>
+    <string name="uploading_your_saves_to_steam">Uploading your saves to Steam Cloud: %1$s of %2$s</string>
     <string name="upscaler">upscaler</string>
     <string name="upscaler_2">Upscaler</string>
     <string name="upscaler_in_the_files_never_run">upscaler (in the files, never run)</string>
@@ -1792,6 +1796,7 @@
     <string name="walks_to_it">Walks to it</string>
     <string name="watches_the_small_memory_blocks_of">Watches the small memory blocks of the runtime and the game: when something writes into a block that is not its own, the log names the block and who made it. Slower and takes more memory; for crashes that come at a different place every time.</string>
     <string name="weapon">Weapon</string>
+    <string name="what_is_not_uploaded_yet_goes">What is not uploaded yet goes to the cloud at the game\'s next start.</string>
     <string name="what_it_sends">What it sends</string>
     <string name="what_sends">What %1$s sends</string>
     <string name="what_the_game_is_told_the">What the game is told the machine has: its memory, and 3/8 of it for the graphics card. Many games size their caches and quality by it; how much a game saves is up to the game, and some ignore it. Auto: the phone\'s own memory. Applies when the game starts.</string>

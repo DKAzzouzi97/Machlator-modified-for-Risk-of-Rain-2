@@ -16,7 +16,8 @@ class DebugWindows(private val activity: Activity, private val ui: UiKit, privat
 
     private fun runtimeSwitches(): List<Pair<String, List<RuntimeSwitch>>> = listOf(
         str(R.string.saves) to listOf(
-            RuntimeSwitch("MACHLATOR_CLOUD_SAVES", "off", str(R.string.on_by_default_the_game_s), onByDefault = true)),
+            RuntimeSwitch("MACHLATOR_CLOUD_SAVES", "off", str(R.string.on_by_default_the_game_s), onByDefault = true),
+            RuntimeSwitch("MACHLATOR_CLOUD_UPLOAD", "0", str(R.string.on_by_default_the_upload), onByDefault = true)),
         str(R.string.shaders) to listOf(
             RuntimeSwitch("MACHLATOR_SHADER_AUDIT", "1", str(R.string.the_shader_translator_s_warnings_in)),
             RuntimeSwitch("MACHLATOR_AIR_STATIC_INIT_TRACE", "1", str(R.string.logs_the_shaders_static_initializers_the)),

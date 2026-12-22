@@ -304,6 +304,27 @@ int cloud_choice_from_launcher(const char* line) {
     return answer;
 }
 
+// How far an upload of the saves to Steam Cloud is (frameworks::set_cloud_upload_sink) -> MachlatorJni.cloudUpload(line).
+// Called on the thread that uploads: the runner's before the game, the one that ends the game after it.
+jmethodID g_cloud_upload = nullptr;
+
+void cloud_upload_to_launcher(const char* line) {
+    if (!g_vm || !g_jni_class || !g_cloud_upload) return;
+    run_on_jni_stack([&] {
+        VmThread vm;
+        JNIEnv* env = vm.env();
+        if (!env) return;
+        if (jstring s = env->NewStringUTF(line ? line : "")) {
+            env->CallStaticVoidMethod(g_jni_class, g_cloud_upload, s);
+            if (!env->ExceptionCheck()) env->DeleteLocalRef(s);
+        }
+        if (env->ExceptionCheck()) {
+            const std::string exc = take_jni_exception(env);
+            MLR_LOGW("MLR_CLOUD", "cloudUpload: exception: %s", exc.c_str());
+        }
+    });
+}
+
 void host_http_impl(const machlator::frameworks::HostHttpRequest& req, machlator::frameworks::HostHttpResponse& resp) {
     VmThread vm;
     JNIEnv* env = vm.env();
@@ -562,6 +583,35 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetCloudChoiceSink(JNIEnv* env, jcl
     if (!g_cloud_choice) g_cloud_choice = env->GetStaticMethodID(g_jni_class, "cloudChoice", "(Ljava/lang/String;)I");
     if (env->ExceptionCheck()) env->ExceptionClear();
     machlator::frameworks::set_cloud_choice_sink(g_cloud_choice ? &cloud_choice_from_launcher : nullptr);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetCloudUploadSink(JNIEnv* env, jclass clazz, jboolean present) {
+    if (present != JNI_TRUE) {
+        machlator::frameworks::set_cloud_upload_sink(nullptr);
+        return;
+    }
+    if (!g_vm) env->GetJavaVM(&g_vm);
+    if (!g_jni_class) g_jni_class = static_cast<jclass>(env->NewGlobalRef(clazz));
+    if (!g_cloud_upload) g_cloud_upload = env->GetStaticMethodID(g_jni_class, "cloudUpload", "(Ljava/lang/String;)V");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    machlator::frameworks::set_cloud_upload_sink(g_cloud_upload ? &cloud_upload_to_launcher : nullptr);
+}
+
+// The player quit from the panel: the saves go to Steam Cloud before the process is ended. `done`: the game said it is
+// over; one that did not may still be writing, so nothing is begun then (the next start uploads), only an upload its own
+// exit() began is waited for. Blocks; off the UI thread.
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeCloudUpload(JNIEnv* /*env*/, jclass /*clazz*/, jboolean done) {
+    if (done == JNI_TRUE || machlator::frameworks::steam_cloud_uploading_after_game()) {
+        machlator::frameworks::steam_cloud_after_game();
+    }
+    machlator::flush_log();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeStopCloudUpload(JNIEnv* /*env*/, jclass /*clazz*/) {
+    machlator::frameworks::steam_cloud_stop_upload();
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -114,6 +114,32 @@ object MachlatorJni {
     @JvmStatic
     external fun nativeSetCloudChoiceSink(present: Boolean)
 
+    /** The game screen's picture of an upload to Steam Cloud. */
+    @Volatile private var cloudUploads: ((String) -> Unit)? = null
+
+    /** Before nativeRunGame: the runtime tells [shows] how far an upload of the saves is (steam_cloud.hpp, CloudUploadSink). */
+    fun attachCloudUpload(shows: (String) -> Unit) {
+        cloudUploads = shows
+        nativeSetCloudUploadSink(true)
+    }
+
+    /** Called by the runtime on the thread that uploads: before the game's main(), or as the game ends. */
+    @JvmStatic
+    fun cloudUpload(line: String) {
+        runCatching { cloudUploads?.invoke(line) }
+    }
+
+    @JvmStatic
+    external fun nativeSetCloudUploadSink(present: Boolean)
+
+    /** The player quit: the saves go to Steam Cloud. [done]: the game said it is over (nativeQuitState). Blocks; off the UI thread. */
+    @JvmStatic
+    external fun nativeCloudUpload(done: Boolean)
+
+    /** The player does not wait for the upload: what is not up yet goes at the next start. */
+    @JvmStatic
+    external fun nativeStopCloudUpload()
+
     // Before nativeRunGame: the game's NSURLConnection requests and SecTrust checks go to HostNet (Android's network
     // and the phone's trusted authorities). false = the game has no network (every request fails "not connected").
     @JvmStatic

@@ -68,7 +68,8 @@ object GameClosing {
                     then()
                     return
                 }
-                if (android.os.SystemClock.elapsedRealtime() > until) {
+                // A game that uploads its saves on the way out says every few seconds that it is still at it.
+                if (android.os.SystemClock.elapsedRealtime() > until && !recent(activity)) {
                     over = true
                     waiting = false
                     runCatching { dialog.dismiss() }

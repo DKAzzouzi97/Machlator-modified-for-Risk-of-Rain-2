@@ -8,7 +8,7 @@
 // dotdot (a name leaving its folder), busy, get_fail, corrupt, corrupt_second (the second download), refuse_first (the
 // first file upload), kill_after_commit, stop_in_put (Steam's Stop as a file's upload is answered), stop_in_wait (an
 // upload never answered, Steam's Stop while it is awaited), complete_lost (no answer to a batch's completion),
-// refuse_delete (every deletion in the cloud).
+// refuse_delete (every deletion in the cloud), windows_only (its files are listed as Windows's).
 // FAKE_ACCOUNT: the signed-in account (1). FAKE_FREE: the cloud's free bytes.
 #include <fcntl.h>
 #include <signal.h>
@@ -169,7 +169,8 @@ std::string handle(const std::string& method, const Msg& in, int32_t& result) {
             struct stat st {};
             ::stat(p.c_str(), &st);
             out += str(1, str(3, name) + num(4, static_cast<uint64_t>(st.st_mtime)) + num(5, d.size()) +
-                              str(6, "http://fake/get/" + name) + str(9, "All") + str(10, sha1_hex(d)));
+                              str(6, "http://fake/get/" + name) + str(9, mode() == "windows_only" ? "Windows" : "All") +
+                              str(10, sha1_hex(d)));
         }
         if (mode() == "dotdot") {
             out += str(1, str(3, "%WinMyDocuments%My Games/Game/Saves/../../x.sav") + num(4, 1) + num(5, 0) +

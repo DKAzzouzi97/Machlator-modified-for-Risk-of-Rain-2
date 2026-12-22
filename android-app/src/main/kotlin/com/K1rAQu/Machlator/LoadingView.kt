@@ -487,4 +487,13 @@ class LoadingView(ctx: Context, game: GameEntry?, store: String = "", art: Boole
         }
         animate().alpha(1f).setDuration(160L).start()
     }
+
+    /** While [closing]: what is being waited for now, with one button not to wait; the button stays as it is between calls. */
+    fun closingStep(detail: String, hint: String, label: String, act: () -> Unit) {
+        if (!closing) return
+        detailText.text = detail
+        hintText.text = hint
+        if (!asks && !stepAnswered) showChoices(listOf(label to { stepAnswered = true; act() }))
+    }
+    private var stepAnswered = false
 }

@@ -114,6 +114,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         /** How long the game may take to save and end when the player quits (quitGame). */
         private const val QUIT_GAME_MS = 6000L
+        /** The longest the process stays for an upload to Steam Cloud, and for its end once the player does not wait. */
+        private const val UPLOAD_MS = 30 * 60_000L
+        private const val STOP_UPLOAD_MS = 60_000L
         private const val LOG_ROWS = 3
 
         /** 16:9 render resolutions offered by the launcher: label, width, height. */
@@ -1585,7 +1588,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var openedByPad = false
     /** The controller works the panel while it is open and the start screen's buttons while it has some; else the game has it. */
     private val padHost = object : PadHost() {
-        override fun takes() = !quitting && (settingsPanel.isShown || loadingView.asks)
+        override fun takes() = loadingView.asks || !quitting && settingsPanel.isShown
         override fun scope(): View? = when {
             !takes() -> null
             settingsPanel.isShown -> settingsPanel.padScope
@@ -1644,8 +1647,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The game is on its way out (showClosing): no key or controller button reaches it or the panel any more. The
-        // system's own keys (volume; Back, which handleBack ignores by then) go their usual way.
-        if (quitting) return if (event.isSystem) super.dispatchKeyEvent(event) else true
+        // system's own keys (volume; Back, which handleBack ignores by then) go their usual way. While the closing picture
+        // has a button, a keyboard may press it (a controller does through PadNav).
+        if (quitting) return if (event.isSystem || loadingView.asks && !PhysicalGamepad.isController(event.device)) super.dispatchKeyEvent(event) else true
         // Escape on a keyboard closes the panel or the layout editor, as Back does.
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && (settingsPanel.isShown || editor.isShown || Sheet.layer != null)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) handleBack()
@@ -1776,6 +1780,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (!psoWarmupOnly) UiForms.attach()
         // Steam Cloud saves that differ on both sides: the player chooses on the start screen (steam_cloud.cpp).
         if (!psoWarmupOnly) MachlatorJni.attachCloudChoice { line -> askCloudChoice(line) }
+        if (!psoWarmupOnly) MachlatorJni.attachCloudUpload { line -> showCloudUpload(line) }
         // A game that quits and starts another app of its own (The Long Dark's WINTERMUTE build): the launcher starts it.
         if (!psoWarmupOnly) {
             Relaunch.runningDataDir = dataDir
@@ -2009,6 +2014,69 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
+     * An upload of the saves to Steam Cloud says how far it is (steam_cloud.hpp, CloudUploadSink; from the thread that
+     * uploads): on the start screen before the game, on the closing picture after it, which comes up here when the game
+     * ended by itself. A button ends the wait: what is not up yet goes at the next start.
+     */
+    private fun showCloudUpload(line: String) {
+        val f = line.split('\t').map { it.toIntOrNull() ?: 0 }
+        if (f.size < 3) return
+        val text = if (f[1] <= 0) str(R.string.asking_steam_cloud) else str(R.string.uploading_your_saves_to_steam, f[1], f[2])
+        runOnUiThread {
+            val a = front ?: this
+            if (a.isDestroyed) return@runOnUiThread
+            if (f[0] == 1) a.uploadAtEnd(text) else a.uploadAtStart(text, over = f[1] < 0)
+        }
+    }
+
+    private var uploadsAtStart = false
+
+    private fun uploadAtStart(text: String, over: Boolean) {
+        if (over) {
+            uploadsAtStart = false
+            storeSigningIn = false
+            if (quitting) return
+            loadingView.translationZ = 0f
+            loadingView.signedIn()
+        } else if (uploadsAtStart) {
+            loadingView.signInDetail(text)
+        } else if (!quitting) {
+            uploadsAtStart = true
+            storeSigningIn = true
+            loadingView.translationZ = 1000f
+            loadingView.signIn("Steam Cloud", text, str(R.string.what_is_not_uploaded_yet_goes),
+                listOf(str(R.string.do_not_wait) to { MachlatorJni.nativeStopCloudUpload() }))
+        }
+    }
+
+    private var uploadsAtEnd = false
+
+    private fun uploadAtEnd(text: String) {
+        if (!uploadsAtEnd) {
+            uploadsAtEnd = true
+            if (!quitting) {  // the game ended by itself: from its own menu
+                quitting = true
+                showClosing()
+            }
+            // The upload has limits of its own (a transfer that stands still fails after a minute); this is the last one.
+            perfHandler.removeCallbacks(endProcess)
+            perfHandler.postDelayed(endProcess, UPLOAD_MS)
+            object : Runnable {
+                override fun run() {  // a start asked for meanwhile goes on waiting for this process
+                    GameClosing.mark(this@GameActivity)
+                    perfHandler.postDelayed(this, 5000L)
+                }
+            }.run()
+        }
+        loadingView.closingStep(text, str(R.string.what_is_not_uploaded_yet_goes), str(R.string.do_not_wait)) {
+            MachlatorJni.nativeStopCloudUpload()
+            // Closing what is open at Steam takes a moment more.
+            perfHandler.removeCallbacks(endProcess)
+            perfHandler.postDelayed(endProcess, STOP_UPLOAD_MS)
+        }
+    }
+
+    /**
      * A choice on the start screen (from the game thread): the buttons of [choices], the first one the main one. Waits
      * for the tap; CLOSE when the window goes away meanwhile. Until 2026-12-09 the Epic dialog's wait never ended when
      * the dialog did not come up or the window closed under it: here the window is checked twice a second.
@@ -2175,9 +2243,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             android.system.Os.setenv("Steam3Master", SteamHost.MASTER, true)
             android.system.Os.setenv("SteamClientService", SteamHost.SERVICE, true)
             android.system.Os.setenv("STEAM_SSL_CERT_FILE", File(SteamRuntime.root(this), "home/cacert.pem").path, true)
-            // The game's Steam Cloud saves, downloaded before it starts (steam_cloud.cpp; the debug variables may
-            // still turn it off: they are set later, in the runtime).
-            if (intent.getBooleanExtra(EXTRA_STEAM_CLOUD_SAVES, false)) android.system.Os.setenv("MACHLATOR_CLOUD_SAVES", "download", true)
+            // The game's Steam Cloud saves, brought together before it starts and uploaded when it ends (steam_cloud.cpp;
+            // the debug variables may still turn it off: they are set later, in the runtime).
+            if (intent.getBooleanExtra(EXTRA_STEAM_CLOUD_SAVES, false)) android.system.Os.setenv("MACHLATOR_CLOUD_SAVES", "sync", true)
             else android.system.Os.unsetenv("MACHLATOR_CLOUD_SAVES")
             // The add-ons the launcher installed with this game: Valve's client on the phone installed nothing and
             // says "not installed" for each (steam_bridge.cpp; The Long Dark offered to download WINTERMUTE).
@@ -2208,13 +2276,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private var quitting = false
-
+    private val endProcess = Runnable { Process.killProcess(Process.myPid()) }
 
     /**
      * Ends the game process. The runtime first writes the pipeline cache (if it gained entries) and the tail of the
      * log; before 0.1.96 the process was killed at once and both were lost. Since 0.3.8 the game is asked to end first,
      * as by Cmd+Q on a Mac, so that it can save: it has [QUIT_GAME_MS] for that (a game that ends by itself returns from
      * nativeRunGame, which closes this screen). A timer ends the process anyway if the native side does not come back.
+     * Then its changed saves go to Steam Cloud, as long as that takes ([uploadAtEnd]: the player may end the wait).
      */
     private fun quitGame() {
         if (quitting) return
@@ -2222,7 +2291,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // For the launcher: a start asked for in the next seconds waits for this process instead of being refused.
         GameClosing.mark(this)
         showClosing()
-        perfHandler.postDelayed({ Process.killProcess(Process.myPid()) }, QUIT_GAME_MS + 6000L)
+        perfHandler.postDelayed(endProcess, QUIT_GAME_MS + 6000L)
+        if (uploadsAtStart) MachlatorJni.nativeStopCloudUpload()
         Thread({
             try {
                 if (launched && !gameReturned && !psoWarmupOnly) {
@@ -2234,7 +2304,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     val grace = SystemClock.elapsedRealtime() + 1000L
                     while (!gameReturned && MachlatorJni.nativeQuitState() == 2 && SystemClock.elapsedRealtime() < grace) Thread.sleep(50)
                 }
+                val done = launched && !gameReturned && MachlatorJni.nativeQuitState() == 2
                 if (launched && !gameReturned) MachlatorJni.nativeShutdown()
+                if (launched && !gameReturned && !psoWarmupOnly) MachlatorJni.nativeCloudUpload(done)
             } catch (_: Throwable) {
             }
             GameKeepAliveService.stop(this)
