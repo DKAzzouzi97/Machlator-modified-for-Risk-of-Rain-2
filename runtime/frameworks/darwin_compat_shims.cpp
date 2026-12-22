@@ -45,7 +45,6 @@
 #include <memory>
 #include <mutex>
 #include <random>
-#include <regex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -2246,16 +2245,13 @@ objc::ObjcClass* plugin_bundle_class() {
     return s_cls;
 }
 std::string plugin_executable_name(const std::string& bundle) {
-    std::ifstream f(bundle + "/Contents/Info.plist");
+    std::ifstream f(bundle + "/Contents/Info.plist", std::ios::binary);
     if (f) {
         std::stringstream ss;
         ss << f.rdbuf();
-        const std::string text = ss.str();
-        static const std::regex re(R"(<key>CFBundleExecutable</key>\s*<string>([^<]*)</string>)");
-        std::smatch m;
-        if (std::regex_search(text, m, re)) return m[1].str();
+        if (std::string exe = info_plist_string(ss.str(), "CFBundleExecutable"); !exe.empty()) return exe;
     }
-    // No (XML) Info.plist: the executable is named after the bundle, as Xcode makes it.
+    // No Info.plist: the executable is named after the bundle, as Xcode makes it.
     std::string name = bundle.substr(bundle.find_last_of('/') + 1);
     const size_t dot = name.rfind('.');
     if (dot != std::string::npos && dot > 0) name.resize(dot);
@@ -3239,7 +3235,7 @@ std::string sec_bundle_program(const std::string& contents) {
     const std::string macos = contents + "/MacOS/";
     const std::string named = macos + plugin_executable_name(contents.substr(0, contents.size() - std::strlen("/Contents")));
     if (::stat(named.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return named;
-    std::string only;  // a binary Info.plist: the only program in Contents/MacOS
+    std::string only;  // no usable Info.plist: the only program in Contents/MacOS
     if (DIR* d = ::opendir(macos.c_str())) {
         int count = 0;
         while (dirent* e = ::readdir(d)) {

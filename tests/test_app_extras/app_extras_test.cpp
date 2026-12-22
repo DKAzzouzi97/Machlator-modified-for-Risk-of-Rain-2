@@ -384,6 +384,14 @@ static void test_lists_in_files(const std::string& dir) {
     info = fw::cf_info_dictionary("<plist><dict><key>CFBundleExecutable</key><string>game</string><key>x</key><what/></dict></plist>");
     CHECK_TEXT(fw::cf_info_string(info, "CFBundleExecutable"), "game");
     CHECK(msg<uint64_t>(fw::cf_info_dictionary(""), "count") == 0);
+    for (const char* ext : {".plist", ".bin"}) {
+        const std::string bytes = file_text(dir + "/Other" + ext + ".app/Contents/Info.plist");
+        CHECK_TEXT(fw::info_plist_string(bytes, "CFBundleExecutable"), "other");
+        CHECK_TEXT(fw::info_plist_string(bytes, "CFBundleIdentifier"), "test.other");
+        CHECK_TEXT(fw::info_plist_string(bytes, "NXOnDevice") + fw::info_plist_string(bytes, "text") + fw::info_plist_string(bytes, "nothing"), "");
+        CHECK_TEXT(fw::info_plist_string(file_text(dir + "/lists" + ext), "text"), "a <b> & \"c\" \xC3\xA9\xF0\x9F\x98\x80");
+    }
+    CHECK_TEXT(fw::info_plist_string("", "a") + fw::info_plist_string("bplist00", "a") + fw::info_plist_string("not a list", "a"), "");
     // The values belong to the dictionary: they outlive the pool of the call and go with the last reference.
     void* kept = nullptr;
     {

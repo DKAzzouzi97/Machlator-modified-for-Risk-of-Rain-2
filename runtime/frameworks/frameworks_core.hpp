@@ -370,6 +370,8 @@ void cf_ns_set_change(void* set, void* value, CfSetChange what);
 void* cf_info_dictionary(const std::string& bytes);
 // A string of such a dictionary; "" when the key is not there or its value is of another type.
 std::string cf_info_string(const void* info, const std::string& key);
+// The same straight from the bytes of the file, without making any object: also before the runtime's classes are there.
+std::string info_plist_string(const std::string& bytes, const std::string& key);
 // Kind of a host Foundation / CF object (CFGetTypeID).
 enum class CfKind { kNull, kString, kData, kArray, kDictionary, kNumber, kBoolean, kOther };
 CfKind cf_kind_of(const void* obj);

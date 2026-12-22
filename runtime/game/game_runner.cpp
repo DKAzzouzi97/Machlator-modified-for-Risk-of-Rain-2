@@ -1600,14 +1600,13 @@ void exec_commit() {
 // game expects to run beside it still gets macOS's error for a program that cannot run.
 std::string bundle_main_program(const std::string& app) {
     std::string name;
-    if (FILE* f = std::fopen((app + "/Contents/Info.plist").c_str(), "rb")) {
-        std::string text(64 * 1024, '\0');
-        text.resize(std::fread(text.data(), 1, text.size(), f));
-        std::fclose(f);
-        name = xml_plist_string(text, "CFBundleExecutable");
+    if (std::ifstream f(app + "/Contents/Info.plist", std::ios::binary); f) {
+        std::stringstream text;
+        text << f.rdbuf();
+        name = frameworks::info_plist_string(text.str(), "CFBundleExecutable");
     }
     if (name.empty() || name.find('/') != std::string::npos) {
-        // A binary Info.plist, or none: the only program in Contents/MacOS, if there is just one.
+        // No Info.plist that names it: the only program in Contents/MacOS, if there is just one.
         if (DIR* d = ::opendir((app + "/Contents/MacOS").c_str())) {
             int count = 0;
             while (dirent* e = ::readdir(d)) {
@@ -1783,7 +1782,7 @@ void set_program_identity(GamePaths& paths, const RunnerConfig& cfg, GameProfile
         std::ifstream f(plist_path, std::ios::binary);
         std::stringstream text;
         text << f.rdbuf();
-        const std::string id = xml_plist_string(text.str(), "CFBundleIdentifier");
+        const std::string id = frameworks::info_plist_string(text.str(), "CFBundleIdentifier");
         if (!id.empty()) bundle_id = id;
     }
     frameworks::set_app_paths(paths.bundle_dir, cfg.data_dir);

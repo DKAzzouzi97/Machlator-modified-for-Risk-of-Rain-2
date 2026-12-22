@@ -401,6 +401,11 @@ void* cf_info_dictionary(const std::string& bytes) {
     }
     return d;
 }
+std::string info_plist_string(const std::string& bytes, const std::string& key) {
+    const auto strings = plist_top_strings(bytes);
+    const auto it = strings.find(key);
+    return it != strings.end() ? it->second : std::string();
+}
 std::string cf_info_string(const void* info, const std::string& key) {
     const auto& kv = static_cast<const CFDictObj*>(info)->kv;
     const auto it = kv.find(key);

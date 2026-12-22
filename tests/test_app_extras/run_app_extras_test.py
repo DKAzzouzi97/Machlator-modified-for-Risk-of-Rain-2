@@ -125,6 +125,8 @@ def main() -> int:
         contents.mkdir(parents=True, exist_ok=True)
         (contents / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleExecutable": "other", "CFBundleIdentifier": "test.other", "NXOnDevice": True, "More": LIST}, fmt=fmt))
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    (lists / "Game.plist.bin").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
     (lists / "bad.plist").write_text("not a list", encoding="utf-8")
     (lists / "empty.plist").write_bytes(b"")
     for name in ("out.plist", "out.bin"):
@@ -139,7 +141,9 @@ def main() -> int:
         rt / "loader" / "macho_mapper.cpp", "-o", exe)], check=True)
     script = (f"d=$(mktemp -d) && cp '{wsl_path(exe)}' $d/ && cp -r '{wsl_path(app)}' $d/Game.app && cp -r '{wsl_path(lists)}'/* $d/ && "
               f"chmod +x $d/app_extras_test && {'APP_EXTRAS_LOG=1 ' if '--log' in sys.argv else ''}"
-              f"$d/app_extras_test $d/Game.app; r=$?; cp $d/out.* '{wsl_path(lists)}'/; rm -rf $d; exit $r")
+              f"$d/app_extras_test $d/Game.app; r=$?; "
+              # The same start-up (application class, storyboard) named by a binary Info.plist.
+              f"cp $d/Game.plist.bin $d/Game.app/Contents/Info.plist && $d/app_extras_test $d/Game.app || r=1; cp $d/out.* '{wsl_path(lists)}'/; rm -rf $d; exit $r")
     rc = subprocess.run(["wsl", "-e", "bash", "-c", script]).returncode
     for name in ("out.plist", "out.bin"):  # what the runtime wrote, read by another program
         try:

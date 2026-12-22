@@ -2306,7 +2306,7 @@ std::string read_file_bytes(const std::string& path) {
     if (!f) return {};
     return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
-// <key>name</key><string>value</string> of an XML Info.plist (a binary one answers "").
+// <key>name</key><string>value</string> of an XML property list (a binary one answers "": info_plist_string reads both).
 std::string info_plist_xml_string(const std::string& text, const char* key) {
     const std::string k = std::string("<key>") + key + "</key>";
     size_t p = text.find(k);
@@ -2371,13 +2371,9 @@ int ns_application_main(int argc, const char** argv) {
     MLR_LOGI(kTag, "NSApplicationMain(argc=%d) called from %p", argc, __builtin_return_address(0));
     const std::string contents = g_bundle_dir + "/Contents";
     const std::string plist = read_file_bytes(contents + "/Info.plist");
-    if (plist.rfind("bplist", 0) == 0) {
-        MLR_LOGW(kTag, "NSApplicationMain: Info.plist is a binary plist, not read here: NSPrincipalClass and "
-                 "NSMainNibFile unknown");
-    }
-    const std::string principal = info_plist_xml_string(plist, "NSPrincipalClass");
-    const std::string nib = info_plist_xml_string(plist, "NSMainNibFile");
-    const std::string storyboard = info_plist_xml_string(plist, "NSMainStoryboardFile");
+    const std::string principal = info_plist_string(plist, "NSPrincipalClass");
+    const std::string nib = info_plist_string(plist, "NSMainNibFile");
+    const std::string storyboard = info_plist_string(plist, "NSMainStoryboardFile");
 
     objc::ObjcClass* app_cls = principal.empty() ? nullptr : objc::lookup_class(principal.c_str());
     if (!principal.empty() && !app_cls) {
