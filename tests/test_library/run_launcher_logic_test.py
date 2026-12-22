@@ -28,7 +28,7 @@ WORK = ROOT / "work" / "test_launcher_logic"
 KT = ROOT / "android-app" / "src" / "main" / "kotlin" / "com" / "K1rAQu" / "Machlator"
 SOURCES = [KT / "LaunchScript.kt", KT / "StoreInstalls.kt", KT / "LibraryIds.kt", KT / "RunningGameNotice.kt", KT / "AppRelease.kt",
            KT / "NpuFiles.kt", KT / "NpuPacks.kt", KT / "RuntimeVars.kt", KT / "GameProfiles.kt", KT / "RecordNames.kt", KT / "RecordedHudPlace.kt", KT / "LibraryOrder.kt",
-           KT / "GameOptions.kt", KT / "CarouselMath.kt", KT / "PadGeometry.kt",
+           KT / "GameOptions.kt", KT / "DriverCaches.kt", KT / "CarouselMath.kt", KT / "PadGeometry.kt",
            Path(__file__).resolve().parent / "LauncherLogicTest.kt"]
 
 

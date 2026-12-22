@@ -421,9 +421,17 @@ void AirLowering::struct_exec(const cfg::PlanItem& it) {
                 break;
             }
             const AirInst& sw = mod.insts[ti];
-            const uint32_t sel = get_val(sw.args[0]);
+            uint32_t sel = get_val(sw.args[0]);
             const uint32_t sel_air_t = mod.values[sw.args[0]].type_id;
             const uint32_t sel_bits = (sel_air_t < mod.types.size()) ? mod.types[sel_air_t].bits : 32;
+            if (sel_bits == 1 || air_is_bool(sel_air_t)) {
+                // `switch i1`: a value of i1 is an OpTypeBool here, and OpSwitch takes an integer only. Mesa refuses the
+                // whole module, and Turnip crashed on the missing shader (Path of Exile 2, 2026-12-22). Until cache v73
+                // the bool went into OpSwitch as it was.
+                const uint32_t as_int = spv.alloc_id();
+                spv.emit_op(169 /* OpSelect */, {t_u32, as_int, sel, spv.const_u32(1), spv.const_u32(0)});
+                sel = as_int;
+            }
             SCtx c;
             c.kind = Op::SwitchBegin;
             c.node = it.a;

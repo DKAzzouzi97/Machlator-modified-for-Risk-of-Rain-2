@@ -124,7 +124,6 @@ class StoreTab(
     private fun forgetPages() { runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) } }
 
     private val signIn = SignInUi(activity, ui)
-    private var query = ""
     private var preparing = ""  // the game (store and id) whose file lists are being read for the install dialog
 
     private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
@@ -169,6 +168,17 @@ class StoreTab(
         EpicStore.onArch = null
         // A preparation does not outlive its window: it is cancelled (its thread ends at the next step).
         prepCancel?.invoke()
+    }
+
+    /** The phone was turned: the page is laid out anew; the store, what is typed and every open window stay. */
+    fun turned() {
+        keepRows = rowsBuilt
+        spin?.cancel()
+        spin = null
+        body.removeAllViews()
+        contentIs = ""
+        signIn.turned()
+        render()
     }
 
     /** The screen is gone: the sign-in window goes with it. */
@@ -431,8 +441,10 @@ class StoreTab(
     private var rowsShown = ""
     private var listCard: LinearLayout? = null
     private var rowsBuilt = 0
+    /** After a turn of the phone: how many rows there were, so that the place on the page is there again. */
+    private var keepRows = 0
     private var footer: View? = null
-    private val columns = if (ui.landscape && activity.resources.configuration.smallestScreenWidthDp >= 600) 2 else 1
+    private val columns: Int get() = if (ui.landscape && activity.resources.configuration.smallestScreenWidthDp >= 600) 2 else 1
 
     /**
      * The list ([StoreListing]): the short one (the default; user, 2026-12-10: what can run here) leaves out the games
@@ -460,7 +472,8 @@ class StoreTab(
         if (now == rowsShown) return
         rowsShown = now
         // As many rows as there were stay there, so that the page does not jump under the finger.
-        val keep = if (rowsBuilt > 0 && listCard?.parent === host) rowsBuilt else 0
+        val keep = if (rowsBuilt > 0 && listCard?.parent === host) rowsBuilt else keepRows
+        keepRows = 0
         host.removeAllViews()
         listed = lines
         rowsBuilt = 0
@@ -837,24 +850,34 @@ class StoreTab(
     }
 
     /** Reads the game's file lists, looks at its executable, then asks before anything is downloaded. */
-    private fun askInstall(game: SteamSession.Game, into: File?) {
+    private fun askInstall(game: SteamSession.Game, into: File?, branch: String = SteamStore.branchOf(activity, game.appId)) {
         val parent = into ?: StoreJob.installedParent(activity, "steam", game.appId.toString()) ?: DmgInstallUi.defaultInstallDir(activity)
         if (preparing.isNotEmpty() || !folderUsable(parent)) return
         // The network first (its question, if any), then the preparation window: never two windows at once.
         StoreNet.gate(activity, game.name, go = {
             withPrepWindow("steam_${game.appId}", game.name, "MLR_STEAM") { prep, done ->
-                SteamStore.prepare(activity, game, parent, prep) { p, why ->
+                SteamStore.prepare(activity, game, parent, prep, branch) { p, why ->
                     done(p != null, why) {
                         confirmInstall(game.name, p!!.plan, p.exe, p.wrapper, p.room, p.free, p.remaining,
                             str(R.string.a_game_protected_by_steam_s),
-                            start = { SteamStore.start(activity, p) }, another = { askInstall(game, it) })
+                            start = { SteamStore.start(activity, p) }, another = { askInstall(game, it, branch) }, more = { close -> branchRow(game, branch) { b -> close(); askInstall(game, into, b) } })
                     }
                 }
             }
         }, waitForWifi = {
+            SteamStore.setBranch(activity, game.appId, branch)
             StoreJob.enqueueWaiting(activity, "steam", game.appId.toString(), game.name, StoreJob.destFor(activity, "steam", game.appId.toString(), parent, game.name, "Steam ${game.appId}"))
             renderRows()
         })
+    }
+
+    /** Which branch of the game is downloaded; null when it has only the public one. Another one: what it takes is read anew ([pick]). */
+    private fun branchRow(game: SteamSession.Game, now: String, pick: (String) -> Unit): View? {
+        val all = SteamStore.branchesFor(activity, game).first
+        if (all.size < 2) return null
+        return ui.choice(str(R.string.game_branch), str(R.string.game_branch_note), all.map { SteamStore.label(it) }, all.indexOfFirst { it.name == now }.coerceAtLeast(0), usual = 0) { i ->
+            if (all[i].name != now) pick(all[i].name)
+        }.first
     }
 
     /** An installed GOG game: its files are compared with GOG's list, and only what differs is downloaded. */
@@ -890,7 +913,8 @@ class StoreTab(
 
     private fun confirmInstall(title: String, plan: StoreDownload.Plan, exe: StoreDownload.Executable?, wrapper: WrapperCheck.Found?,
                                room: Long, free: Long, remaining: Long,
-                               storeNote: String, start: () -> Unit, another: (File) -> Unit, notes: String = plan.notes) {
+                               storeNote: String, start: () -> Unit, another: (File) -> Unit, notes: String = plan.notes,
+                               /** A row of the store's own at the end; what it gets closes the window. */ more: (() -> Unit) -> View? = { null }) {
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(6), dp(22), 0)
@@ -942,7 +966,9 @@ class StoreTab(
                 runCatching { activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0) }
             start()
         }
-        b.show()
+        var window: AlertDialog? = null
+        more { window?.dismiss() }?.let { content.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }) }
+        window = b.show()
     }
 
     /** Games of Epic's store carry its library as a rule and are given their sign-in here: nothing to warn of. */
@@ -975,6 +1001,8 @@ class StoreTab(
         private val RING = listOf(STEAM, EPIC, GOG)
         /** The store on the page; a rotation keeps it. */
         private var store = STEAM
+        /** And what is typed in its search. */
+        private var query = ""
         /** The background check of the games' processors was started in this run of the app. */
         private var checkStarted = false
         private const val ROWS_AT_ONCE = 30

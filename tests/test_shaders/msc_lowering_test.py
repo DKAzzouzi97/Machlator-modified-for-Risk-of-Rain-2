@@ -6,6 +6,11 @@
 - air.get_sample_position;
 - repeated texture fences (merge_image_fences_spirv).
 
+And forms of Apple's compiler met in nxnative's shaders (Mario Kart 8):
+- constant arrays kept as a packed struct of the filled part and the zeros (join_split_arrays);
+- one colour output declared as float4 / uint4 / int4, each behind a function constant (air.static_init computes the
+  predicates): only the one switched on is there.
+
 Every module must translate and pass spirv-val; the count of the instructions a case is about is checked as well.
 """
 import collections
@@ -122,12 +127,72 @@ entry:
 '''
 
 # stage, IR, {opcode: how many there must be}
+SPLIT_ARRAY = PRELUDE + r'''
+@table = internal unnamed_addr addrspace(2) constant <{ [5 x i8], [3 x i8] }> <{ [5 x i8] c"\01\02\03\04\05", [3 x i8] zeroinitializer }>, align 1
+@single = internal unnamed_addr addrspace(2) constant <{ float, float, [6 x float] }> <{ float 1.0, float 2.0, [6 x float] zeroinitializer }>, align 4
+@pairs = internal unnamed_addr addrspace(2) constant <{ [2 x i32], [7 x [2 x i32]] }> <{ [2 x i32] [i32 3, i32 4], [7 x [2 x i32]] zeroinitializer }>, align 4
+define void @split_array(ptr addrspace(1) %b) {
+entry:
+  %a = load i32, ptr addrspace(1) %b, align 4
+  %m = and i32 %a, 7
+  %i = zext i32 %m to i64
+  %p = getelementptr inbounds [8 x i8], ptr addrspace(2) @table, i64 0, i64 %i
+  %c = load i8, ptr addrspace(2) %p, align 1
+  %x = zext i8 %c to i32
+  %q = getelementptr inbounds [8 x float], ptr addrspace(2) @single, i64 0, i64 %i
+  %f = load float, ptr addrspace(2) %q, align 4
+  %y = fptoui float %f to i32
+  %r = getelementptr inbounds [8 x [2 x i32]], ptr addrspace(2) @pairs, i64 0, i64 %i, i64 1
+  %z = load i32, ptr addrspace(2) %r, align 4
+  %s = add i32 %x, %y
+  %t = add i32 %s, %z
+  store i32 %t, ptr addrspace(1) %b, align 4
+  ret void
+}
+''' + BUF_META.replace("NAME", "split_array")
+
+GATED_OUTPUTS = PRELUDE + r'''
+@ui.MTL_FC_INIT_208_b = internal unnamed_addr addrspace(2) externally_initialized constant i8 undef, section "air.fc_initializer", align 1
+@pred_f = internal addrspace(2) global i8 0, align 1
+@pred_u = internal addrspace(2) global i8 0, align 1
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @init, ptr null }]
+declare i8 @air.normalize_function_constant_predicate.i8(i8)
+define internal void @init() section "air.static_init" {
+  %u = load i8, ptr addrspace(2) @ui.MTL_FC_INIT_208_b, align 1
+  %n = icmp eq i8 %u, 0
+  %f = zext i1 %n to i8
+  %pf = call i8 @air.normalize_function_constant_predicate.i8(i8 %f)
+  store i8 %pf, ptr addrspace(2) @pred_f, align 1
+  %pu = call i8 @air.normalize_function_constant_predicate.i8(i8 %u)
+  store i8 %pu, ptr addrspace(2) @pred_u, align 1
+  ret void
+}
+define <{ <4 x float>, <4 x i32> }> @gated_outputs() {
+entry:
+  %a = insertvalue <{ <4 x float>, <4 x i32> }> undef, <4 x float> <float 1.0, float 0.0, float 0.0, float 1.0>, 0
+  %b = insertvalue <{ <4 x float>, <4 x i32> }> %a, <4 x i32> <i32 1, i32 2, i32 3, i32 4>, 1
+  ret <{ <4 x float>, <4 x i32> }> %b
+}
+!air.fragment = !{!0}
+!air.function_constants = !{!7}
+!0 = !{ptr @gated_outputs, !1, !6}
+!1 = !{!2, !4}
+!2 = !{!"air.function_constant", !3, !"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"o_f"}
+!3 = !{ptr addrspace(2) @pred_f, !"bool", !"f"}
+!4 = !{!"air.function_constant", !5, !"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"uint4", !"air.arg_name", !"o_u"}
+!5 = !{ptr addrspace(2) @pred_u, !"bool", !"u"}
+!6 = !{}
+!7 = !{ptr addrspace(2) @ui.MTL_FC_INIT_208_b, !"bool", !"ui", i32 208, i1 false}
+'''
+
 CASES = {
     "pair_by_halves": ("cs", PAIR_BY_HALVES, {}),
     "pair_as_whole": ("cs", PAIR_AS_WHOLE, {}),
     "cmpxchg_used": ("cs", CMPXCHG_USED, {230: 1}),  # OpAtomicCompareExchange
     "sample_position": ("fs", SAMPLE_POSITION, {}),
     "fences": ("cs", FENCES, {225: 2, 99: 2}),  # four OpMemoryBarrier, two of them repeats; both OpImageWrite kept
+    "split_array": ("cs", SPLIT_ARRAY, {}),  # valid at all: the index of a struct member would have to be a constant
+    "gated_outputs": ("fs", GATED_OUTPUTS, {62: 1}),  # one OpStore: the float4 output, the constant is not set
 }
 
 

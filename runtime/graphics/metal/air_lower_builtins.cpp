@@ -1902,6 +1902,51 @@ bool AirLowering::call_generic_math(const AirInst& inst, const std::string& cnam
             spv.emit_op(133 /* OpFMul */, {rt, m, l, k});
             return finish(m);
         }
+        if (base == "ldexp" && inst.args.size() >= 2 && inst.explicit_type < mod.types.size()) {
+            // x * 2^n in two steps, each factor a normal float: GLSL's Ldexp leaves n > 128 undefined and may give 0 below
+            // -126. n outside -252..254 gives 0 or infinity for every x that is not itself at the other end.
+            const AirType& air_t = mod.types[inst.explicit_type];
+            const bool vec = air_t.kind == AirType::Vector && !air_t.elems.empty() && air_t.elems[0] < mod.types.size();
+            const AirType::Kind k = vec ? mod.types[air_t.elems[0]].kind : air_t.kind;
+            if (k != AirType::Float && k != AirType::Half) return false;
+            const uint32_t lanes = vec ? air_t.count : 1;
+            const uint32_t nt = map_type(mod.values[inst.args[1]].type_id);
+            if (nt != (vec ? spv.type_vector(t_u32, lanes) : t_u32) && nt != (vec ? spv.type_vector(t_i32, lanes) : t_i32)) return false;
+            const uint32_t ft = vec ? spv.type_vector(t_f32, lanes) : t_f32;
+            const auto splat = [&](int32_t v) {
+                const uint32_t one = nt == t_i32 || (vec && nt == spv.type_vector(t_i32, lanes)) ? spv.const_i32(v)
+                                                                                                 : spv.const_u32(static_cast<uint32_t>(v));
+                return vec ? spv.const_composite(nt, std::vector<uint32_t>(lanes, one)) : one;
+            };
+            const auto op2 = [&](uint32_t op, uint32_t type, uint32_t a, uint32_t c) {
+                const uint32_t r = spv.alloc_id();
+                spv.emit_op(op, {type, r, a, c});
+                return r;
+            };
+            const auto power = [&](uint32_t n) {  // 2^n, n in -126..127
+                const uint32_t bits = op2(196 /* OpShiftLeftLogical */, nt, op2(128 /* OpIAdd */, nt, n, splat(127)), splat(23));
+                const uint32_t f = spv.alloc_id();
+                spv.emit_op(124 /* OpBitcast */, {ft, f, bits});
+                return f;
+            };
+            const uint32_t n = spv.alloc_id();
+            spv.emit_op(12 /* OpExtInst */, {nt, n, glsl_ext, 45 /* SClamp */, get_val(inst.args[1]), splat(-252), splat(254)});
+            const uint32_t half_n = op2(195 /* OpShiftRightArithmetic */, nt, n, splat(1));
+            uint32_t v = get_val(inst.args[0]);
+            if (k == AirType::Half) {
+                const uint32_t wide = spv.alloc_id();
+                spv.emit_op(115 /* OpFConvert */, {ft, wide, v});
+                v = wide;
+            }
+            v = op2(133 /* OpFMul */, ft, v, power(half_n));
+            v = op2(133 /* OpFMul */, ft, v, power(op2(130 /* OpISub */, nt, n, half_n)));
+            if (k == AirType::Half) {
+                const uint32_t narrow = spv.alloc_id();
+                spv.emit_op(115 /* OpFConvert */, {rt, narrow, v});
+                v = narrow;
+            }
+            return finish(v);
+        }
         if (base == "fmod" && inst.args.size() >= 2) {  // x - y * trunc(x / y): the sign of x, = OpFRem
             const uint32_t r = spv.alloc_id();
             // OpFRem is 140; until this fix 141 (OpFMod: the sign of y) was emitted here, so fmod with operands of
@@ -2752,7 +2797,8 @@ bool AirLowering::call_pack_unpack(const AirInst& inst, const std::string& cname
     const bool unpack = cname.rfind("air.unpack.", 0) == 0;
     if (!(unpack || cname.rfind("air.pack.", 0) == 0) || inst.args.empty() || inst.val_idx == ~0u) return false;
     const std::string rest = cname.substr(unpack ? 11 : 9);  // "<format>.<type>"
-    const std::string fmt = rest.substr(0, rest.find('.'));
+    // The compiler's own name of the 10-bit format is unorm.rgb10a2 (Mario Kart 8's vertex fetch, 2026-12-22).
+    const std::string fmt = rest.rfind("unorm.rgb10a2.", 0) == 0 ? "unorm10a2" : rest.substr(0, rest.find('.'));
     int ext_op = -1;  // GLSL.std.450 instruction, -1: unorm10a2
     uint32_t n = 0;
     if (fmt == "unorm4x8") {

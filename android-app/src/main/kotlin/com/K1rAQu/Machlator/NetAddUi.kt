@@ -48,9 +48,9 @@ class NetAddUi(private val activity: Activity, private val ui: UiKit, private va
             })
             window?.apply {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(560)), ViewGroup.LayoutParams.WRAP_CONTENT)
                 setGravity(Gravity.CENTER)
             }
+            WindowWidths.fit(activity, this, 560)
             setCanceledOnTouchOutside(false)
             setOnDismissListener {
                 closed = true

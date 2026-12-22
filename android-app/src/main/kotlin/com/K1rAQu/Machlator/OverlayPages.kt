@@ -17,7 +17,7 @@ typealias OverlayBuilder = (OverlayHost, OverlayItem) -> Unit
  */
 object OverlayPages {
     private val builders: Map<String, OverlayBuilder> =
-        GamePage.builders + PicturePage.builders + PerformancePage.builders + ControlsPage.builders +
+        GamePage.builders + OverlayHudPage.builders + PicturePage.builders + PerformancePage.builders + ControlsPage.builders +
             GameGraphicsPage.builders + DebugPage.builders
 
     /** Fills [into] with the block of [section] from the settings as they are now; [widthPx]: the page's width. */
@@ -98,10 +98,9 @@ object OverlayPages {
 /** The "after a restart" mark of an item, "" when it applies at once. */
 internal fun OverlayHost.tagOf(item: OverlayItem): String = OverlayModel.applyLabel(item.apply(facts))
 
-/** The first page: the HUD over the game and how this panel behaves. */
+/** The first page: the video recorder and how this panel behaves. */
 internal object GamePage {
-    val builders: Map<String, OverlayBuilder> = mapOf("hud_mode" to ::hudMode, "hud_place" to ::hudPlace,
-        "record" to ::record, "panel" to ::panel)
+    val builders: Map<String, OverlayBuilder> = mapOf("record" to ::record, "panel" to ::panel)
 
     /** The video recorder (GameRecorder). A choice made while it runs is for the next recording. */
     @Suppress("UNUSED_PARAMETER")
@@ -159,55 +158,6 @@ internal object GamePage {
     }
 
     @Suppress("UNUSED_PARAMETER")
-    private fun hudMode(h: OverlayHost, item: OverlayItem) {
-        h.selectRow("HUD", str(R.string.compact_frames_per_second_and_the), LiveSettings.HUD_LABELS, h.live.hudMode.coerceIn(0, 2)) { i ->
-            val turned = (h.live.hudMode == LiveSettings.HUD_OFF) != (i == LiveSettings.HUD_OFF)
-            h.live.hudMode = i
-            h.save()
-            h.onHudChanged()
-            if (turned) h.rebuild()  // the rows below belong to a HUD that is on
-        }
-    }
-
-    /** Its size, opacity, card and lock; its place is where the player drags it to. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun hudPlace(h: OverlayHost, item: OverlayItem) {
-        val live = h.live
-        if (live.hudMode == LiveSettings.HUD_OFF) return
-        h.sliderRow(str(R.string.hud_size), "", HudPlace.SCALE_MIN, HudPlace.SCALE_MAX, live.hudScale, 5, { "$it %" },
-            onChange = { v ->
-                live.hudScale = v
-                h.onHudChanged()
-            },
-            onDone = { h.save() })
-        h.sliderRow(str(R.string.hud_opacity), "", 20, 100, live.hudOpacity, 5, { "$it %" },
-            onChange = { v ->
-                live.hudOpacity = v
-                h.onHudChanged()
-            },
-            onDone = { h.save() })
-        h.switchRow(str(R.string.hud_background), str(R.string.hud_background_note), live.hudBackground) { on ->
-            live.hudBackground = on
-            h.save()
-            h.onHudChanged()
-        }
-        h.switchRow(str(R.string.hud_lock), str(R.string.hud_lock_note), live.hudLocked) { on ->
-            live.hudLocked = on
-            h.save()
-            h.onHudChanged()
-        }
-        val back = h.ui.ghost(str(R.string.hud_to_the_corner), Ui.ACCENT) {
-            live.hudX = 0
-            live.hudY = 0
-            h.save()
-            h.onHudChanged()
-        }
-        h.row(str(R.string.hud_place), str(R.string.hud_place_note), back)
-        // It can be dragged with the panel open too.
-        h.ticks += { back.visibility = if (live.hudX == 0 && live.hudY == 0) View.GONE else View.VISIBLE }
-    }
-
-    @Suppress("UNUSED_PARAMETER")
     private fun panel(h: OverlayHost, item: OverlayItem) {
         val prefs = h.live.overlay
         h.switchRow(str(R.string.pause_while_this_panel_is_open),
@@ -226,6 +176,78 @@ internal object GamePage {
     }
 }
 
+/** The HUD over the game, the same in every game: what it says, how it looks and where it stands. */
+internal object OverlayHudPage {
+    val builders: Map<String, OverlayBuilder> = mapOf("hud_mode" to ::hudMode, "hud_place" to ::hudPlace)
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun hudMode(h: OverlayHost, item: OverlayItem) {
+        h.switchRow("HUD", str(R.string.hud_for_all_games), h.live.hud.on) { on ->
+            h.live.hud.on = on
+            h.save()
+            h.onHudChanged()
+            h.rebuild()  // the rows below belong to a HUD that is on
+        }
+        if (!h.live.hud.on) return
+        var watts = HudItem.POWER in h.live.hud.items
+        h.block(hudChecks(h.activity, h.ui, h.live.hud, h.live.hudOffered(), 2) {
+            h.save()
+            h.onHudChanged()
+            // How the watts are counted is asked only while they are shown.
+            if (watts != (HudItem.POWER in h.live.hud.items)) {
+                watts = !watts
+                h.rebuild()
+            }
+        })
+        if (watts) h.selectRow(str(R.string.hud_batteries), str(R.string.hud_batteries_note), PhonePower.BATTERIES, PhonePower.batteries(h.activity)) { i ->
+            PhonePower.setBatteries(h.activity, i)
+        }
+    }
+
+    /** Column or line, its size, opacity, card and lock; its place is where the player drags it to. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun hudPlace(h: OverlayHost, item: OverlayItem) {
+        val live = h.live
+        if (!live.hud.on) return
+        h.selectRow(str(R.string.hud_layout), "", HUD_LAYOUTS, if (live.hud.line) 0 else 1) { i ->
+            live.hud.line = i == 0
+            h.save()
+            h.onHudChanged()
+        }
+        h.sliderRow(str(R.string.hud_size), "", HudPlace.SCALE_MIN, HudPlace.SCALE_MAX, live.hud.scale, 5, { "$it %" },
+            onChange = { v ->
+                live.hud.scale = v
+                h.onHudChanged()
+            },
+            onDone = { h.save() })
+        h.sliderRow(str(R.string.hud_opacity), "", HudSettings.OPACITY_MIN, 100, live.hud.opacity, 5, { "$it %" },
+            onChange = { v ->
+                live.hud.opacity = v
+                h.onHudChanged()
+            },
+            onDone = { h.save() })
+        h.switchRow(str(R.string.hud_background), str(R.string.hud_background_note), live.hud.background) { on ->
+            live.hud.background = on
+            h.save()
+            h.onHudChanged()
+        }
+        h.switchRow(str(R.string.hud_lock), str(R.string.hud_lock_note), live.hud.locked) { on ->
+            live.hud.locked = on
+            h.save()
+            h.onHudChanged()
+        }
+        val back = h.ui.ghost(str(R.string.hud_to_the_corner), Ui.ACCENT) {
+            live.hud.x = 0
+            live.hud.y = 0
+            h.save()
+            h.onHudChanged()
+        }
+        h.row(str(R.string.hud_place), str(R.string.hud_place_note), back)
+        // It can be dragged with the panel open too.
+        h.ticks += { back.visibility = if (live.hud.moved) View.VISIBLE else View.GONE }
+    }
+}
+
 /** The on-screen controls: which layout, how it shows, how the camera and the gyroscope answer. */
 internal object ControlsPage {
     val builders: Map<String, OverlayBuilder> = mapOf(
@@ -234,8 +256,8 @@ internal object ControlsPage {
 
     @Suppress("UNUSED_PARAMETER")
     private fun layout(h: OverlayHost, item: OverlayItem) {
-        // The same block the launcher's game screen has; here it also opens the editor over the game.
-        h.block(ControlProfilesBlock(h.activity, h.ui, h.controls, onChanged = { h.onPadChanged() }, onEdit = { h.onEditLayout() }).root)
+        // The same block the launcher's game screen has; here the editor opens over the game.
+        h.block(LayoutGallery(h.activity, h.ui, h.controls, onChanged = { h.onPadChanged() }, onEdit = { h.onEditLayout() }).root)
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -480,8 +502,8 @@ internal object DebugPage {
     private fun hudPipelines(h: OverlayHost, item: OverlayItem) {
         h.switchRow(str(R.string.pipelines_in_the_hud),
             str(R.string.the_detailed_hud_also_shows_the),
-            h.live.hudPipelines) { on ->
-            h.live.hudPipelines = on
+            h.live.hud.pipelines) { on ->
+            h.live.hud.pipelines = on
             h.save()
             h.onHudChanged()
         }

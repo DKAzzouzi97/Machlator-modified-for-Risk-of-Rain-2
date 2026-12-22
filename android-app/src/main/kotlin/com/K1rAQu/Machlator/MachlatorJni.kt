@@ -237,7 +237,7 @@ object MachlatorJni {
     const val EXP_HEAP_TEXTURES = 0x20  // placement heap textures in the heap's own memory, uncompressed (0.4.70)
     const val EXP_OLD_THREAD_PLACEMENT = 0x1000  // threads on cores and clocks as before 0.3.72
     const val EXP_OLD_WAKES = 0x2000  // a semaphore signal wakes every sleeper itself, as before 0.3.72
-    const val EXP_NO_UBO_CBUFFERS = 0x4000  // Qualcomm driver: constant buffers by address, no push-descriptor UBOs
+    const val EXP_NO_UBO_CBUFFERS = 0x4000  // Qualcomm driver and Mali: constant buffers by address, no push-descriptor UBOs
     const val EXP_FREE_DISPLAY_LINK = 0x8000  // CVDisplayLink ticks from its own timer, not on the screen's refreshes
     const val EXP_UNCACHED_BUFFERS = 0x1000000  // Shared / Managed MTLBuffers in write-combined memory
     const val EXP_RELAXED_MATH = 0x2000000  // 16-bit float maths in every pixel shader where the runtime allows it
@@ -297,6 +297,10 @@ object MachlatorJni {
      */
     @JvmStatic
     external fun nativeSetGameGamepad(on: Boolean): Boolean
+
+    /** Settings of the game's own page that its profile applies before the program runs ([GameGraphics.startVars]); before nativeRunGame. */
+    @JvmStatic
+    external fun nativeSetStartVars(vars: String)
 
     // Touch scheme -> the game's mouse and keyboard (AppKit events, docs/touch_controls.md).
     // Relative move in game view points, +dy = down (turns the camera while the game has locked the cursor).

@@ -47,6 +47,9 @@ struct VkAllocatedBuffer {
     uint64_t suballoc = 0;         // its range in a GpuAllocator block (0: not sub-allocated)
     bool host_mappable = false;    // its memory type is host-visible: map_lazily() can give a host address
     bool lazily_mapped = false;    // `mapped` came from map_lazily()
+    // Its memory came straight from the kernel, which hands out zeroed pages only. Turnip alone: its source shows that it
+    // keeps no released memory for the next allocation; of other drivers that is not known.
+    bool zeroed = false;
     // Where the buffer is bound, whoever owns that memory (its own, a placer's or the allocator's block), and the memory
     // type: create_linear_alias_image binds images over the buffer's bytes there. Null memory: not known.
     VkDeviceMemory bound_memory = VK_NULL_HANDLE;
@@ -165,6 +168,8 @@ public:
     bool has_filter_cubic() const { return has_filter_cubic_; }
     // Vulkan 1.2 drawIndirectCount is on and vkCmdDraw(Indexed)IndirectCount resolved (Metal indirect command buffers).
     bool has_draw_indirect_count() const { return has_draw_indirect_count_ && vkCmdDrawIndirectCount && vkCmdDrawIndexedIndirectCount; }
+    // An indirect draw may hold more than one command.
+    bool has_multi_draw_indirect() const { return has_multi_draw_indirect_; }
     // VK_GOOGLE_display_timing is on: presents carry ids and a "Display timing" line reports their times on screen.
     bool has_display_timing() const { return has_display_timing_; }
     // The swapchain's refresh cycle (vkGetRefreshCycleDurationGOOGLE), ns; 0 = unknown.
@@ -310,6 +315,10 @@ public:
     // `size` x `size` pixels in the game's 3D passes (VK_KHR_fragment_shading_rate, pipeline rate as dynamic state).
     // 0 = off. Set before init(); vrs_size() is what the device allows (0 when it does not offer it).
     void set_vrs_requested(uint32_t size) { vrs_requested_ = size; }
+    // Before init(): GPU memory mapped at addresses the caller names (map_block_at), without sparse heaps. placed_maps():
+    // whether this device can.
+    void set_placed_maps_requested(bool on) { placed_maps_requested_ = on; }
+    bool placed_maps() const { return placed_maps_; }
     uint32_t vrs_size() const { return vrs_size_; }
     // The game itself calls Vulkan (it carries MoltenVK) and shares this device: mvk_direct.hpp. The device is then
     // created with everything MoltenVK offers on a Mac and this driver has. Set before init(); off changes nothing.
@@ -556,6 +565,7 @@ public:
     // Constant buffers as UBOs is on (requested, Qualcomm's driver, every feature present); buffers with uniform usage
     // are then 256-byte aligned.
     bool ubo_cbuffers() const { return ubo_cbuffers_; }
+    bool ubo_cbuffers_exact() const { return ubo_cbuffers_exact_; }  // Mali (metal_shaders.hpp set_ubo_cbuffers_exact)
     // No shaderClipDistance (Mali): the translator emulates [[clip_distance]] (metal_shaders.hpp).
     bool clip_distance_emulated() const { return clip_distance_emulated_; }
     // Uniform texel buffers in an update-after-bind, dynamically / non-uniformly indexed bindless array (native
@@ -696,6 +706,7 @@ private:
     bool update_unused_while_pending_ = false;
     bool has_mirror_clamp_ = false;
     bool has_draw_indirect_count_ = false;
+    bool has_multi_draw_indirect_ = false;
     bool has_headless_ = false;
     bool has_swapchain_colorspace_ = false;  // VK_EXT_swapchain_colorspace (instance): HDR / wide-gamut color spaces
     bool surface_formats_logged_ = false;    // every format / color space of the surface, logged at the first swapchain
@@ -720,6 +731,8 @@ private:
     bool has_dmabuf_export_ = false;
     bool has_memory_fd_ = false;  // VK_KHR_external_memory_fd is enabled
     bool sparse_heaps_ = false;              // see sparse_heaps()
+    bool placed_maps_requested_ = false;
+    bool placed_maps_ = false;               // see placed_maps(); always on with sparse_heaps_
     VkDeviceSize placed_map_align_ = 4096;   // see placed_map_alignment()
     PFN_vkVoidFunction map_memory2_ = nullptr;    // vkMapMemory2KHR (own structures in vk_context.cpp: older headers)
     PFN_vkVoidFunction unmap_memory2_ = nullptr;  // vkUnmapMemory2KHR
@@ -746,6 +759,7 @@ private:
     bool game_vulkan_ = false;
     GameVulkanInfo game_vulkan_info_;
     bool ubo_cbuffers_ = false;
+    bool ubo_cbuffers_exact_ = false;
     bool driver_is_qualcomm_ = false;
     PFN_vkCmdPushDescriptorSetKHR push_descriptor_set_ = nullptr;
     PFN_vkGetShaderModuleIdentifierEXT get_module_identifier_ = nullptr;

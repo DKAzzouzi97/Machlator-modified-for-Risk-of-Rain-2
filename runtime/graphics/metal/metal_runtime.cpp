@@ -9,11 +9,17 @@
 #include "msl_to_air.hpp"
 #include "compile_governor.hpp"
 #include "metal_bg3fx.hpp"
+#include "metal_runtime_group_rules.hpp"
+#include "metal_runtime_group_size.hpp"
 #include "metal_runtime_particles.hpp"
 #include "metal_runtime_pso_wait.hpp"
 #include "metal_runtime_present_pacing.hpp"
+#include "metal_runtime_readback_run.hpp"
 #include "metal_runtime_span_index.hpp"
 #include "present_fit.hpp"
+#include "metal4_tables.hpp"
+#include "shared_memory_regions.hpp"
+#include "metal_runtime_scene_detail.hpp"
 #include "metal_runtime_scene_rule.hpp"
 #include "bake_skip.hpp"
 #include "copy_wait.hpp"
@@ -162,6 +168,9 @@ vk::VkContext* g_vk = nullptr;
 
 // MTLHeap placement and the texture memory pool: metal_runtime_mem_heaps.inl
 #include "metal_runtime_mem_heaps.inl"
+
+// The program's own memory as GPU memory: metal_runtime_shared_memory.inl
+#include "metal_runtime_shared_memory.inl"
 
 // Resource lifetime, MTLDevice / MTLBuffer / MTLTexture: metal_runtime_mem_resources.inl
 #include "metal_runtime_mem_resources.inl"
@@ -488,6 +497,12 @@ void on_app_background() {
 bool request_frame_probe(const std::string& label, const std::string& log_dir) {
     return frame_probe::request_on_demand(label, log_dir);
 }
+void plan_frame_probes(std::initializer_list<uint64_t> frames) {
+    size_t i = 0;
+    for (uint64_t f : frames) {
+        if (i < frame_probe::g_planned.size()) frame_probe::g_planned[i++].store(f, std::memory_order_relaxed);
+    }
+}
 
 void shutdown_flush() {
     stop_recording(5000);
@@ -810,6 +825,18 @@ void set_external_frame_gen_query(ExternalFrameGenQuery query) {
     external_fg::g_query.store(query, std::memory_order_release);
 }
 
+void share_game_memory(bool on) {
+    on = on && g_vk && g_vk->placed_maps();
+    if (on) {
+        machlator::core::g_memory_moving_hook.store(&sharedmem::on_fault, std::memory_order_release);
+        machlator::core::g_memory_unmap_hook.store(&sharedmem::before_unmap, std::memory_order_release);
+        machlator::core::g_memory_protect_hook.store(&sharedmem::protect, std::memory_order_release);
+        machlator::core::g_memory_keep_hook.store(&sharedmem::holds, std::memory_order_release);
+        MLR_LOGI(kTag, "Shared memory: buffers made over the program's own memory give the GPU that memory itself");
+    }
+    sharedmem::g_on.store(on, std::memory_order_release);
+}
+
 void set_game_fg(uint32_t engine) {
     if (engine >= game_fg::kEngines) engine = game_fg::kEngineAuto;
     const uint32_t pe = game_fg::g_engine.exchange(engine, std::memory_order_relaxed);
@@ -933,5 +960,10 @@ namespace {
 
 // register_metal_framework: metal_runtime_setup_register.inl
 #include "metal_runtime_setup_register.inl"
+
+// The part of Metal 4 a program can draw with (off unless asked for): metal_runtime_mtl4.inl
+#include "metal_runtime_mtl4.inl"
+void offer_metal4(loader::SymbolResolver& resolver) { mtl4::turn_on(resolver); }
+void set_usual_thread_group(uint32_t x, uint32_t y, uint32_t z) { g_group_sizes.set_unsaid({x, y, z}); }
 
 }  // namespace machlator::gfx::metal

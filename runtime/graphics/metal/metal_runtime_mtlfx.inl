@@ -4348,6 +4348,26 @@ void set_split_pass(const SplitPass& pass) {
                  : "one half per frame, the other keeps the last one (asked for by the game's profile)");
 }
 
+static void scene_detail_changed() {
+    const int shadows = g_shadow_detail.load(std::memory_order_relaxed);
+    const uint32_t plants = g_plant_quarters.load(std::memory_order_relaxed);
+    g_scene_less.store(shadows != static_cast<int>(ShadowDetail::kAll) || plants != kWholePlants, std::memory_order_relaxed);
+    static const char* const kShadows[] = {"nothing", "only what has bones", "everything but plants", "plants with half their mesh",
+                                           "as the game draws them"};
+    MLR_LOGI(kTag, "Scene detail (asked for by the game's profile): into shadow maps %s; %u %% of each plant's mesh", kShadows[shadows],
+             plants * 25);
+}
+
+void set_shadow_detail(ShadowDetail detail) {
+    const int now = std::clamp(static_cast<int>(detail), 0, static_cast<int>(ShadowDetail::kAll));
+    if (g_shadow_detail.exchange(now, std::memory_order_relaxed) != now) scene_detail_changed();
+}
+
+void set_plant_detail(uint32_t quarters) {
+    const uint32_t now = std::clamp(quarters, 1u, kWholePlants);
+    if (g_plant_quarters.exchange(now, std::memory_order_relaxed) != now) scene_detail_changed();
+}
+
 void set_velocity_pass_capture(bool on) {
     if (mtlfx::fg_snap::g_vel_capture.exchange(on, std::memory_order_relaxed) == on) return;
     MLR_LOGI(kTag, "Game frame generation: motion vectors from the game's velocity pass (RG16Float next to the depth) when "

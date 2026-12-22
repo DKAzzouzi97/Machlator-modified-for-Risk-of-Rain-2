@@ -3,7 +3,10 @@ package com.K1rAQu.Machlator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.widget.Toast
 import java.io.File
@@ -11,10 +14,19 @@ import java.io.File
 /**
  * Components shared by every game, kept in the app's own storage: Vulkan driver packages ([DriverStore]) and the
  * player's Lossless.dll for LSFG frame generation. The launcher's Components tab installs and removes them; a game's
- * screen only chooses among what is installed.
+ * screen chooses among what is installed, and can install and remove a driver itself.
  */
 object Components {
     /** The player's own Lossless.dll, copied into the app's data (never part of the APK). */
+    /** Arm's Mali: the GPU's device file. Its own Vulkan driver loses the device in games that PanVK gets through (2026-12-22). */
+    fun hasMali(): Boolean = File("/dev/mali0").exists() || File("/sys/class/misc/mali0").exists()
+
+    /** Where the authors of PanVK builds for Android publish them (the owner's links). */
+    val MALI_DRIVERS = listOf(
+        "PanVK (faux123)" to "https://github.com/faux123/panvk-faux123-driver-rg556/releases",
+        "PanVK (zenithblue)" to "https://github.com/zenithblue-oss/panvk-kbase-android/releases",
+    )
+
     fun lsfgDll(ctx: Context): File = File(GameLibrary.sharedLsfgDir(ctx), "Lossless.dll")
 
     fun displayName(ctx: Context, uri: Uri): String {
@@ -24,8 +36,19 @@ object Components {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
     }
 
-    /** Unpacks an adrenotools driver package picked by the player; [then] runs on the UI thread after either outcome. */
+    /** The system's file picker for a driver package; the answer comes to onActivityResult. */
+    fun pickDriver(activity: Activity, request: Int) = activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+    }, request)
+
+    /**
+     * Unpacks an adrenotools driver package picked by the player; [then] runs on the UI thread after either outcome, also
+     * when the screen was turned meanwhile and [activity] is gone.
+     */
     fun installDriver(activity: Activity, uri: Uri, then: (DriverStore.Driver?) -> Unit) {
+        val app = activity.applicationContext
         val name = displayName(activity, uri)
         val progress = AlertDialog.Builder(activity)
             .setTitle(str(R.string.installing_the_driver))
@@ -33,37 +56,75 @@ object Components {
             .setCancelable(false)
             .show()
         Thread {
-            val result = runCatching { DriverStore.install(activity, uri, name) }
-            activity.runOnUiThread {
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                progress.dismiss()
+            val result = runCatching { DriverStore.install(app, uri, name) }
+            Handler(Looper.getMainLooper()).post {
+                val there = !activity.isFinishing && !activity.isDestroyed
+                if (there) progress.dismiss()
                 result.onSuccess { d ->
-                    Toast.makeText(activity, str(R.string.installed, d.name), Toast.LENGTH_LONG).show()
+                    Toast.makeText(app, str(R.string.installed, d.name), Toast.LENGTH_LONG).show()
                     then(d)
                 }.onFailure { e ->
-                    AlertDialog.Builder(activity)
+                    val why = "$name\n\n${e.message ?: e.javaClass.simpleName}"
+                    if (there) AlertDialog.Builder(activity)
                         .setTitle(str(R.string.could_not_install))
-                        .setMessage("$name\n\n${e.message ?: e.javaClass.simpleName}")
+                        .setMessage(why)
                         .setPositiveButton("OK", null)
                         .show()
+                    else Toast.makeText(app, why, Toast.LENGTH_LONG).show()
                     then(null)
                 }
             }
         }.start()
     }
 
+    /** What [d] has left in the shader caches of all games. Off the UI thread: folders of thousands of files. */
+    private fun cachesOf(ctx: Context, d: DriverStore.Driver): List<DriverCaches.Found> {
+        fun owner(x: DriverStore.Driver) = DriverCaches.Owner(x.id, x.libraryName, x.isMesa, DriverCaches.idsIn(x.dir))
+        val gone = owner(d)
+        val others = DriverStore.list(ctx).filter { it.id != d.id }.map { owner(it) }
+        return File(ctx.filesDir, "games").listFiles().orEmpty().map { File(it, "data/shader_cache") }.filter { it.isDirectory }
+            .map { DriverCaches.find(it, gone, others) }.filter { !it.nothing }
+    }
+
+    /** Asks, then removes the driver and the shaders and pipelines built for it (user, 2026-12-22); [then] on the UI thread. */
     fun confirmDeleteDriver(activity: Activity, d: DriverStore.Driver, then: () -> Unit) {
-        AlertDialog.Builder(activity)
+        val app = activity.applicationContext
+        val text = str(R.string.the_driver_s_files_will_be, d.name)
+        val ask = AlertDialog.Builder(activity)
             .setTitle(str(R.string.delete_the_driver))
-            .setMessage(str(R.string.the_driver_s_files_will_be, d.name))
-            .setPositiveButton(str(R.string.delete)) { _, _ ->
-                if (!DriverStore.delete(activity, d.id)) {
-                    Toast.makeText(activity, str(R.string.could_not_delete), Toast.LENGTH_SHORT).show()
-                }
-                then()
-            }
+            .setMessage(text)
+            .setPositiveButton(str(R.string.delete)) { _, _ -> deleteDriver(activity, d, then) }
             .setNegativeButton(str(R.string.cancel), null)
             .show()
+        Thread {
+            val bytes = runCatching { cachesOf(app, d).sumOf { it.bytes } }.getOrDefault(0L)
+            if (bytes > 0) activity.runOnUiThread {
+                if (ask.isShowing && !activity.isDestroyed) ask.setMessage(text + "\n\n" + str(R.string.shaders_built_for_it, sizeText(bytes)))
+            }
+        }.start()
+    }
+
+    private fun deleteDriver(activity: Activity, d: DriverStore.Driver, then: () -> Unit) {
+        val app = activity.applicationContext
+        val progress = AlertDialog.Builder(activity).setMessage(str(R.string.deleting_the_driver, d.name)).setCancelable(false).show()
+        Thread {
+            // Its ids stand in its own folder: looked up before that is gone.
+            val left = runCatching { cachesOf(app, d) }.getOrDefault(emptyList())
+            val bytes = left.sumOf { it.bytes }
+            val gone = DriverStore.delete(app, d.id)
+            val clean = gone && left.map { it.remove() }.all { it }
+            Handler(Looper.getMainLooper()).post {
+                val there = !activity.isFinishing && !activity.isDestroyed
+                if (there) progress.dismiss()
+                Toast.makeText(app, when {
+                    !gone -> str(R.string.could_not_delete)
+                    !clean -> str(R.string.some_cache_files_could_not_be)
+                    bytes > 0 -> str(R.string.driver_deleted_with_shaders, sizeText(bytes))
+                    else -> str(R.string.driver_deleted)
+                }, Toast.LENGTH_LONG).show()
+                then()
+            }
+        }.start()
     }
 
     /** Copies the picked file into the app's data after checking that it is a Windows DLL; [then] on the UI thread. */

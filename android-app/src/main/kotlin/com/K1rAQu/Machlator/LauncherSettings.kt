@@ -31,6 +31,11 @@ class LauncherSettings(private val activity: Activity, private val ui: UiKit, pr
     var open: String? = if (wide) sections.first().id else null
         private set
 
+    /** The section the player went to; null while a screen on its side shows the first one only because it must show one. A
+     *  phone turned upright again then has the list, as before the turn. */
+    var picked: String? = null
+        private set
+
     private val host = PageHost(activity)
     private val page: ScrollView? get() = host.page as ScrollView?
     private var body: LinearLayout? = null
@@ -41,9 +46,7 @@ class LauncherSettings(private val activity: Activity, private val ui: UiKit, pr
     private val listHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val side: SectionSide? = if (wide) SectionSide(activity, sections.map { row(it, small = true) }) else null
     private val sideScroll: ScrollView? = side?.let { list ->
-        ScrollView(activity).apply {
-            isVerticalScrollBarEnabled = false
-            clipToPadding = false
+        PageScroll(activity).apply {
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(8), dp(12), dp(8), dp(12))
@@ -83,6 +86,7 @@ class LauncherSettings(private val activity: Activity, private val ui: UiKit, pr
     fun show(id: String?, animate: Boolean) {
         val to = sections.firstOrNull { it.id == id }?.id ?: if (wide) sections.first().id else null
         clearSearch()
+        picked = if (id == null) null else to
         if (page != null && to == open) return
         val before = sections.indexOfFirst { it.id == open }
         val after = sections.indexOfFirst { it.id == to }
@@ -106,7 +110,7 @@ class LauncherSettings(private val activity: Activity, private val ui: UiKit, pr
     /** What is shown is read again (a setting changed elsewhere, a driver installed); the place on the page stays. */
     fun refresh() {
         if (page == null) {
-            show(open, animate = false)
+            show(picked, animate = false)
             return
         }
         val col = body
@@ -145,6 +149,9 @@ class LauncherSettings(private val activity: Activity, private val ui: UiKit, pr
     }
 
     fun find(text: String) = search.second.setText(text)
+
+    /** What is typed in the search. */
+    val words: String get() = query
 
     private fun showFound() {
         listHost.removeAllViews()
@@ -220,10 +227,7 @@ class LauncherSettings(private val activity: Activity, private val ui: UiKit, pr
         body = col
         fill(col, id)
         refreshSummaries()
-        return ScrollView(activity).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            clipToPadding = false
+        return PageScroll(activity).apply {
             setPadding(0, 0, 0, bottomRoom)
             addView(col)
         }
@@ -314,6 +318,10 @@ class AppearancePage(private val activity: Activity, private val ui: UiKit, priv
             }.first,
             ui.choice(str(R.string.cover_size), str(R.string.covers_note), listOf(str(R.string.covers_large), str(R.string.covers_small)),
                 if (LauncherTheme.smallCovers(activity)) 1 else 0, usual = 0) { i -> LauncherTheme.setSmallCovers(activity, i == 1) }.first,
+            ui.choice(str(R.string.bottom_menu), str(R.string.bottom_menu_note), listOf(str(R.string.menu_floating), str(R.string.menu_fixed)),
+                if (LauncherTheme.navFixed(activity)) 1 else 0, usual = 0) { i ->
+                if (LauncherTheme.navFixed(activity) != (i == 1)) { LauncherTheme.setNavFixed(activity, i == 1); onChanged() }
+            }.first,
             ui.toggle(str(R.string.game_color), str(R.string.game_color_note), LauncherTheme.gameColor(activity)) {
                 LauncherTheme.setGameColor(activity, it)
             }.first,

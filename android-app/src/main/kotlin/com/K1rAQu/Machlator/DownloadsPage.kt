@@ -23,6 +23,12 @@ class DownloadsPage(private val activity: Activity, private val ui: UiKit, priva
         fun game(id: String): GameEntry?
         fun play(e: GameEntry)
         fun freeBytes(): Long
+        /** New versions of installed games the player has not taken yet. */
+        fun updates(): List<SteamUpdates.Update>
+        fun update(list: List<SteamUpdates.Update>)
+        /** What is known of the games' updates, in a few words; null = there is no game to look at. */
+        fun updatesState(): String?
+        fun lookForUpdates()
     }
 
     private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
@@ -60,7 +66,8 @@ class DownloadsPage(private val activity: Activity, private val ui: UiKit, priva
     private var freeAt = 0L
 
     fun show(works: List<Work>, done: List<Finished.Item>) {
-        val set = works.joinToString("|") { it.signature } + "#" + done.joinToString("|") { "${it.name}:${it.gameId}:${it.note}:${it.gameId?.let { g -> host.game(g) != null }}" }
+        val set = works.joinToString("|") { it.signature } + "#" + done.joinToString("|") { "${it.name}:${it.gameId}:${it.note}:${it.gameId?.let { g -> host.game(g) != null }}" } +
+            "#" + host.updates().joinToString("|") { it.key } + "#" + host.updatesState()
         if (set != shown) {
             shown = set
             build(works, done)
@@ -87,10 +94,8 @@ class DownloadsPage(private val activity: Activity, private val ui: UiKit, priva
         total = null
         speed = null
         body.removeAllViews()
-        if (works.isEmpty() && done.isEmpty()) {
-            body.addView(nothing())
-            return
-        }
+        val updates = host.updates()
+        if (works.isEmpty() && done.isEmpty()) body.addView(nothing(), ui.panelLp())
         if (works.any { it.kind != Work.Kind.DELETE }) body.addView(summary(works), ui.panelLp())
         val now = works.filter { it.stage == Work.Stage.RUNNING }
         val queue = works.filter { it.stage == Work.Stage.QUEUED || it.stage == Work.Stage.WAITING }
@@ -98,6 +103,8 @@ class DownloadsPage(private val activity: Activity, private val ui: UiKit, priva
         section(str(R.string.downloads_now), now.map { row(it) })
         section(str(R.string.downloads_queue, queue.size), queue.map { row(it) })
         section(str(R.string.downloads_wait_for_you), yours.map { row(it) })
+        val look = host.updatesState()?.let { now -> ui.action(str(R.string.check_the_games_now), now, onClick = if (SteamUpdates.checking) null else ({ host.lookForUpdates() })) }
+        section(str(R.string.game_updates), updates.map { update(it) } + listOfNotNull(look), if (updates.size > 1) str(R.string.update_all) else "") { host.update(updates) }
         section(str(R.string.downloads_finished), done.map { finished(it) }, str(R.string.downloads_clear)) { Finished.clear(); show(works, Finished.items) }
         if (works.isNotEmpty()) body.addView(ui.body(str(R.string.downloads_foot) + "\n\n" + str(R.string.the_download_goes_on_with_the), Ui.DIM, 12.5f)
             .apply { setPadding(dp(4), dp(8), dp(4), 0) })
@@ -211,6 +218,20 @@ class DownloadsPage(private val activity: Activity, private val ui: UiKit, priva
                 addView(detail.apply { setPadding(0, dp(7), dp(4), 0) })
             }
         }
+    }
+
+    private fun update(u: SteamUpdates.Update): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(10), 0, dp(10))
+        addView(Covers.small(activity, u.name, GameIcons.get(activity, u.gameId), null, dp(48), dp(13).toFloat()), LinearLayout.LayoutParams(dp(48), dp(48)))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(4), 0)
+            addView(title(u.name))
+            addView(ui.body(SteamUpdateSheet.version(u).ifEmpty { str(R.string.update_available) }, Ui.MUTED, 13f).apply { setPadding(0, dp(2), 0, 0) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(ui.iconButton(Icon.DOWNLOAD, Ui.ACCENT) { host.update(listOf(u)) }.apply { contentDescription = "${str(R.string.update_now)}: ${u.name}" }, buttonLp())
     }
 
     private fun finished(f: Finished.Item): View {

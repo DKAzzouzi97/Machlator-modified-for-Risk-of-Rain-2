@@ -174,6 +174,8 @@ int darwin_mkdir(const char*, mode_t);
 int darwin_unlink(const char*);
 int darwin_rmdir(const char*);
 int darwin_rename(const char*, const char*);
+int darwin_renamex_np(const char*, const char*, unsigned);
+int darwin_unlinkat(int, const char*, int);
 int darwin_chmod(const char*, mode_t);
 int darwin_fchmodat(int, const char*, mode_t, int);
 int darwin_fsync(int);
@@ -307,6 +309,18 @@ long darwin_dispatch_semaphore_wait(void*, uint64_t);
 void* darwin_dispatch_data_create(const void*, size_t, void*, void*);
 size_t darwin_dispatch_data_get_size(void*);
 bool darwin_dispatch_data_apply(void*, void*);
+void* darwin_dispatch_data_create_subrange(void*, size_t, size_t);
+void* darwin_dispatch_data_create_map(void*, const void**, size_t*);
+void* darwin_dispatch_data_create_concat(void*, void*);
+void darwin_dispatch_queue_set_specific(void*, const void*, void*, void (*)(void*));
+void* darwin_dispatch_queue_get_specific(void*, const void*);
+void* darwin_dispatch_get_specific(const void*);
+void* darwin_dispatch_block_create(unsigned long, void*);
+void* darwin_dispatch_block_create_with_qos_class(unsigned long, unsigned, int, void*);
+long darwin_dispatch_block_wait(void*, uint64_t);
+void darwin_dispatch_block_notify(void*, void*, void*);
+void darwin_dispatch_block_cancel(void*);
+long darwin_dispatch_block_testcancel(void*);
 void darwin_dispatch_sync(void*, void*);
 void darwin_dispatch_sync_f(void*, void*, void (*)(void*));
 void darwin_dispatch_barrier_sync(void*, void*);
@@ -735,6 +749,8 @@ int mlr_darwin_swprintf(wchar_t*, size_t, const wchar_t*, ...);
 int mlr_darwin_wprintf(const wchar_t*, ...);
 int mlr_darwin_asprintf(char**, const char*, ...);
 int mlr_darwin_open(const char*, int, ...);
+int mlr_darwin_openat(int, const char*, int, ...);
+int mlr_darwin_open_dprotected(const char*, int, int, int, ...);
 int mlr_darwin_fcntl(int, int, ...);
 }
 
@@ -798,6 +814,14 @@ __asm__(
     "mlr_darwin_open:\n"
     "  ldr w2, [sp]\n"
     "  b darwin_open_mode\n"
+    ".global mlr_darwin_openat\n"
+    "mlr_darwin_openat:\n"
+    "  ldr w3, [sp]\n"
+    "  b darwin_openat_mode\n"
+    ".global mlr_darwin_open_dprotected\n"
+    "mlr_darwin_open_dprotected:\n"
+    "  ldr w4, [sp]\n"
+    "  b darwin_open_dprotected_mode\n"
     ".global mlr_darwin_fcntl\n"
     "mlr_darwin_fcntl:\n"
     "  ldr x2, [sp]\n"
@@ -1713,6 +1737,8 @@ void register_darwin_symbols(
     // Filesystem / POSIX IO
 #if defined(__aarch64__)
     reg("_open", &mlr_darwin_open);
+    reg("_openat", &mlr_darwin_openat);
+    reg("_open_dprotected_np", &mlr_darwin_open_dprotected);
 #else
     reg("_open", &darwin_open);
 #endif
@@ -1735,6 +1761,8 @@ void register_darwin_symbols(
     reg("_unlink", &darwin_unlink);
     reg("_rmdir", &darwin_rmdir);
     reg("_rename", &darwin_rename);
+    reg("_renamex_np", &darwin_renamex_np);
+    reg("_unlinkat", &darwin_unlinkat);
     reg("_chmod", &darwin_chmod);
     reg("_fchmodat", &darwin_fchmodat);
     reg("_fsync", &darwin_fsync);
@@ -2005,6 +2033,7 @@ void register_darwin_symbols(
     reg("_setlocale", errno_synced<&setlocale, Fails::kNull>);
     reg("_newlocale", errno_synced<&newlocale, Fails::kNull>);
     reg("_freelocale", &freelocale);
+    reg("_uselocale", &uselocale);  // LC_GLOBAL_LOCALE is -1 in both systems
     reg("_localeconv", &localeconv);
     reg("_abort", &std::abort);
     reg("_exit", +[](int code) {
@@ -2053,6 +2082,7 @@ void register_darwin_symbols(
             MLR_LOGI("MLR_CRT", "_exit(173): Mac App Store receipt check bypassed (DRM-free). The game continues");
             return;
         }
+        report_fault_being_handled("  (the program's own handler wrote its report too and ended the process)\n");
         write_file_io_report(&log_io_report_line, false);
         machlator::flush_log();
         ::_exit(code);
@@ -2167,6 +2197,33 @@ void register_darwin_symbols(
     reg("_floor", static_cast<double (*)(double)>(&std::floor));
     reg("_floorf", &std::floorf);
     reg("_sqrt", static_cast<double (*)(double)>(&std::sqrt));
+    // Functions the compiler usually turns into one instruction; code built without optimisation calls them.
+    reg("_fabsf", static_cast<float (*)(float)>(&::fabsf));
+    reg("_rintf", static_cast<float (*)(float)>(&::rintf));
+    reg("_truncf", static_cast<float (*)(float)>(&::truncf));
+    reg("_rint", static_cast<double (*)(double)>(&::rint));
+    reg("_copysign", static_cast<double (*)(double, double)>(&::copysign));
+    reg("_copysignf", static_cast<float (*)(float, float)>(&::copysignf));
+    reg("_fmax", static_cast<double (*)(double, double)>(&::fmax));
+    reg("_fmaxf", static_cast<float (*)(float, float)>(&::fmaxf));
+    reg("_fmin", static_cast<double (*)(double, double)>(&::fmin));
+    reg("_fminf", static_cast<float (*)(float, float)>(&::fminf));
+    reg("_fdim", static_cast<double (*)(double, double)>(&::fdim));
+    reg("_fdimf", static_cast<float (*)(float, float)>(&::fdimf));
+    reg("_fma", static_cast<double (*)(double, double, double)>(&::fma));
+    reg("_fmaf", static_cast<float (*)(float, float, float)>(&::fmaf));
+    reg("_lrint", static_cast<long (*)(double)>(&::lrint));
+    reg("_lrintf", static_cast<long (*)(float)>(&::lrintf));
+    reg("_llrint", static_cast<long long (*)(double)>(&::llrint));
+    reg("_llrintf", static_cast<long long (*)(float)>(&::llrintf));
+    reg("_lround", static_cast<long (*)(double)>(&::lround));
+    reg("_lroundf", static_cast<long (*)(float)>(&::lroundf));
+    reg("_llround", static_cast<long long (*)(double)>(&::llround));
+    reg("_llroundf", static_cast<long long (*)(float)>(&::llroundf));
+    reg("_scalbn", static_cast<double (*)(double, int)>(&::scalbn));
+    reg("_abs", static_cast<int (*)(int)>(&::abs));
+    reg("_labs", static_cast<long (*)(long)>(&::labs));
+    reg("_llabs", static_cast<long long (*)(long long)>(&::llabs));
     reg("_sqrtf", &std::sqrtf);
     reg("_fabs", static_cast<double (*)(double)>(&std::fabs));
     reg("_trunc", static_cast<double (*)(double)>(&std::trunc));
@@ -2499,6 +2556,18 @@ void register_darwin_symbols(
     reg("_dispatch_data_create", &darwin_dispatch_data_create);
     reg("_dispatch_data_get_size", &darwin_dispatch_data_get_size);
     reg("_dispatch_data_apply", &darwin_dispatch_data_apply);
+    reg("_dispatch_data_create_subrange", &darwin_dispatch_data_create_subrange);
+    reg("_dispatch_data_create_map", &darwin_dispatch_data_create_map);
+    reg("_dispatch_data_create_concat", &darwin_dispatch_data_create_concat);
+    reg("_dispatch_queue_set_specific", &darwin_dispatch_queue_set_specific);
+    reg("_dispatch_queue_get_specific", &darwin_dispatch_queue_get_specific);
+    reg("_dispatch_get_specific", &darwin_dispatch_get_specific);
+    reg("_dispatch_block_create", &darwin_dispatch_block_create);
+    reg("_dispatch_block_create_with_qos_class", &darwin_dispatch_block_create_with_qos_class);
+    reg("_dispatch_block_wait", &darwin_dispatch_block_wait);
+    reg("_dispatch_block_notify", &darwin_dispatch_block_notify);
+    reg("_dispatch_block_cancel", &darwin_dispatch_block_cancel);
+    reg("_dispatch_block_testcancel", &darwin_dispatch_block_testcancel);
     reg("_dispatch_sync", &darwin_dispatch_sync);
     reg("_dispatch_apply", &darwin_dispatch_apply);
     reg("_dispatch_apply_f", &darwin_dispatch_apply_f);

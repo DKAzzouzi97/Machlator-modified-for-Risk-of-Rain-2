@@ -410,12 +410,7 @@ std::unordered_map<std::string, void*>& set_items(SetObj* s) {
 }
 bool is_set(const void* o) { return o && g_cls_nsset && class_is_kind(objc::object_class(o), g_cls_nsset); }
 std::string set_key(const void* o) {
-    if (cf_is_string(o)) return cf_string_utf8(o);
-    if (CfNumberValue v; cf_number_value(o, &v)) return cf_dictionary_key(o);
-    if (cf_kind_of(o) == CfKind::kData) {
-        const auto& b = static_cast<const CFDataObj*>(o)->bytes;
-        return "\x03" + std::string(b.begin(), b.end());
-    }
+    if (std::string text; cf_value_key(o, &text)) return text;
     char buf[32];
     std::snprintf(buf, sizeof(buf), "\x01%p", o);
     return buf;
@@ -484,7 +479,7 @@ std::vector<void*> objects_of(const void* c) {
 void* set_with(objc::ObjcClass* cls, const std::vector<void*>& objects) {
     SetObj* s = new_set(cls);
     for (void* o : objects) set_add(s, o);
-    return objc::autorelease_object(s);
+    return objc::autorelease_made(s);
 }
 
 // =====================================================================================================================
@@ -516,23 +511,27 @@ void* new_enumerator(CFArrayObj* arr, objc::ObjcClass* cls = nullptr, std::strin
 
 // for-in over a dictionary walks its keys: the key objects of the last walk of each dictionary, kept until its next one.
 std::mutex g_dict_walk_mtx;
-std::unordered_map<const void*, std::vector<void*>> g_dict_walk_keys;  // made by key_object: +1 each
+struct DictWalk {
+    std::vector<void*> keys;
+    std::vector<void*> made;  // those key_object made: +1 each
+};
+std::unordered_map<const void*, DictWalk> g_dict_walk_keys;
 size_t dict_fast_enum(CFDictObj* d, objc::SEL, FastEnumState* st, void**, size_t) {
     if (!d || !st || st->state != 0 || d->kv.empty()) return 0;
-    std::vector<void*> keys;
-    for (const auto& kv : d->kv) keys.push_back(key_object(kv.first));
-    std::vector<void*> old;
-    std::lock_guard lock(g_dict_walk_mtx);
-    std::vector<void*>& slot = g_dict_walk_keys[d];
-    old.swap(slot);
-    slot = std::move(keys);
-    for (void* k : old) {
-        if (cf_is_string(k) || cf_kind_of(k) == CfKind::kNumber) release_any(k);
+    DictWalk walk;
+    for (const auto& kv : d->kv) {
+        void* key = key_object(d->kv, kv.first);
+        walk.keys.push_back(key);
+        if (key_is_made(key)) walk.made.push_back(key);
     }
+    std::lock_guard lock(g_dict_walk_mtx);
+    DictWalk& slot = g_dict_walk_keys[d];
+    std::swap(slot, walk);
+    for (void* k : walk.made) release_any(k);
     st->state = 1;
-    st->items = slot.data();
+    st->items = slot.keys.data();
     st->mutations = &g_no_mutations;
-    return slot.size();
+    return slot.keys.size();
 }
 
 // =====================================================================================================================
@@ -575,7 +574,7 @@ void perform_on_main(void* target, objc::SEL sel, void* arg, bool wait) {
     retain_any(target);
     retain_any(arg);
     if (!wait) {
-        on_main_queue([target, sel, arg] {
+        on_main_run_loop([target, sel, arg] {
             objc::mlr_objc_msgSend(target, sel, arg);
             release_any(target);
             release_any(arg);
@@ -584,7 +583,7 @@ void perform_on_main(void* target, objc::SEL sel, void* arg, bool wait) {
     }
     auto done = std::make_shared<std::pair<std::mutex, std::condition_variable>>();
     auto finished = std::make_shared<bool>(false);
-    on_main_queue([target, sel, arg, done, finished] {
+    on_main_run_loop([target, sel, arg, done, finished] {
         objc::mlr_objc_msgSend(target, sel, arg);
         release_any(target);
         release_any(arg);
@@ -868,7 +867,30 @@ extern "C" void* mlr_fw_set_with_objects_impl(void* cls, objc::SEL, void* first,
     return set_with(static_cast<objc::ObjcClass*>(cls), objects);
 }
 
+void* cf_key_object(const DictStore& kv, const std::string& k, bool* made) {
+    void* key = key_object(kv, k);
+    if (made) *made = key_is_made(key);
+    return key;
+}
+bool cf_is_ns_set(const void* obj) { return is_set(obj); }
+std::vector<void*> cf_ns_set_objects(const void* set) { return is_set(set) ? objects_of(set) : std::vector<void*>(); }
+void* cf_ns_set_member(const void* set, const void* value) {
+    return is_set(set) ? set_member(static_cast<SetObj*>(const_cast<void*>(set)), value) : nullptr;
+}
+void cf_ns_set_change(void* set, void* value, CfSetChange what) {
+    if (!is_set(set)) return;
+    auto* s = static_cast<SetObj*>(set);
+    switch (what) {
+        case CfSetChange::kAdd: set_add(s, value); break;
+        case CfSetChange::kRemove: set_remove(s, value); break;
+        case CfSetChange::kClear: set_clear(s); break;
+    }
+}
+
 namespace {
+
+#include "frameworks_pointer_tables.inl"
+#include "frameworks_small_classes.inl"
 
 void register_foundation_more(loader::SymbolResolver& resolver) {
     using objc::IMP;
@@ -911,7 +933,7 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
     });
     ACM(nsobj, "methodForSelector:", +[](ObjcClass* self, SEL, SEL sel) -> void* { return self ? find_imp(self->isa, sel) : nullptr; });
     ACM(nsobj, "instanceMethodForSelector:", +[](ObjcClass* self, SEL, SEL sel) -> void* { return find_imp(self, sel); });
-    // Delayed performs run from the main run loop (a timer of their own); main-thread performs as main-queue blocks.
+    // Delayed performs run from the main run loop (a timer of their own); main-thread performs are its sources.
     g_cls_call_target = cls_or_new("MLRCallTarget", nsobj, sizeof(CallTargetObj));
     M(g_cls_call_target, "mlrFire:", +[](CallTargetObj* c, SEL, void* timer) {
         if (!c || c->cancelled.load()) return;
@@ -1486,9 +1508,8 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
             bool stop = false;
             for (size_t i = 0; i < items.size() && !stop; ++i) {
                 objc::AutoreleasePoolScope pool;
-                void* key = key_object(items[i].first);
-                const bool made = cf_is_string(key) || cf_kind_of(key) == CfKind::kNumber;
-                if (made) objc::autorelease_object(static_cast<ObjcObject*>(key));
+                void* key = key_object(self->kv, items[i].first);
+                if (key_is_made(key)) objc::autorelease_object(static_cast<ObjcObject*>(key));
                 invoke_block(blk, key, items[i].second, &stop);
             }
         });
@@ -1498,9 +1519,9 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
         AM(d, "keyEnumerator", +[](CFDictObj* self, SEL) -> void* {
             auto* r = new_owning_array();
             for (const auto& kv : self ? self->kv : DictStore()) {
-                void* key = key_object(kv.first);
+                void* key = key_object(self->kv, kv.first);
                 arr_insert(r, r->items.size(), key);
-                if (cf_is_string(key) || cf_kind_of(key) == CfKind::kNumber) release_any(key);
+                if (key_is_made(key)) release_any(key);
             }
             return new_enumerator(r);
         });
@@ -1514,7 +1535,7 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
             nsdict_init(self, nullptr);
             own_if_mutable(self);
             if (other && cf_kind_of(other) == CfKind::kDictionary) {
-                for (const auto& kv : other->kv) dict_put(self, kv.first, kv.second);
+                for (const auto& kv : other->kv) dict_put(self, kv.first, kv.second, other->kv.held_key(kv.first));
             }
             return self;
         });
@@ -1535,20 +1556,19 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
             bool stop = false;
             for (const auto& kv : self ? self->kv : DictStore()) {
                 if (stop) break;
-                void* key = objc::autorelease_object(static_cast<ObjcObject*>(key_object(kv.first)));
+                void* key = key_object(self->kv, kv.first);
+                if (key_is_made(key)) objc::autorelease_object(static_cast<ObjcObject*>(key));
                 if (call_block<bool>(blk, key, kv.second, &stop)) keys.push_back(key);
             }
             return set_with(g_cls_nsset, keys);
         });
         AM(g_cls_nsmutable_dict, "setDictionary:", +[](CFDictObj* self, SEL, CFDictObj* other) {
             if (!self) return;
-            std::vector<std::pair<std::string, void*>> keep;
-            if (other && cf_kind_of(other) == CfKind::kDictionary) {
-                for (const auto& kv : other->kv) keep.emplace_back(kv.first, retain_any(kv.second));
-            }
+            const DictStore keep = other && cf_kind_of(other) == CfKind::kDictionary ? other->kv : DictStore();
+            for (const auto& kv : keep) retain_any(kv.second);
             dict_clear(self);
-            for (auto& [k, v] : keep) {
-                dict_put(self, k, v);
+            for (const auto& [k, v] : keep) {
+                dict_put(self, k, v, keep.held_key(k));
                 release_any(v);
             }
         });
@@ -1603,7 +1623,7 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
         M(s, "allObjects", +[](SetObj* self, SEL) -> void* {
             auto* r = new_owning_array();
             for (void* o : objects_of(self)) arr_insert(r, r->items.size(), o);
-            return objc::autorelease_object(r);
+            return objc::autorelease_made(r);
         });
         M(s, "objectEnumerator", +[](SetObj* self, SEL) -> void* {
             auto* r = new_owning_array();
@@ -1731,6 +1751,9 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
             return objc::autorelease_object(r);
         });
     }
+
+    register_pointer_tables();  // needs the sets
+    register_small_classes();
 
     // --- NSPredicate with a block --------------------------------------------------------------------------------
     if (ObjcClass* pred = objc::lookup_class("NSPredicate")) {
@@ -2121,7 +2144,7 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
                 auto* r = static_cast<CFDictObj*>(make_owning_dict(new_dict()));
                 for (void* k : keys ? keys->items : std::vector<void*>()) {
                     void* v = nullptr;
-                    if (fw_msg<bool>(self, "getResourceValue:forKey:error:", &v, k, error) && v) dict_put(r, cf_dictionary_key(k), v);
+                    if (fw_msg<bool>(self, "getResourceValue:forKey:error:", &v, k, error) && v) dict_put(r, cf_dictionary_key(k), v, k);
                 }
                 return objc::autorelease_object(r);
             });
@@ -2579,6 +2602,14 @@ void register_foundation_more(loader::SymbolResolver& resolver) {
 #undef CM
 #undef AM
 #undef ACM
+    for (ObjcClass* c : {g_cls_nsstring, g_cls_nsdata, g_cls_nsarray, g_cls_nsdict, g_cls_nsset, g_cls_nsnumber, g_cls_nsurl,
+                         objc::lookup_class("NSDate"), objc::lookup_class("NSValue")}) {
+        objc::add_protocols(c, {"NSCopying", "NSCoding", "NSSecureCoding"});
+    }
+    for (ObjcClass* c : {g_cls_nsstring, g_cls_nsdata, g_cls_nsarray, g_cls_nsdict, g_cls_nsset}) {
+        objc::add_protocols(c, {"NSMutableCopying"});
+    }
+    for (ObjcClass* c : {g_cls_nsarray, g_cls_nsdict, g_cls_nsset}) objc::add_protocols(c, {"NSFastEnumeration"});
     MLR_LOGI(kTag, "Foundation additions registered (NSSet, block enumeration, NSString / NSData / NSFileManager / NSURL files, "
              "block timers and threads, performs, NSInputStream, NSURLSession)");
 }

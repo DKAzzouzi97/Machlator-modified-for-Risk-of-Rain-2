@@ -357,6 +357,7 @@ bool AirLowering::begin() {
         if (!stage_in_link(mod, *linked, out_error, linked_uses)) return false;
     }
     canonical_calls(mod);
+    join_split_arrays(mod);
     retype_scratch_allocas(mod);
     promote_const_buffer_allocas(mod, fn.name);
     hoist_uniform_constant_loads(mod, fn.name);

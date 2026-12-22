@@ -32,8 +32,8 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
     /** [parts]: what the section is set to, in a few words each. */
     class Section(val id: String, val icon: Icon, val title: String, val parts: () -> List<String>)
 
-    /** Why the game cannot start: a tap does [run]; [hint] says what that is ("" = nothing). */
-    class Notice(val title: String, val detail: String, val hint: String, val run: () -> Unit)
+    /** Why the game cannot start, or - not [blocks] - something about it: a tap does [run]; [hint] says what that is ("" = nothing). */
+    class Notice(val title: String, val detail: String, val hint: String, val blocks: Boolean = true, val run: () -> Unit)
 
     interface Host {
         fun save()
@@ -57,6 +57,11 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
 
     /** The section on screen; null = the first page (upright only). */
     var open: String? = if (wide) sections.first().id else null
+        private set
+
+    /** The section the player went to; null while a screen on its side shows the first one only because it must show one. A
+     *  phone turned upright again then has the first page, as before the turn. */
+    var picked: String? = null
         private set
     private var query = ""
 
@@ -218,6 +223,7 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
     /** Opens [id] (null = the first page; on its side the first section). An unknown one is taken as null. */
     fun show(id: String?, animate: Boolean) {
         val to = sections.firstOrNull { it.id == id }?.id ?: if (wide) sections.first().id else null
+        picked = if (id == null) null else to
         if (page != null && to == open && query.isEmpty() && !resultsShown) return
         val before = sections.indexOfFirst { it.id == open }
         val after = sections.indexOfFirst { it.id == to }
@@ -226,6 +232,32 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
         wanted = -1
         val dir = if (after >= before) 1 else -1
         stage.swap(build(), if (wide || !animate) 0 else dp(30) * dir, if (wide && animate) dp(20) * dir else 0, animate)
+    }
+
+    /** This page takes the place of [was], made before the phone was turned and still on the screen: its section, its search, its place and the cursor. */
+    fun takeOver(was: GameHome) {
+        val typing = was.view.findFocus() as? EditText
+        val cursor = typing?.selectionStart ?: 0
+        val option = typing?.let { f -> was.cards.firstNotNullOfOrNull { it.around(f) } }
+        allChanged = was.allChanged
+        // Upright what a search found stands on the first page.
+        show(if (was.resultsShown && !wide) null else was.picked, animate = false)
+        if (was.picked == was.open) scroll = was.scroll
+        if (was.query.isNotEmpty()) find(was.query)
+        view.post {
+            val field = if (typing == null) return@post else if (typing === was.searchField) searchField
+                else cards.firstNotNullOfOrNull { c -> option?.let { c.holder(it) } }?.let { fieldIn(it) }
+            if (field == null || !field.isAttachedToWindow) return@post
+            field.requestFocus()
+            field.setSelection(cursor.coerceIn(0, field.text.length))
+            activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
+        }
+    }
+
+    private fun fieldIn(v: View): EditText? {
+        if (v is EditText) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) fieldIn(v.getChildAt(i))?.let { return it }
+        return null
     }
 
     /** Opens the section [o] stands in, with it in sight. */
@@ -251,7 +283,7 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
         if (query.isNotEmpty() && (wide || open == null)) {
             hideKeyboard()
             clearSearch()
-            if (wide) show(open, animate = false)
+            if (wide) show(picked, animate = false)
             return true
         }
         if (wide || open == null) return false
@@ -325,12 +357,7 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
     // ---- pages
 
     private fun build(): ScrollView {
-        val scroll = ScrollView(activity).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            clipToPadding = false
-            setPadding(0, 0, 0, bottomRoom)
-        }
+        val scroll = PageScroll(activity).apply { setPadding(0, 0, 0, bottomRoom) }
         body = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             if (wide) setPadding(dp(18), dp(10), dp(18), dp(16)) else setPadding(dp(16), if (open == null) 0 else dp(18), dp(16), dp(20))
@@ -447,12 +474,12 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
 
     /** The page is built anew where it stands (the game or another screen may have changed anything). */
     fun refresh() {
-        if (page == null) show(open, animate = false) else refill()
+        if (page == null) show(picked, animate = false) else refill()
     }
 
     private fun fillNotice() {
         val n = host.notice()
-        playButton.alpha = if (n != null) 0.4f else 1f
+        playButton.alpha = if (n != null && n.blocks) 0.4f else 1f
         val now = n?.let { "${it.title}\n${it.detail}\n${it.hint}" } ?: ""
         if (now == noticeShown) return
         noticeShown = now
@@ -462,15 +489,15 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
         if (n == null) return
         noticeBox.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = RoundDrawable(Ui.DANGER_SOFT, 0, 0f, dp(18).toFloat())
+            background = RoundDrawable(if (n.blocks) Ui.DANGER_SOFT else Ui.ACCENT_SOFT, 0, 0f, dp(18).toFloat())
             setPadding(dp(16), dp(12), dp(16), dp(14))
             addView(TextView(activity).apply {
-                text = str(R.string.cannot_start) + n.title
-                setTextColor(Ui.DANGER)
+                text = if (n.blocks) str(R.string.cannot_start) + n.title else n.title
+                setTextColor(if (n.blocks) Ui.DANGER else Ui.ACCENT)
                 textSize = 15f
                 typeface = Ui.MEDIUM
             })
-            addView(ui.body(n.detail, Ui.TEXT, 13f))
+            if (n.detail.isNotEmpty()) addView(ui.body(n.detail, Ui.TEXT, 13f))
             if (n.hint.isNotEmpty()) {
                 addView(ui.body(n.hint, Ui.MUTED, 13f))
                 ui.tappable(this, 18f)
@@ -562,6 +589,11 @@ class GameHome(private val activity: Activity, private val ui: UiKit, private va
         }
 
         fun holder(id: String): View? = list.indexOfFirst { it.id == id }.let { holders.getOrNull(it) }
+
+        /** The setting [v] is a part of. */
+        fun around(v: View): String? = generateSequence(v as Any?) { (it as? View)?.parent }.firstNotNullOfOrNull { p ->
+            list.getOrNull(holders.indexOfFirst { it === p })?.id
+        }
 
         /** Some row is about to come or go. */
         fun moves(): Boolean = list.indices.any { list[it].shown() != (holders[it].visibility == View.VISIBLE) }

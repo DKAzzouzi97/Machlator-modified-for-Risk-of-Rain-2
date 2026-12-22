@@ -113,12 +113,17 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
         else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    /** [games]: the library; a download whose folder holds one of them is not listed (the game itself stands for it). */
+    /**
+     * [games]: the library. A download whose folder holds one of them (an update, a repair, add-ons) takes that game's
+     * place; up to 0.5.56 it was not listed at all.
+     */
     fun items(games: List<GameEntry>): List<Work> {
-        val dirs = games.map { it.appDir }
+        val parts = GameLibrary.hiddenParts(activity, games)
+        fun inside(j: StoreJob.Job): GameEntry? = games.filter { StoreDownload.holdsInstalled(j.dest, listOf(it.appDir)) }
+            .let { there -> there.firstOrNull { it.id !in parts } ?: there.firstOrNull() }
         val out = ArrayList<Work>()
         val firstQueued = StoreJob.jobs.firstOrNull { it.state == StoreJob.State.QUEUED }
-        for (j in StoreJob.jobs) if (!StoreDownload.holdsInstalled(j.dest, dirs)) out += of(j, first = j === firstQueued)
+        for (j in StoreJob.jobs) out += of(j, first = j === firstQueued, installed = inside(j))
         dmgUi.item()?.let { out += of(it) }
         for (c in StoreJob.cleanups) out += deletion("clean:" + c.key, c.name, null, null, { c.share }) {
             str(R.string.deleting_the_downloaded_files) + if (c.total > 0) " · ${(c.share * 100).toInt()}%" else "…"
@@ -152,7 +157,8 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
             { dmgUi.status(i) }, { dmgUi.status(i) }, { dmgUi.tapped(i) }, actions, more = "${DmgInstallJob.pausing}")
     }
 
-    private fun of(j: StoreJob.Job, first: Boolean): Work {
+    /** [installed]: the game the folder already holds, so this is its update. */
+    private fun of(j: StoreJob.Job, first: Boolean, installed: GameEntry?): Work {
         val stage = when (j.state) {
             StoreJob.State.RUNNING, StoreJob.State.PREPARING -> Work.Stage.RUNNING
             StoreJob.State.QUEUED -> Work.Stage.QUEUED
@@ -168,12 +174,14 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
                 else -> actions += Work.Action(Icon.PLAY, str(R.string.continue_text)) { resume(j) }
             }
             val atRest = stage == Work.Stage.PAUSED || stage == Work.Stage.FAILED
-            actions += Work.Action(if (atRest) Icon.TRASH else Icon.CLOSE, str(R.string.cancel_the_installation), cancels = true) { cancel(j) }
+            actions += if (installed != null) Work.Action(Icon.CLOSE, str(R.string.cancel_the_update), cancels = true) { cancelUpdate(j) }
+                else Work.Action(if (atRest) Icon.TRASH else Icon.CLOSE, str(R.string.cancel_the_installation), cancels = true) { cancel(j) }
         }
         // A cancelled download turns red at once, like a deletion: that is what it is from this moment on.
-        return Work("dl:${j.store}_${j.id}", j.name, if (j.discarding) Work.Kind.DELETE else Work.Kind.DOWNLOAD, stage, null, art(j),
+        return Work("dl:${j.store}_${j.id}", installed?.name ?: j.name, if (j.discarding && installed == null) Work.Kind.DELETE else Work.Kind.DOWNLOAD, stage,
+            installed?.let { GameIcons.get(activity, it.id) }, art(j),
             { j.share }, { j.done to j.total }, { if (j.state == StoreJob.State.RUNNING) j.speed else 0L },
-            { shortStatus(j) }, { detail(j) }, { toggle(j) }, actions,
+            { shortStatus(j, installed != null) }, { detail(j) }, { toggle(j) }, actions, installed?.id,
             more = "${j.state}:${j.stopping}:${j.discarding}:${j.error ?: ""}:${j.pauseNote ?: ""}")
     }
 
@@ -192,7 +200,7 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
     private fun percent(j: StoreJob.Job) = "${(j.share * 100).toInt()}%"
     private fun amount(j: StoreJob.Job) = if (j.total > 0) "${gb(j.done)} / ${gb(j.total)} · ${percent(j)}" else ""
 
-    private fun shortStatus(j: StoreJob.Job): String {
+    private fun shortStatus(j: StoreJob.Job, update: Boolean): String {
         val amount = amount(j)
         if (j.discarding) return str(R.string.cancelling)
         if (j.stopping) return str(R.string.pausing)
@@ -202,7 +210,7 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
             StoreJob.State.RUNNING -> when (j.phase) {
                 StoreDownload.PHASE_VERIFY -> str(R.string.checking_files) + percent(j)
                 StoreDownload.PHASE_ADOPT -> str(R.string.checking_downloaded_files)
-                else -> str(R.string.installing_2) + percent(j)
+                else -> str(if (update) R.string.updating_2 else R.string.installing_2) + percent(j)
             }
             StoreJob.State.PAUSED -> when {
                 j.waitWifi -> str(R.string.waiting_for_wi_fi)
@@ -290,6 +298,15 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
             .setTitle(str(R.string.cancel_the_installation_2))
             .setMessage(str(R.string.the_download_stops_and_the_files, j.name, j.dest))
             .setPositiveButton(str(R.string.cancel_and_delete)) { _, _ -> StoreJob.cancel(activity, j) }
+            .setNegativeButton(str(R.string.keep_downloading), null).show()
+    }
+
+    /** The game stays in the library with its files, some of which may be new already. */
+    private fun cancelUpdate(j: StoreJob.Job) {
+        AlertDialog.Builder(activity)
+            .setTitle(str(R.string.cancel_the_update_2))
+            .setMessage(str(if (j.touched) R.string.the_update_has_begun else R.string.the_update_has_not_begun, j.name))
+            .setPositiveButton(str(R.string.cancel_the_update)) { _, _ -> StoreJob.cancel(activity, j) }
             .setNegativeButton(str(R.string.keep_downloading), null).show()
     }
 

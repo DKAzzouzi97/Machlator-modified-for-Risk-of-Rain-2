@@ -295,7 +295,7 @@ bool plist_visit(const void* v, Writer& w, int depth, std::string& why) {
             const std::map<std::string, void*> sorted(kv.begin(), kv.end());
             const auto mark = w.begin_dict(sorted.size(), depth);
             for (const auto& [key, item] : sorted) {
-                if (!key.empty() && (key[0] == '\x01' || key[0] == '\x02')) return why = "a key that is not a string", false;
+                if (!cf_key_is_string(key)) return why = "a key that is not a string", false;
                 w.key(mark, key, depth);
                 if (!plist_visit(item, w, depth + 1, why)) return false;
             }

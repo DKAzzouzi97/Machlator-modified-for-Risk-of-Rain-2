@@ -127,6 +127,8 @@ class StoreDownload(private val source: Source, private val log: (String) -> Uni
          * offered to download WINTERMUTE, which was on the disk, 2026-12-13).
          */
         @Volatile var addOnIds: List<String> = emptyList()
+        /** Steam: the depots there was no key for (not owned), which [content] does not name. */
+        @Volatile var refused: List<Int> = emptyList()
         /** The wrapper of a Windows game (eON, Cider, Wine) the file list shows; null for none. Read once. */
         val wrapper: WrapperCheck.Found? by lazy { WrapperCheck.check(files.map { it.path } + folders) }
         /** The online services whose libraries the game carries ([StoreListing.notes]). */

@@ -24,6 +24,7 @@
 #include <termios.h>
 #include <unistd.h>
 #ifdef __ANDROID__
+#include <sys/system_properties.h>
 #include <android/choreographer.h>
 #include <android/looper.h>
 #endif
@@ -41,6 +42,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <regex>
@@ -53,6 +55,7 @@
 
 #include "../core/controller_use.hpp"
 #include "../core/logger.hpp"
+#include "../core/memory_fault_hook.hpp"
 #include "../darwin/darwin_abi.hpp"
 #include "../darwin/guest_pthread.hpp"
 #include "../darwin/darwin_commoncrypto.hpp"
@@ -83,6 +86,7 @@ extern "C" int darwin_mprotect(void* addr, size_t len, int prot);
 extern "C" void darwin_os_unfair_lock_lock_with_flags(uint32_t* lock, uint32_t options);
 extern "C" uint64_t darwin_mach_absolute_time();
 extern "C" uint64_t darwin_dispatch_main_queue_blocks_run();
+extern "C" bool darwin_dispatch_main_queue_held();
 extern "C" void* darwin_dlopen(const char* path, int mode);
 extern "C" void* darwin_dlsym(void* handle, const char* symbol);
 
@@ -1181,6 +1185,7 @@ int vm_alloc(uint64_t* addr, uint64_t size, int flags, uint64_t mask, const void
         }
         int mf = MAP_PRIVATE | MAP_ANONYMOUS | ((flags & kVmFlagsOverwrite) ? MAP_FIXED : 0x100000 /* NOREPLACE */);
         void* want = reinterpret_cast<void*>(*addr);
+        if (flags & kVmFlagsOverwrite) core::before_unmap(want, len);
         void* p = ::mmap(want, len, PROT_READ | PROT_WRITE, mf, -1, 0);
         if (p == MAP_FAILED) return kKernNoSpace;
         if (p != want) {
@@ -1222,6 +1227,7 @@ int compat_mach_vm_deallocate(uint32_t, uint64_t addr, uint64_t size) {
         UE4_ONCE("mach_vm_deallocate below 4 GiB", "refused (KERN_INVALID_ADDRESS): ART's heap lives there");
         return kKernInvalidArgument;
     }
+    core::before_unmap(reinterpret_cast<void*>(addr), round_page(size));
     if (::munmap(reinterpret_cast<void*>(addr), round_page(size)) != 0) return kKernInvalidArgument;
     darwin_note_vm_deallocate(reinterpret_cast<void*>(addr), round_page(size));
     return kKernSuccess;
@@ -1300,6 +1306,46 @@ int compat_mach_vm_region(uint32_t, uint64_t* addr, uint64_t* size, int flavor, 
     }
     std::fclose(f);
     return found ? kKernSuccess : kKernInvalidAddress;
+}
+// vm_region_recurse_64 (task, *addr, *size, *depth, info, *count): the same walk with the longer record
+// (vm_region_submap_info_data_64_t, packed to 4). Which pages are resident or dirty is not said: 0.
+int compat_vm_region_recurse_64(uint32_t t, uint64_t* addr, uint64_t* size, uint32_t* depth, void* info, uint32_t* count) {
+    struct __attribute__((packed)) SubmapInfo64 {
+        int32_t protection, max_protection;
+        uint32_t inheritance;
+        uint64_t offset;
+        uint32_t user_tag, pages_resident, pages_shared_now_private, pages_swapped_out, pages_dirtied, ref_count;
+        uint16_t shadow_depth;
+        uint8_t external_pager, share_mode;
+        int32_t is_submap, behavior;
+        uint32_t object_id;
+        uint16_t user_wired_count, pad;
+        uint32_t pages_reusable;
+        uint64_t object_id_full;
+    };
+    static_assert(sizeof(SubmapInfo64) == 76);
+    constexpr uint32_t kShortCount = 12;  // the oldest record's words, up to share_mode
+    if (!addr || !size || !info || !count || *count < kShortCount) return kKernInvalidArgument;
+    struct {
+        int32_t protection, max_protection;
+        uint32_t inheritance, shared, reserved, offset[2];
+        int32_t behavior;
+        uint32_t rest;
+    } basic{};
+    uint32_t words = 9;
+    if (const int rc = compat_mach_vm_region(t, addr, size, 9, &basic, &words, nullptr); rc != kKernSuccess) return rc;
+    SubmapInfo64 out{};
+    out.protection = basic.protection;
+    out.max_protection = basic.max_protection;
+    out.inheritance = basic.inheritance;
+    out.offset = basic.offset[0] | (static_cast<uint64_t>(basic.offset[1]) << 32);
+    out.ref_count = 1;
+    out.share_mode = basic.shared ? 4 : 2;  // SM_TRUESHARED : SM_PRIVATE
+    if (depth) *depth = 0;
+    const uint32_t n = std::min<uint32_t>(*count, sizeof(out) / 4);
+    std::memcpy(info, &out, n * 4);
+    *count = n;
+    return kKernSuccess;
 }
 int compat_vm_allocate(uint32_t t, uint64_t* addr, uint64_t size, int flags) { return compat_mach_vm_allocate(t, addr, size, flags); }
 
@@ -1726,7 +1772,7 @@ int32_t run_in_mode(const std::string& mode, double seconds, bool return_after_s
         rl->mode_stack.push_back(mode);
     }
     int32_t result = kRunTimedOut;
-    for (;;) {
+    for (bool waited = false;; waited = true) {
         int handled = 0;
         if (rl->is_main) {
             // Main-queue blocks count as a handled source, as in CoreFoundation (its dispatch port). Until 0.3.24 they
@@ -1738,6 +1784,9 @@ int32_t run_in_mode(const std::string& mode, double seconds, bool return_after_s
             main_run_loop_tick();  // its extra tick performs this mode's sources
             handled = static_cast<int>(g_main_handled.load(std::memory_order_relaxed) - before) +
                       static_cast<int>(darwin_dispatch_main_queue_blocks_run() - blocks_before);
+            // Inside a block of the main queue the others wait for it to end. A caller that comes back until something
+            // has changed gets the chance to look: some of what macOS delivers by other ways comes through that queue here.
+            if (handled == 0 && waited && return_after_source && darwin_dispatch_main_queue_held()) handled = 1;
         } else {
             handled = perform_signaled(rl, mode, return_after_source);
         }
@@ -3487,7 +3536,6 @@ bool compat_steam_no_call_result(int32_t, uint64_t, void*, int32_t, int32_t, boo
 void compat_steam_void_ptr_u64(void*, uint64_t) {}
 uint64_t compat_steam_zero64() { return 0; }
 void compat_steam_void() {}
-void compat_steam_void2(void*, int) {}
 void compat_steam_void1(void*) {}
 int32_t compat_steam_zero() { return 0; }
 bool compat_steam_false4(uint32_t, uint16_t, uint16_t, int) { return false; }
@@ -3747,6 +3795,35 @@ void* rl_source_create_host(void* info, void (*perform)(void*)) {
     ctx[9] = reinterpret_cast<uintptr_t>(perform);
     return compat_cf_runloop_source_create(nullptr, 0, ctx);
 }
+// CFRunLoopPerformBlock: the block runs once, on that run loop's thread, at its next turn: a source of its own that
+// leaves the loop when it fires. The caller wakes the loop itself (CFRunLoopWakeUp), as on macOS.
+struct PerformOnce {
+    void* loop;
+    void* mode;  // retained
+    void* block;
+    void* source;
+};
+void compat_cf_runloop_perform_block(void* rl, void* mode, void* block) {
+    if (!rl || !block) return;
+    auto* once = new PerformOnce{rl, mode, darwin_Block_copy(block), nullptr};
+    if (mode) objc::retain_object(static_cast<objc::ObjcObject*>(mode));
+    once->source = rl_source_create_host(once, +[](void* p) {
+        const std::unique_ptr<PerformOnce> o(static_cast<PerformOnce*>(p));
+        compat_cf_runloop_remove_source(o->loop, o->source, o->mode);
+        struct Literal {
+            void* isa;
+            int flags, reserved;
+            void (*invoke)(void*);
+        };
+        static_cast<Literal*>(o->block)->invoke(o->block);
+        darwin_Block_release(o->block);
+        if (o->mode) objc::release_object(static_cast<objc::ObjcObject*>(o->mode));
+        objc::release_object(static_cast<objc::ObjcObject*>(o->source));
+    });
+    compat_cf_runloop_add_source(rl, once->source, mode);
+    static_cast<RlSource*>(once->source)->signaled.store(true, std::memory_order_release);
+}
+
 void rl_source_schedule_host(void* run_loop, void* source, void* mode, bool add) {
     if (add) {
         compat_cf_runloop_add_source(run_loop, source, mode);
@@ -3792,6 +3869,10 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         reg(sys, "_vm_page_size", &s_vm_page_size);
         reg(sys, "_vm_page_mask", &s_vm_page_mask);
         reg(sys, "_vm_page_shift", &s_vm_page_shift);
+        // The kernel's page, which the counts of host_statistics64 are in: the same here. Read as 0, all free memory was 0.
+        reg(sys, "_vm_kernel_page_size", &s_vm_page_size);
+        reg(sys, "_vm_kernel_page_mask", &s_vm_page_mask);
+        reg(sys, "_vm_kernel_page_shift", &s_vm_page_shift);
         reg(sys, "_environ", &environ);
         // NDR_record_t: mig_vers, if_vers, reserved1, mig_encoding, int_rep (1 = little endian), char_rep, float_rep,
         // reserved2.
@@ -3827,6 +3908,10 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         static void* s_system_allocator = nullptr;  // CFAllocatorRef NULL = the default allocator
         reg("CoreFoundation", "_kCFAllocatorSystemDefault", &s_system_allocator);
     }
+    static float s_task_priority[3] = {0.25f, 0.5f, 0.75f};
+    reg("Foundation", "_NSURLSessionTaskPriorityLow", &s_task_priority[0]);
+    reg("Foundation", "_NSURLSessionTaskPriorityDefault", &s_task_priority[1]);
+    reg("Foundation", "_NSURLSessionTaskPriorityHigh", &s_task_priority[2]);
     reg_str("Foundation", "_NSFilePosixPermissions", "NSFilePosixPermissions");
     reg_str("Foundation", "_NSFileModificationDate", "NSFileModificationDate");
     reg_str("Foundation", "_NSFileCreationDate", "NSFileCreationDate");
@@ -3903,6 +3988,27 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
     reg_str("CoreVideo", "_kCVImageBufferColorPrimaries_ITU_R_709_2", "ITU_R_709_2");
     reg_str("CoreVideo", "_kCVImageBufferColorPrimaries_SMPTE_C", "SMPTE_C");
     reg_str("CoreMedia", "_kCMFormatDescriptionColorPrimaries_ITU_R_2020", "ITU_R_2020");
+    reg_str("CoreVideo", "_kCVImageBufferColorPrimaries_ITU_R_2020", "ITU_R_2020");
+    reg_str("CoreVideo", "_kCVImageBufferYCbCrMatrixKey", "CVImageBufferYCbCrMatrix");
+    reg_str("CoreVideo", "_kCVImageBufferYCbCrMatrix_ITU_R_709_2", "ITU_R_709_2");
+    reg_str("CoreVideo", "_kCVImageBufferYCbCrMatrix_ITU_R_601_4", "ITU_R_601_4");
+    reg_str("CoreVideo", "_kCVImageBufferYCbCrMatrix_ITU_R_2020", "ITU_R_2020");
+    reg_str("CoreMedia", "_kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms", "SampleDescriptionExtensionAtoms");
+    reg_str("AppKit", "_NSAccessibilityGroupRole", "AXGroup");
+    reg_str("AppKit", "_NSPasteboardURLReadingFileURLsOnlyKey", "NSPasteboardURLReadingFileURLsOnlyKey");
+    reg_str("Foundation", "_NSMultipleUnderlyingErrorsKey", "NSMultipleUnderlyingErrorsKey");
+    reg_str("Foundation", "_NSURLVolumeIsLocalKey", "NSURLVolumeIsLocalKey");
+    reg_str("Foundation", "_NSURLFileResourceIdentifierKey", "NSURLFileResourceIdentifierKey");
+    reg_str("CoreFoundation", "_kCFURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeAvailableCapacityForImportantUsageKey");
+    reg_str("Security", "_kSecImportToMemoryOnly", "memory");
+    reg_str("QuartzCore", "_kCALineCapRound", "round");
+    reg_str("QuartzCore", "_kCALineCapButt", "butt");
+    reg_str("QuartzCore", "_kCALineCapSquare", "square");
+    {
+        // A C string, not an NSString: a name for notify_register_check, which registers nothing here.
+        static const char* s_thermal = "com.apple.system.thermalpressurelevel";
+        reg(sys, "_kOSThermalNotificationPressureLevelName", &s_thermal);
+    }
     reg_str("CoreVideo", "_kCVMetalTextureCacheMaximumTextureAgeKey", "MaximumTextureAge");
     reg_str("CoreMedia", "_kCMFormatDescriptionExtension_FullRangeVideo", "FullRangeVideo");
     reg_str("CoreGraphics", "_kCGColorSpaceITUR_709", "kCGColorSpaceITUR_709");
@@ -3931,7 +4037,13 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         return obj ? std::hash<std::string>{}(cf_dictionary_key(obj)) : 0;
     });
     reg("CoreFoundation", "_CFCopyDescription", +[](const void* obj) -> void* {
-        return cf_make_string(obj ? cf_dictionary_key(obj) : std::string("(null)"));
+        std::string text = obj ? cf_dictionary_key(obj) : std::string("(null)");
+        if (!cf_key_is_string(text)) {  // a number's digits, an object's address; contents are not for reading
+            char at[32];
+            std::snprintf(at, sizeof(at), "%p", obj);
+            text = text[0] == '\x04' || text[0] == '\x05' ? std::string(at) : text.substr(1);
+        }
+        return cf_make_string(text);
     });
 
     // --- What a UE 5 game imports beyond the above (Palworld 1.0.3, log 20261206_122839) --------------------------------
@@ -4585,6 +4697,8 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         for (const char* s : {"_CMSampleBufferGetPresentationTimeStamp", "_CMSampleBufferGetOutputPresentationTimeStamp",
                               "_CMSampleBufferGetDecodeTimeStamp"}) {
             reg("CoreMedia", s, +[](void* sb) -> CMTime {
+                av::CodedSample c;  // one the program made: its own time, as it is
+                if (av::coded_sample(sb, &c)) return CMTime{c.pts.value, c.pts.timescale, c.pts.flags, c.pts.epoch};
                 av::SampleView v;
                 return sample(sb, &v) ? cm_us(v.pts_us) : CMTime{0, 0, 0, 0};  // invalid
             });
@@ -4840,6 +4954,8 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
     reg(sys, "_posix_spawnattr_init", &compat_spawn_obj_init);
     reg(sys, "_posix_spawnattr_destroy", &compat_spawn_ok);
     reg(sys, "_posix_spawnattr_setflags", &compat_spawn_ok);
+    reg(sys, "_posix_spawnattr_setsigdefault", &compat_spawn_ok);
+    reg(sys, "_posix_spawnattr_setsigmask", &compat_spawn_ok);
     reg(sys, "_setsockopt", &compat_setsockopt);
     reg(sys, "_getsockopt", &compat_getsockopt);
     reg(sys, "_getsockname", &compat_getsockname);
@@ -5023,6 +5139,7 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
     reg(sys, "_mach_vm_map", &compat_mach_vm_map);
     reg(sys, "_mach_vm_region", &compat_mach_vm_region);
     reg(sys, "_vm_region_64", &compat_mach_vm_region);
+    reg(sys, "_vm_region_recurse_64", &compat_vm_region_recurse_64);
     reg(sys, "_mach_make_memory_entry_64", &compat_mach_make_memory_entry_64);
     reg(sys, "_mach_vm_read_overwrite", &compat_mach_vm_read_overwrite);
     // malloc zones
@@ -5103,6 +5220,133 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
     reg(cf, "_CFUUIDCreateString", &compat_cf_uuid_create_string);
     // Garbage collection's leftover: returns its argument (unresolved, it returned NULL in place of the object).
     reg(cf, "_CFMakeCollectable", +[](void* obj) -> void* { return obj; });
+    reg(cf, "_CFRunLoopPerformBlock", &compat_cf_runloop_perform_block);
+    reg(cf, "_CFAutorelease", +[](void* obj) -> void* {
+        return obj ? objc::autorelease_object(static_cast<objc::ObjcObject*>(obj)) : nullptr;
+    });
+    // CFTimeZone: a name; the phone's own zone does the arithmetic (localtime).
+    struct TimeZoneObj : objc::ObjcObject {
+        void* name = nullptr;
+        ~TimeZoneObj() { objc::release_object(static_cast<objc::ObjcObject*>(name)); }
+    };
+    static objc::ObjcClass* const s_cls_tz = objc::register_class("__NSCFTimeZone", nsobj, sizeof(TimeZoneObj));
+    static const auto make_zone = +[](const std::string& name) -> void* {
+        auto* z = objc::make_object<TimeZoneObj>(s_cls_tz);
+        z->name = cf_make_string(name);
+        return z;
+    };
+    for (const char* n : {"_CFTimeZoneCopySystem", "_CFTimeZoneCopyDefault"}) {
+        reg(cf, n, +[]() -> void* {
+#ifdef __ANDROID__
+            char id[PROP_VALUE_MAX] = {};
+            __system_property_get("persist.sys.timezone", id);
+            return make_zone(id[0] ? id : "UTC");
+#else  // a link into the zone database: /usr/share/zoneinfo/Europe/Kyiv
+            char to[256] = {};
+            const ssize_t n = ::readlink("/etc/localtime", to, sizeof(to) - 1);
+            const char* const id = n > 0 ? std::strstr(to, "zoneinfo/") : nullptr;
+            return make_zone(id ? id + 9 : "UTC");
+#endif
+        });
+    }
+    reg(cf, "_CFTimeZoneCreateWithName", +[](void*, void* name, uint8_t) -> void* {
+        const std::string id = name ? cf_string_utf8(name) : std::string();
+        // Names of the zone database: "Europe/Kyiv", "UTC", "Etc/GMT+3".
+        const bool ok = !id.empty() && id.size() < 64 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+            return std::isalnum(c) || c == '/' || c == '_' || c == '+' || c == '-';
+        });
+        return ok ? make_zone(id) : nullptr;
+    });
+    reg(cf, "_CFTimeZoneGetName", +[](void* z) -> void* {
+        return z && objc::object_class(z) == s_cls_tz ? static_cast<TimeZoneObj*>(z)->name : nullptr;
+    });
+
+    // --- Geometry -----------------------------------------------------------------------------------------------------
+    struct Affine { double a, b, c, d, tx, ty; };
+    struct Transform3D { double m[16]; };  // CATransform3D: rows of 4, vectors are rows (v' = v * M)
+    struct RectD { double x, y, w, h; };
+    const char* geo = "CoreGraphics";
+    reg(geo, "_CGAffineTransformMakeScale", +[](double sx, double sy) -> Affine { return {sx, 0, 0, sy, 0, 0}; });
+    reg(geo, "_CGAffineTransformMakeTranslation", +[](double tx, double ty) -> Affine { return {1, 0, 0, 1, tx, ty}; });
+    reg(geo, "_CGAffineTransformMakeRotation", +[](double t) -> Affine {
+        return {std::cos(t), std::sin(t), -std::sin(t), std::cos(t), 0, 0};
+    });
+    // The rectangle made smaller by dx, dy on each side; one with no size left is CGRectNull.
+    reg(geo, "_CGRectInset", +[](double x, double y, double w, double h, double dx, double dy) -> RectD {
+        if (w < 0) { x += w; w = -w; }
+        if (h < 0) { y += h; h = -h; }
+        const RectD r{x + dx, y + dy, w - 2 * dx, h - 2 * dy};
+        return r.w < 0 || r.h < 0 ? RectD{HUGE_VAL, HUGE_VAL, 0, 0} : r;
+    });
+    reg(geo, "_CGSizeEqualToSize", +[](double aw, double ah, double bw, double bh) -> bool { return aw == bw && ah == bh; });
+    reg(geo, "_CGRectGetMinX", +[](double x, double, double w, double) -> double { return w < 0 ? x + w : x; });
+    reg(geo, "_CGRectGetMinY", +[](double, double y, double, double h) -> double { return h < 0 ? y + h : y; });
+    reg(geo, "_CGRectGetWidth", +[](double, double, double w, double) -> double { return w < 0 ? -w : w; });
+    reg(geo, "_CGRectContainsPoint", +[](double x, double y, double w, double h, double px, double py) -> bool {
+        if (w < 0) { x += w; w = -w; }
+        if (h < 0) { y += h; h = -h; }
+        return px >= x && px < x + w && py >= y && py < y + h;
+    });
+    reg("QuartzCore", "_CATransform3DMakeScale", +[](double sx, double sy, double sz) -> Transform3D {
+        return {{sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1}};
+    });
+    reg("QuartzCore", "_CATransform3DMakeRotation", +[](double t, double x, double y, double z) -> Transform3D {
+        const double len = std::sqrt(x * x + y * y + z * z);
+        if (len == 0) return {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
+        x /= len; y /= len; z /= len;
+        const double c = std::cos(t), s = std::sin(t), k = 1 - c;
+        return {{x * x * k + c, x * y * k + z * s, x * z * k - y * s, 0,
+                 x * y * k - z * s, y * y * k + c, y * z * k + x * s, 0,
+                 x * z * k + y * s, y * z * k - x * s, z * z * k + c, 0,
+                 0, 0, 0, 1}};
+    });
+    reg("QuartzCore", "_CATransform3DConcat", +[](Transform3D a, Transform3D b) -> Transform3D {
+        Transform3D r{};
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                for (int k = 0; k < 4; ++k) r.m[i * 4 + j] += a.m[i * 4 + k] * b.m[k * 4 + j];
+            }
+        }
+        return r;
+    });
+    reg(geo, "_CGPathCreateWithEllipseInRect", +[](double, double, double, double, const void*) -> void* { return nullptr; });
+    reg(geo, "_CGPathRelease", +[](void*) {});
+    reg(geo, "_CGDataProviderCreateWithData", +[](void*, const void*, size_t, void*) -> void* {
+        UE4_ONCE("CGDataProviderCreateWithData", "data providers are not available: NULL");
+        return nullptr;
+    });
+    reg(geo, "_CGImageGetWidth", +[](void*) -> size_t { return 0; });
+    reg(geo, "_CGImageGetHeight", +[](void*) -> size_t { return 0; });
+    reg(geo, "_CGImageRetain", +[](void* image) -> void* { return image; });
+    reg(geo, "_CGDisplayModeGetIODisplayModeID", +[](void*) -> int32_t { return 1; });
+    // Input access: the program has it (kIOHIDAccessTypeGranted).
+    reg("IOKit", "_IOHIDCheckAccess", +[](uint32_t) -> uint32_t { return 0; });
+    reg("IOKit", "_IOHIDRequestAccess", +[](uint32_t) -> bool { return true; });
+    reg("AppKit", "_NSBeep", +[]() {});
+    reg("Security", "_SSLSetError", +[](void*, int32_t) -> int32_t { return 0; });
+
+    // --- Video decoding by VideoToolbox (video_toolbox.cpp) ------------------------------------------------------------
+    register_video_toolbox(resolver);
+    // The one attachment a picture here has: the YCbCr matrix, where its stream names one.
+    reg("CoreVideo", "_CVBufferCopyAttachment", +[](void* pb, void* key, uint32_t* mode) -> void* {
+        if (mode) *mode = 0;
+        const int matrix = key && cf_is_string(key) && cf_string_utf8(key) == "CVImageBufferYCbCrMatrix" ? av::pixel_buffer_named_matrix(pb) : 0;
+        if (!matrix) return nullptr;
+        if (mode) *mode = 1;  // kCVAttachmentMode_ShouldPropagate
+        return cf_make_string(matrix == 709 ? "ITU_R_709_2" : matrix == 2020 ? "ITU_R_2020" : "ITU_R_601_4");
+    });
+
+    // --- Audio listeners: the phone's output does not change its shape under a running unit -----------------------------
+    reg("CoreAudio", "_AudioObjectAddPropertyListenerBlock", +[](uint32_t, const void*, void*, void*) -> int32_t { return 0; });
+    reg("CoreAudio", "_AudioObjectRemovePropertyListenerBlock", +[](uint32_t, const void*, void*, void*) -> int32_t { return 0; });
+    reg("AudioToolbox", "_AudioUnitAddPropertyListener", +[](void*, uint32_t, void*, void*) -> int32_t { return 0; });
+    reg("AudioToolbox", "_AudioUnitRemovePropertyListenerWithUserData", +[](void*, uint32_t, void*, void*) -> int32_t { return 0; });
+    for (const char* n : {"_AudioFormatGetPropertyInfo", "_AudioFormatGetProperty"}) {
+        reg("AudioToolbox", n, +[](uint32_t, uint32_t, const void*, uint32_t* size, void*) -> int32_t {
+            if (size) *size = 0;
+            return 0x70726F70;  // 'prop': kAudioFormatUnsupportedPropertyError
+        });
+    }
     // A double field of an input event: 0.0 (no field of ours carries one). Unresolved, d0 kept whatever it held.
     reg("CoreGraphics", "_CGEventGetDoubleValueField", +[](void*, uint32_t) -> double { return 0.0; });
     reg(sys, "_vm_read_overwrite", &compat_mach_vm_read_overwrite);
@@ -5324,17 +5568,24 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
         return i < size_t(v.planes) ? v.stride[i] : 0;
     });
     reg(cv, "_CVPixelBufferGetBaseAddressOfPlane", +[](const void* pb, size_t i) -> void* {
+        av::pixel_buffer_ready(pb);
         const av::PixelBufferView v = view(pb);
         return i < size_t(v.planes) ? v.base[i] : nullptr;
     });
-    reg(cv, "_CVPixelBufferGetBaseAddress", +[](const void* pb) -> void* { return view(pb).base[0]; });
+    reg(cv, "_CVPixelBufferGetBaseAddress", +[](const void* pb) -> void* {
+        av::pixel_buffer_ready(pb);
+        return view(pb).base[0];
+    });
     reg(cv, "_CVPixelBufferGetPlaneCount", +[](const void* pb) -> size_t { return size_t(view(pb).planes); });
     reg(cv, "_CVPixelBufferIsPlanar", +[](const void* pb) -> bool { return view(pb).planes != 0; });
     reg(cv, "_CVPixelBufferGetPixelFormatType", +[](const void* pb) -> uint32_t { return view(pb).format; });
     reg(cv, "_CVPixelBufferGetDataSize", +[](const void* pb) -> size_t { return view(pb).bytes; });
-    // The pictures are in memory the CPU reads: locking has nothing to do (kCVReturnSuccess; kCVReturnInvalidArgument
-    // for a buffer that is not one).
-    reg(cv, "_CVPixelBufferLockBaseAddress", +[](const void* pb, uint64_t) -> int32_t { return view(pb).base[0] ? 0 : -6661; });
+    // The pictures are in memory the CPU reads: locking only waits for one that is still being decoded
+    // (kCVReturnSuccess; kCVReturnInvalidArgument for a buffer that is not one).
+    reg(cv, "_CVPixelBufferLockBaseAddress", +[](const void* pb, uint64_t) -> int32_t {
+        av::pixel_buffer_ready(pb);
+        return view(pb).base[0] ? 0 : -6661;
+    });
     reg(cv, "_CVPixelBufferUnlockBaseAddress", +[](const void* pb, uint64_t) -> int32_t { return view(pb).base[0] ? 0 : -6661; });
     reg(cv, "_CVPixelBufferRelease", &compat_cv_release);
     reg(cv, "_CVBufferRelease", &compat_cv_release);
@@ -5513,6 +5764,12 @@ void register_darwin_compat_shims(loader::SymbolResolver& resolver, loader::Dyld
     reg(sec, "_SecCodeCheckValidity", &sec_code_check);
     reg(sec, "_SecCodeCheckValidityWithErrors", &sec_code_check_with_errors);
     reg(sec, "_SecCodeCopySelf", &sec_code_copy_self);
+    // A program that is not signed for the sandbox has no entitlements: no task object, nothing to copy.
+    reg(sec, "_SecTaskCreateFromSelf", +[](const void*) -> void* { return nullptr; });
+    reg(sec, "_SecTaskCopyValueForEntitlement", +[](const void*, const void*, void** error) -> void* {
+        if (error) *error = nullptr;
+        return nullptr;
+    });
     reg(sec, "_SecCodeCopyDesignatedRequirement", &sec_copy_requirement);
     reg(sec, "_SecKeyCopyAttributes", &compat_sec_null1);
     reg(sec, "_SecKeyCopyExternalRepresentation", &compat_sec_null2);

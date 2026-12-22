@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../core/logger.hpp"
+#include "../core/memory_fault_hook.hpp"
 #include "../vfs/net_vfs.hpp"
 
 #ifndef PR_SET_VMA
@@ -186,7 +187,7 @@ int madvise_zero(void* addr, size_t len) {
     const uintptr_t end = start + len;
     const uintptr_t inner_lo = (start + page - 1) & ~(page - 1);
     const uintptr_t inner_hi = end & ~(page - 1);
-    if (inner_lo >= inner_hi) {
+    if (inner_lo >= inner_hi || core::pages_must_stay(addr, len)) {
         std::memset(addr, 0, len);
         return 0;
     }
@@ -461,6 +462,7 @@ extern "C" void* darwin_mmap(void* addr, size_t len, int prot, int flags, int fd
             return MAP_FAILED;
         }
     }
+    if (lflags & MAP_FIXED) core::before_unmap(addr, len);
     void* p = (!addr && (lflags & MAP_ANONYMOUS) && !(lflags & MAP_FIXED))
                   ? mmap_apple_aligned(len, effective_prot, lflags)
                   : ::mmap(addr, len, effective_prot, lflags, fd, offset);
@@ -501,6 +503,7 @@ extern "C" int darwin_munmap(void* addr, size_t len) {
         *darwin_errno_ptr() = kDarwinEINVAL;
         return -1;
     }
+    core::before_unmap(addr, len);
     int r = ::munmap(addr, len);
     if (r < 0) {
         sync_darwin_errno_from_host();
@@ -542,7 +545,9 @@ extern "C" int darwin_mprotect(void* addr, size_t len, int prot) {
         darwin_is_jit_address(reinterpret_cast<uintptr_t>(addr))) {
         eff_prot = t_jit_write_protected ? (PROT_READ | PROT_EXEC) : (PROT_READ | PROT_WRITE);
     }
-    int r = ::mprotect(addr, len, eff_prot);
+    machlator::darwin::before_memory_becomes_executable(addr, len, eff_prot);
+    const auto protect = core::g_memory_protect_hook.load(std::memory_order_acquire);
+    int r = protect ? protect(addr, len, eff_prot) : ::mprotect(addr, len, eff_prot);
     if (r < 0 && rwx && (errno == EACCES || errno == EPERM) &&
         darwin_is_jit_address(reinterpret_cast<uintptr_t>(addr))) {
         g_jit_toggle_mode.store(true, std::memory_order_relaxed);
@@ -593,6 +598,7 @@ extern "C" int darwin_madvise(void* addr, size_t len, int advice) {
             break;
         case kDarwinMadvFree:
         case kDarwinMadvFreeReusable:
+            if (core::pages_must_stay(addr, len)) return 0;  // a hint: what is in them does not matter any more
             r = ::madvise(addr, len, MADV_FREE);
             if (r != 0 && errno == EINVAL) {
                 log_advice_once(advice, "MADV_FREE refused (EINVAL: not private anonymous memory?), MADV_DONTNEED used "

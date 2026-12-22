@@ -427,9 +427,9 @@ class RemoveDialog(private val activity: Activity, private val ui: UiKit, privat
             })
             window?.apply {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(500)), ViewGroup.LayoutParams.WRAP_CONTENT)
                 setGravity(Gravity.CENTER)
             }
+            WindowWidths.fit(activity, this, 500)
             setCanceledOnTouchOutside(true)
             show()
         }

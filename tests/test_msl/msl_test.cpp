@@ -1987,3 +1987,91 @@ fragment float4 f(depthcube<float> t [[texture(0)]], sampler s [[sampler(0)]], f
     EXPECT_EQ(n[90 /* OpImageSampleDrefExplicitLod */], 1);
     EXPECT_EQ(n[112 /* OpConvertUToF */], 1);
 }
+
+// Constant buffers read as uniform blocks (set_ubo_cbuffers): the same kernel by address, through blocks bound at an address
+// rounded down to 256 (Qualcomm) and through blocks bound at the address itself (Mali). tests/test_shaders/run_ubo_exec_test.py
+// runs the three modules on the PC's software Vulkan driver and compares what they write.
+TEST(UniformBlocks, ThreeWaysOfOneKernel) {
+    const std::string src = std::string(kPrelude) + R"(
+struct U {
+    float4 a;
+    float3 b;
+    float2 c;
+    float d;
+    uint e;
+    float4x4 m;
+    float4 arr[16];
+    float2 pairs[6];
+    uint4 g;
+};
+struct Tight {  // made a packed struct below: q starts at byte 24 and ends in the next vector
+    float4 a;
+    float p;
+    float r;
+    float3 q;
+    float4 z;
+};
+struct Small {
+    float2 v;
+    uint k;
+};
+kernel void ubo_three_ways(constant U& u [[buffer(0)]], constant Tight& t [[buffer(1)]], constant Small& s [[buffer(2)]],
+                           constant float4* list [[buffer(4)]], device float4* out [[buffer(3)]],
+                           uint id [[thread_index_in_threadgroup]]) {
+    out[0] = u.a;
+    out[1] = float4(u.b, u.d);
+    out[2] = float4(u.c.y, u.c.x, float(u.e & 1023u), u.b.y);
+    out[3] = u.m * u.a;
+    out[4] = u.arr[s.k & 15u];
+    out[5] = u.arr[7] + u.arr[u.g.y & 15u];
+    out[6] = float4(u.pairs[u.g.z % 6u], u.pairs[3]);
+    out[7] = float4(t.q, t.r);
+    out[8] = t.z + float4(t.p);
+    out[9] = t.a * 2.0f;
+    out[10] = float4(s.v, float(s.k & 255u), float(u.g.w & 4095u));
+    out[11] = list[2] + list[u.g.x & 7u];
+    float4 sum = float4(0.0f);
+    for (uint i = 0; i < 16u; ++i) sum += u.arr[i];
+    out[12] = sum;
+}
+)";
+    struct Way {
+        const char* name;
+        bool blocks, exact;
+        int variables;
+    };
+    // By address: none. Rounded down: every constant buffer. At the address: not Small, which needs only 8 bytes.
+    for (const Way& w : {Way{"ubo_exec_base", false, false, 0}, Way{"ubo_exec_rounded", true, false, 4}, Way{"ubo_exec_exact", true, true, 3}}) {
+        air::AirModule mod;
+        MetallibFunction fn;
+        std::string err;
+        ASSERT_TRUE(compile_msl_to_air(src, "", MslOptions{}, mod, fn, err)) << err;
+        int packed = 0;
+        for (auto& t : mod.types) {
+            if (t.kind != air::AirType::Struct || t.elems.size() != 5) continue;
+            t.packed = true;
+            ++packed;
+        }
+        ASSERT_EQ(packed, 1);
+        for (auto& in : mod.insts) {
+            if (in.rec_code == 20 /* LOAD */) in.align = 4;  // as Apple's compiler states for a packed member
+        }
+        set_ubo_cbuffers(w.blocks);
+        set_ubo_cbuffers_exact(w.exact);
+        std::vector<uint32_t> spv;
+        const std::string why = lower_and_write(w.name, fn, mod, spv);
+        set_ubo_cbuffers(false);
+        set_ubo_cbuffers_exact(false);
+        ASSERT_EQ(why, "") << w.name;
+        int variables = 0, by_address = 0;
+        std::map<uint32_t, uint32_t> pointer_class;
+        for (size_t i = 5; i < spv.size(); i += std::max<uint32_t>(1, spv[i] >> 16)) {
+            const uint32_t op = spv[i] & 0xFFFF;
+            if (op == 32 /* OpTypePointer */) pointer_class[spv[i + 1]] = spv[i + 2];
+            if (op == 59 /* OpVariable */ && spv[i + 3] == 2 /* Uniform */) ++variables;
+            if (op == 65 /* OpAccessChain */ && pointer_class[spv[i + 1]] == 5349 /* PhysicalStorageBuffer */) ++by_address;
+        }
+        EXPECT_EQ(variables, w.variables) << w.name;
+        std::printf("%s: %zu words, %d uniform blocks, %d reads by address\n", w.name, spv.size(), variables, by_address);
+    }
+}

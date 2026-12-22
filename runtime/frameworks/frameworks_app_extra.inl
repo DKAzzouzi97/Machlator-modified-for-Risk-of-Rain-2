@@ -15,7 +15,15 @@ void invoke_block(void* blk, A... args) {
     void* fn = *reinterpret_cast<void**>(static_cast<uint8_t*>(blk) + 0x10);
     reinterpret_cast<void (*)(void*, A...)>(fn)(blk, args...);
 }
-// Runs `fn` once at the next turn of the main run loop.
+// Runs `fn` once at the next turn of the main run loop, also of one that runs inside a block of the main queue.
+void on_main_run_loop(std::function<void()> fn) {
+    darwin_main_run_loop_perform_f(new std::function<void()>(std::move(fn)), +[](void* p) {
+        auto* f = static_cast<std::function<void()>*>(p);
+        (*f)();
+        delete f;
+    });
+}
+// The same as a block of the main queue: never inside another one.
 void on_main_queue(std::function<void()> fn) {
     darwin_dispatch_async_f(darwin_dispatch_main_q, new std::function<void()>(std::move(fn)), +[](void* p) {
         auto* f = static_cast<std::function<void()>*>(p);
@@ -325,7 +333,7 @@ bool json_write(const void* v, uint64_t options, int depth, std::string& out, st
             out += '{';
             bool first = true;
             for (const auto& [key, item] : sorted) {
-                if (!key.empty() && (key[0] == '\x01' || key[0] == '\x02')) return why = "Invalid (non-string) key in JSON dictionary", false;
+                if (!cf_key_is_string(key)) return why = "Invalid (non-string) key in JSON dictionary", false;
                 if (!first) out += ',';
                 first = false;
                 new_line(depth + 1);
@@ -1161,7 +1169,7 @@ void task_launch(TaskObj* t) {
     if (!t->handler) return;
     void* handler = darwin_Block_copy(t->handler);
     objc::retain_object(t);
-    on_main_queue([t, handler] {
+    on_main_run_loop([t, handler] {
         invoke_block(handler, static_cast<void*>(t));
         darwin_Block_release(handler);
         objc::release_object(t);
@@ -1460,7 +1468,7 @@ void register_app_extras(loader::SymbolResolver& resolver) {
         MLR_LOGW(kTag, "NSSavePanel / NSOpenPanel: no file panels on the phone: cancelled");
         if (!blk) return;
         void* copy = darwin_Block_copy(blk);
-        on_main_queue([copy] {
+        on_main_run_loop([copy] {
             invoke_block(copy, int64_t{0});
             darwin_Block_release(copy);
         });
@@ -1504,7 +1512,7 @@ void register_app_extras(loader::SymbolResolver& resolver) {
         MLR_LOGW(kTag, "-[NSWorkspace openApplicationAtURL:'%s']: no other applications here", what.c_str());
         if (!blk) return;
         void* copy = darwin_Block_copy(blk);
-        on_main_queue([copy, what] {
+        on_main_run_loop([copy, what] {
             void* error = nullptr;
             set_cocoa_error(&error, 256 /* NSFileReadUnknownError */, "The application \xE2\x80\x9C" + what + "\xE2\x80\x9D can\xE2\x80\x99t be opened.");
             invoke_block(copy, static_cast<void*>(nullptr), error);

@@ -1,6 +1,8 @@
 #include "frameworks_core.hpp"
+#include "index_runs.hpp"
 
 #include <dirent.h>
+#include <sys/uio.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <strings.h>
@@ -64,6 +66,7 @@
 extern "C" void* darwin_Block_copy(void* blk);
 extern "C" void darwin_Block_release(void* blk);
 extern "C" void darwin_dispatch_drain_main_queue();
+extern "C" void darwin_main_run_loop_perform_f(void* context, void (*fn)(void*));
 extern "C" void darwin_dispatch_set_main_queue_waker(void (*waker)());
 extern "C" uint8_t darwin_dispatch_main_q[256];
 extern "C" void* darwin_dispatch_get_global_queue(long identifier, unsigned long flags);
@@ -139,6 +142,7 @@ struct CFArrayObj : objc::ObjcObject {
 struct CFDictObj : objc::ObjcObject {
     DictStore kv;
     bool owns_values = false;
+    CfKeys keys = CfKeys::kObjects;
 };
 
 // The C++ members above live in a block from objc::alloc_object, which frees only the block itself: whoever constructs
@@ -1590,14 +1594,51 @@ void cf_array_apply(void* arr_raw, long location, long length, void (*applier)(c
 // the runtime audit of 2026-11-30 every key went through extract_cfstring, which read any non-string as a constant
 // string (its +16 / +24 words as a char pointer and a length).
 void* make_owning_dict(void* raw);
+// A dictionary made without key callbacks takes its keys as they are: numbers and addresses a program looks things up
+// by. Asking such a key what kind of object it is reads memory that need not be there. Strings are put into such
+// dictionaries too (by games and by the runtime) and found by their text, so the first key decides.
+std::string cf_plain_key(const void* key) {
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "\x03%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(key)));
+    return buf;
+}
+}  // namespace
+bool cf_plain_key_value(const std::string& text, void** out) {
+    if (text.empty() || text[0] != '\x03') return false;
+    *out = reinterpret_cast<void*>(static_cast<uintptr_t>(std::strtoull(text.c_str() + 1, nullptr, 16)));
+    return true;
+}
+std::string cf_key_in(const void* dict, const void* key) {
+    const auto* d = static_cast<const CFDictObj*>(dict);
+    const bool plain = d->keys == CfKeys::kPlain || (d->keys == CfKeys::kUndecided && d->kv.empty());
+    return plain ? cf_plain_key(key) : cf_dictionary_key(key);
+}
+std::string cf_key_to_put(void* dict, const void* key) {
+    auto* d = static_cast<CFDictObj*>(dict);
+    if (d->keys == CfKeys::kUndecided) {
+        bool object = !d->kv.empty();  // filled as a Foundation dictionary
+        if (!object && (reinterpret_cast<uintptr_t>(key) & 7) == 0) {
+            uint64_t isa = 0;
+            iovec to{&isa, sizeof(isa)}, from{const_cast<void*>(key), sizeof(isa)};
+            object = ::process_vm_readv(getpid(), &to, 1, &from, 1, 0) == static_cast<ssize_t>(sizeof(isa)) && isa != 0 &&
+                     cf_is_string(key);
+        }
+        d->keys = object ? CfKeys::kObjects : CfKeys::kPlain;
+    }
+    return cf_key_in(d, key);
+}
+namespace {
 // value_callbacks (kCFTypeDictionaryValueCallBacks): the dictionary holds its values, as the mutable one does.
-void* cf_dict_create(void*, const void** keys, const void** vals, long count, void*, void* value_callbacks) {
+void* cf_dict_create(void*, const void** keys, const void** vals, long count, void* key_callbacks, void* value_callbacks) {
     auto* d = static_cast<CFDictObj*>(objc::alloc_object(g_cls_nsdict, sizeof(CFDictObj)));
     new (&d->kv) DictStore();
     objc::set_object_dtor(d, &cf_dict_obj_dtor);
+    if (!key_callbacks) d->keys = CfKeys::kUndecided;
     for (long i = 0; i < count; ++i) {
-        if (keys && keys[i]) {
-            d->kv[cf_dictionary_key(keys[i])] = vals ? const_cast<void*>(vals[i]) : nullptr;
+        if (keys && (keys[i] || d->keys != CfKeys::kObjects)) {
+            const std::string k = cf_key_to_put(d, keys[i]);
+            d->kv[k] = vals ? const_cast<void*>(vals[i]) : nullptr;
+            if (value_callbacks) d->kv.hold_key(k, const_cast<void*>(keys[i]));
         }
     }
     if (value_callbacks) make_owning_dict(d);
@@ -1605,8 +1646,8 @@ void* cf_dict_create(void*, const void** keys, const void** vals, long count, vo
 }
 bool cf_dict_get_value_if_present(void* dict_raw, const void* key, const void** out_val) {
     auto* d = static_cast<CFDictObj*>(dict_raw);
-    if (!d || !key) return false;
-    auto it = d->kv.find(cf_dictionary_key(key));
+    if (!d || (!key && d->keys == CfKeys::kObjects)) return false;
+    auto it = d->kv.find(cf_key_in(d, key));
     if (it == d->kv.end()) return false;
     if (out_val) *out_val = it->second;
     return true;
@@ -1835,18 +1876,26 @@ void arr_erase_if(CFArrayObj* a, Pred pred) {
     v.erase(it, v.end());
     if (a->owns_values) for (void* x : gone) ns_value_release(x);
 }
-void dict_put(CFDictObj* d, const std::string& k, void* v) {
+// `key`: the object behind `k`, held with the entry when `k` alone cannot stand for it (DictStore::hold_key).
+void dict_put(CFDictObj* d, const std::string& k, void* v, void* key = nullptr) {
     auto it = d->kv.find(k);
     if (it != d->kv.end() && it->second == v) return;
     if (d->owns_values) ns_value_retain(v);
     else objc::keep_owed(v);
     if (it == d->kv.end()) {
         d->kv.emplace(k, v);
+        if (key) d->kv.hold_key(k, key);
         return;
     }
     void* old = it->second;
     it->second = v;
     if (d->owns_values) ns_value_release(old);
+}
+// An entry of a dictionary being made, before it owns its values (make_owning_dict).
+void dict_fill(CFDictObj* d, void* key, void* v) {
+    const std::string k = cf_dictionary_key(key);
+    d->kv[k] = v;
+    d->kv.hold_key(k, key);
 }
 void dict_erase(CFDictObj* d, const std::string& k) {
     auto it = d->kv.find(k);
@@ -1894,8 +1943,11 @@ void nsarr_removeAll(CFArrayObj* self, objc::SEL) {
 void* nsmarr_init(CFArrayObj* self, objc::SEL s) {
     return make_owning_array(nsarr_init(self, s));
 }
+// What a factory of the game's asking hands out (objc::autorelease_made).
+void* handed_out(void* made) { return objc::autorelease_made(static_cast<objc::ObjcObject*>(made)); }
 void* nsmarr_cls_array(objc::ObjcClass* cls, objc::SEL s) {
-    return make_owning_array(nsarr_cls_array(cls, s));
+    void* const a = make_owning_array(nsarr_cls_array(cls, s));
+    return objc::arc_program() ? handed_out(a) : a;
 }
 
 void* nsdict_cls_dict(objc::ObjcClass* cls, objc::SEL) {
@@ -1919,14 +1971,15 @@ void* nsdict_objectForKey(CFDictObj* self, objc::SEL, void* key) {
 void nsdict_setObjectForKey(CFDictObj* self, objc::SEL, void* val, void* key) {
     if (!self || !key) return;
     std::string k = cf_dictionary_key(key);
-    if (val) dict_put(self, k, val);
+    if (val) dict_put(self, k, val, key);
     else dict_erase(self, k);
 }
 void* nsmdict_init(CFDictObj* self, objc::SEL s) {
     return make_owning_dict(nsdict_init(self, s));
 }
 void* nsmdict_cls_dict(objc::ObjcClass* cls, objc::SEL s) {
-    return make_owning_dict(nsdict_cls_dict(cls, s));
+    void* const d = make_owning_dict(nsdict_cls_dict(cls, s));
+    return objc::arc_program() ? handed_out(d) : d;
 }
 
 void nsnc_addObserver(objc::ObjcObject*, objc::SEL, void* observer, objc::SEL sel, void* name, void* obj) {
@@ -2121,6 +2174,9 @@ void nsapp_finishLaunching(objc::ObjcObject*, objc::SEL) {
             g_app_delegate, objc::register_selector("respondsToSelector:"), will_sel);
         if (has_will) objc::mlr_objc_msgSend(g_app_delegate, will_sel, g_shared_app);
         objc::SEL did_sel = objc::register_selector("applicationDidFinishLaunching:");
+        const bool has_did = reinterpret_cast<bool (*)(void*, objc::SEL, objc::SEL)>(objc::mlr_objc_msgSend)(
+            g_app_delegate, objc::register_selector("respondsToSelector:"), did_sel);
+        if (!has_did) return;
         MLR_LOGI(kTag, "Invoking [delegate applicationDidFinishLaunching:]");
         objc::mlr_objc_msgSend(g_app_delegate, did_sel, g_shared_app);
         MLR_LOGI(kTag, "Returned from [delegate applicationDidFinishLaunching:]");
@@ -3396,6 +3452,9 @@ void register_virtual_game_controller() {
                           reinterpret_cast<IMP>(+[](GCElementObj*, objc::SEL) -> void* { return nullptr; }));
     objc::register_method(cls_elem, "collection", reinterpret_cast<IMP>(+[](GCElementObj*, objc::SEL) -> void* { return nullptr; }));
     objc::register_method(cls_elem, "isBoundToSystemGesture", reinterpret_cast<IMP>(+[](GCElementObj*, objc::SEL) -> bool { return false; }));
+    // Whether the system takes a press for a gesture of its own (a screenshot, the home button): it takes none here.
+    objc::register_method(cls_elem, "setPreferredSystemGestureState:", reinterpret_cast<IMP>(+[](GCElementObj*, objc::SEL, int64_t) {}));
+    objc::register_method(cls_elem, "preferredSystemGestureState", reinterpret_cast<IMP>(+[](GCElementObj*, objc::SEL) -> int64_t { return 2; }));  // Disabled
     objc::register_method(cls_elem, "isAnalog", reinterpret_cast<IMP>(+[](GCElementObj* e, objc::SEL) -> bool {
         if (!e) return false;
         if (is_key_slot(e->slot)) return false;
@@ -3914,8 +3973,35 @@ std::u16string cf_string_utf16(const void* s) {
 
 void* cf_make_string(const std::string& utf8) { return make_nsstring(utf8); }
 
-std::string cf_dictionary_key(const void* key) {
-    if (cf_is_string(key)) return cf_string_utf8(key);
+namespace {
+struct KeyContents {
+    const void* cls;
+    std::string (*of)(const void*);
+};
+KeyContents g_key_contents[8];
+std::atomic<int> g_key_contents_n{0};
+}  // namespace
+void set_key_contents(const void* cls, std::string (*contents)(const void*)) {
+    static std::mutex s_mtx;
+    std::lock_guard lock(s_mtx);
+    const int n = g_key_contents_n.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i) {
+        if (g_key_contents[i].cls == cls) return;
+    }
+    if (n == static_cast<int>(std::size(g_key_contents))) return;
+    g_key_contents[n] = {cls, contents};
+    g_key_contents_n.store(n + 1, std::memory_order_release);
+}
+void* dict_key_hold(void* key, const std::string& text) {
+    if (!text.empty() && text[0] == '\x05') return objc::mlr_objc_msgSend(key, objc::register_selector("copy"));
+    objc::retain_object(static_cast<objc::ObjcObject*>(key));
+    return key;
+}
+void dict_key_retain(void* key) { objc::retain_object(static_cast<objc::ObjcObject*>(key)); }
+void dict_key_release(void* key) { objc::release_object(static_cast<objc::ObjcObject*>(key)); }
+
+bool cf_value_key(const void* key, std::string* text) {
+    if (cf_is_string(key)) return *text = cf_string_utf8(key), true;
     // NSNumber keys compare by value in Foundation (-isEqual:): @1 and @1.0 are the same key.
     char buf[40];
     CfNumberValue v;
@@ -3929,8 +4015,25 @@ std::string cf_dictionary_key(const void* key) {
         } else {
             std::snprintf(buf, sizeof(buf), "\x02%.17g", v.f);
         }
-        return buf;
+        return *text = buf, true;
     }
+    if (cf_kind_of(key) == CfKind::kData) {
+        const auto& b = static_cast<const CFDataObj*>(key)->bytes;
+        *text = '\x04';
+        text->append(reinterpret_cast<const char*>(b.data()), b.size());
+        return true;
+    }
+    if (const int n = g_key_contents_n.load(std::memory_order_acquire); n && key) {
+        const void* cls = objc::object_class(key);
+        for (int i = 0; i < n; ++i) {
+            if (g_key_contents[i].cls == cls) return *text = '\x05' + g_key_contents[i].of(key), true;
+        }
+    }
+    return false;
+}
+std::string cf_dictionary_key(const void* key) {
+    if (std::string text; cf_value_key(key, &text)) return text;
+    char buf[40];
     cf_log_once_per_class("Dictionary key that is neither a string nor a number (keyed by identity)", key,
                           __builtin_return_address(0));
     std::snprintf(buf, sizeof(buf), "\x01%p", key);
@@ -4547,7 +4650,7 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
         reinterpret_cast<objc::IMP>(+[](objc::ObjcClass* cls, objc::SEL, void* const* vals, void* const* keys, uint64_t count) -> void* {
             auto* d = static_cast<CFDictObj*>(nsdict_cls_dict(cls, nullptr));
             for (uint64_t i = 0; i < count; ++i) {
-                if (keys && vals && keys[i] && vals[i]) d->kv[cf_dictionary_key(keys[i])] = vals[i];
+                if (keys && vals && keys[i] && vals[i]) dict_fill(d, keys[i], vals[i]);
             }
             // A literal @{...} retains its values like any NSDictionary. Until 0.3.23 only the mutable class did: Control's
             // GamepadHaptics::makeHapticPatternDict (input.dylib 0x4fe0) puts a new NSMutableArray into @{pattern key: arr}
@@ -4613,6 +4716,7 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
             auto* d = reinterpret_cast<CFDictObj*>(l);
             new (&d->kv) DictStore(std::move(kv));
             d->owns_values = false;
+            d->keys = CfKeys::kObjects;
         }
     });
     g_cls_nsmutable_dict = objc::register_class("NSMutableDictionary", g_cls_nsdict, sizeof(CFDictObj));
@@ -5301,6 +5405,12 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
     objc::ObjcClass* ca_layer = objc::lookup_class("CALayer");
     if (!ca_layer) ca_layer = objc::register_class("CALayer", nsobj);
     g_cls_cametallayer = objc::register_class("CAMetalLayer", ca_layer);
+    // A drawn outline on top of the game's view: nothing shows such layers here, so what it is told is let go.
+    objc::ObjcClass* shape = objc::register_class("CAShapeLayer", ca_layer);
+    for (const char* sel : {"setPath:", "setFillColor:", "setStrokeColor:", "setLineWidth:", "setLineCap:", "setLineJoin:",
+                            "setStrokeStart:", "setStrokeEnd:", "setFillRule:", "setLineDashPattern:"}) {
+        objc::register_method(shape, sel, reinterpret_cast<objc::IMP>(+[](objc::ObjcObject*, objc::SEL) {}));
+    }
 
     // Additional ObjC classes from cyberpunk's 62 imports
     const char* extra_classes[] = {
@@ -7227,6 +7337,8 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
     }));
     objc::register_method(g_cls_nscursor, "set", reinterpret_cast<objc::IMP>(+[](objc::ObjcObject*, objc::SEL) {}));
     objc::register_class_method(g_cls_nscursor, "hide", reinterpret_cast<objc::IMP>(+[](objc::ObjcClass*, objc::SEL) { cursor_hide(); }));
+    // Hidden until the mouse moves: there is no pointer to hide while a game is played with a pad or by touch.
+    objc::register_class_method(g_cls_nscursor, "setHiddenUntilMouseMoves:", reinterpret_cast<objc::IMP>(+[](objc::ObjcClass*, objc::SEL, bool) {}));
     objc::register_class_method(g_cls_nscursor, "unhide", reinterpret_cast<objc::IMP>(+[](objc::ObjcClass*, objc::SEL) { cursor_unhide(); }));
     // -[GameView keyDown:] hands text-input keys to [self inputContext] handleEvent:. No IME here: nil (the
     // message to nil does nothing), keys still reach the engine through keyDown: itself.
@@ -7620,6 +7732,7 @@ void register_framework_shims(loader::SymbolResolver& resolver) {
     // import _MTLCommandBufferErrorDomain, left null, and crashed at address 0 on the first GPU error). The runtime's
     // own NSErrors carry the same text (make_ns_error), so -isEqualToString: matches.
     reg_cf_new_str("Metal", "_MTLCommandBufferErrorDomain", "MTLCommandBufferErrorDomain");
+    reg_cf_new_str("Metal", "_MTL4CommandQueueErrorDomain", "MTL4CommandQueueErrorDomain");
     reg_cf_new_str("Metal", "_MTLLibraryErrorDomain", "MTLLibraryErrorDomain");
     reg_cf_new_str("Metal", "_MTLBinaryArchiveDomain", "MTLBinaryArchiveDomain");
     reg_cf_new_str("Metal", "_MTLDynamicLibraryDomain", "MTLDynamicLibraryDomain");

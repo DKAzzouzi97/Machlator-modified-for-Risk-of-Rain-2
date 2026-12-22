@@ -34,7 +34,7 @@ import android.widget.TextView
 /**
  * The window a store's account is signed in to: Steam's name and password, its code or QR code; the own pages of GOG and
  * Epic, with their address over them. What stands in it follows the store's state ([SteamStore], [GogStore], [EpicStore]),
- * which outlives the screen: after a rotation the window is there again. Closing it gives the sign-in up.
+ * which outlives the screen. Closing it gives the sign-in up.
  */
 class SignInUi(private val activity: Activity, private val ui: UiKit) {
     private companion object {
@@ -47,7 +47,7 @@ class SignInUi(private val activity: Activity, private val ui: UiKit) {
     private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
     private val match = ViewGroup.LayoutParams.MATCH_PARENT
     private val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-    private val wide = ui.landscape
+    private val wide: Boolean get() = ui.landscape
 
     private var dialog: Dialog? = null
     private var card: FrameLayout? = null
@@ -109,6 +109,24 @@ class SignInUi(private val activity: Activity, private val ui: UiKit) {
         }
     }
 
+    /** The screen was turned under the window: what is typed and the store's own page stay, the window takes its new size. */
+    fun turned() {
+        val host = card ?: return
+        host.layoutParams = cardLp()
+        (host.getChildAt(host.childCount - 1) as? Tall)?.let {
+            it.most = pageHigh()
+            it.requestLayout()
+        }
+    }
+
+    private fun cardLp(): FrameLayout.LayoutParams {
+        val narrow = activity.resources.configuration.screenWidthDp < 600
+        val across = if (narrow) match else dp(if (wanted == StoreTab.STEAM && !wide) 480 else 640)
+        return FrameLayout.LayoutParams(across, wrap, if (narrow) Gravity.BOTTOM else Gravity.CENTER)
+    }
+
+    private fun pageHigh(): Int = dp(if (wide) 460 else 620)
+
     /** The screen goes; the sign-in itself goes on and has its window again on the next screen. */
     fun destroy() = dismiss()
 
@@ -154,11 +172,9 @@ class SignInUi(private val activity: Activity, private val ui: UiKit) {
             isClickable = true
         }
         card = host
-        val narrow = activity.resources.configuration.screenWidthDp < 600
-        val across = if (narrow) match else dp(if (wanted == StoreTab.STEAM && !wide) 480 else 640)
         val root = FrameLayout(activity).apply {
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            addView(host, FrameLayout.LayoutParams(across, wrap, if (narrow) Gravity.BOTTOM else Gravity.CENTER))
+            addView(host, cardLp())
         }
         dialog = Dialog(activity).apply {
             setOwnerActivity(activity)
@@ -425,7 +441,7 @@ class SignInUi(private val activity: Activity, private val ui: UiKit) {
     }
 
     /** As high as there is room for, up to [most]. */
-    private class Tall(ctx: android.content.Context, private val most: Int) : FrameLayout(ctx) {
+    private class Tall(ctx: android.content.Context, var most: Int) : FrameLayout(ctx) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(widthMeasureSpec,
             MeasureSpec.makeMeasureSpec(if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) most
                 else minOf(most, MeasureSpec.getSize(heightMeasureSpec)), MeasureSpec.EXACTLY))
@@ -454,7 +470,7 @@ class SignInUi(private val activity: Activity, private val ui: UiKit) {
         failed.addView(ui.primary(str(R.string.try_again)) { failed.visibility = View.GONE; w.reload() }, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(16) })
         listen(w, address, bar, failed)
         w.loadUrl(if (wanted == StoreTab.GOG) GogSession.AUTH_URL else EpicSession.AUTH_URL)
-        return Tall(activity, dp(if (wide) 460 else 620)).apply {
+        return Tall(activity, pageHigh()).apply {
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(head("", address).apply { setPadding(dp(18), dp(10), dp(12), dp(10)) })

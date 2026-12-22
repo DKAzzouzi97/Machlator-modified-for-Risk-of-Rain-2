@@ -488,8 +488,10 @@ object GameLibrary {
             dir.listFiles()?.forEach { if (it.name != data.name) GameRemoval.deleteTree(it) }
             // The automatic backups taken before a save import (SavesUi.backupDir) are saves too.
             data.listFiles()?.forEach { if (it.name != saves.name && it.name != "save_backups") GameRemoval.deleteTree(it) }
-            // An empty saves folder is no saves at all: nothing is left behind then.
-            if (saves.list().isNullOrEmpty()) GameRemoval.deleteTree(dir)
+            // The saves folder is the game's whole home: its caches and logs lie there too.
+            SaveArchive.cacheFolders(saves).forEach { GameRemoval.deleteTree(it) }
+            // A saves folder without a file is no saves at all: nothing is left behind then.
+            if (!SaveArchive.holdsFiles(data)) GameRemoval.deleteTree(dir)
         }
         ctx.deleteSharedPreferences(prefsName(id))
         SavesDocumentsProvider.notifyRoots(ctx)  // the Files app: free space, and the game's folder is gone

@@ -446,6 +446,13 @@ void run_static_init(AirModule& mod, const std::string& fn_name, const std::vect
                     a.global != ~0u) {
                     r.ok = true;
                     r.bits = mod.fc_defined.count(a.global) ? 1 : 0;
+                } else if (cn.rfind("air.normalize_function_constant_predicate.", 0) == 0 && !in.args.empty() &&
+                           get(in.args[0], a) && a.global == ~0u) {
+                    // The predicate of a [[function_constant(c)]] output or parameter, as 0 or 1. Unknown until 0.5.63,
+                    // which left every global of such a module as declared: in the shaders of nxnative (Mario Kart 8) the
+                    // alpha test, the logic operation and the integer targets were off whatever the game asked for.
+                    r.ok = true;
+                    r.bits = a.bits != 0 ? 1 : 0;
                 } else {
                     why = "a call of " + (cn.empty() ? std::string("?") : cn) + " (" + std::to_string(in.args.size()) +
                           " args, first " + (in.args.empty() ? std::string("-") : std::to_string(in.args[0])) +
@@ -1679,6 +1686,18 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                 const uint32_t vid = mod.md_nodes[one_based_id - 1].val_idx;
                 return vid < mod.values.size() ? static_cast<uint32_t>(mod.values[vid].u_val) : 0;
             };
+            // [[function_constant(c)]] on an output or a parameter: !"air.function_constant", !{ptr @predicate, ...}. The
+            // predicate is a function constant or a global the static initializer computed from them. True when it is
+            // known to be false: the function has no such output or parameter.
+            auto switched_off = [&](uint32_t one_based_id) -> bool {
+                if (one_based_id == 0 || one_based_id > mod.md_nodes.size() || mod.md_nodes[one_based_id - 1].elems.empty()) {
+                    return false;
+                }
+                const uint32_t gid = mod.md_nodes[one_based_id - 1].elems[0];
+                if (gid == 0 || gid > mod.md_nodes.size() || !mod.md_nodes[gid - 1].is_val) return false;
+                const auto w = mod.global_init_words.find(mod.md_nodes[gid - 1].val_idx);
+                return w != mod.global_init_words.end() && w->second.size() == 1 && (w->second[0] & 1) == 0;
+            };
             for (size_t k = 3; k < root.elems.size(); ++k) {
                 const uint32_t nid = root.elems[k];
                 if (mod.stage == ShaderStage::Vertex && nid > 0 && nid <= mod.md_nodes.size() &&
@@ -1710,9 +1729,12 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                     const auto& onode = mod.md_nodes[oid - 1];
                     AirOutputMeta om;
                     om.field_idx = fidx;
+                    bool off = false;
                     for (size_t k = 0; k < onode.elems.size(); ++k) {
                         const std::string& s = get_md_str(onode.elems[k]);
-                        if (s == "air.position" || s == "air.depth" || s == "air.sample_mask" || s == "air.stencil" ||
+                        if (s == "air.function_constant" && k + 1 < onode.elems.size()) {
+                            off = switched_off(onode.elems[++k]);
+                        } else if (s == "air.position" || s == "air.depth" || s == "air.sample_mask" || s == "air.stencil" ||
                             s == "air.clip_distance" || s == "air.render_target_array_index" ||
                             s == "air.viewport_array_index" || s == "air.point_size") {
                             om.semantic = s;
@@ -1760,6 +1782,11 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                         MLR_LOGW("AIR2SPV", "%s: output field %u attribute '%s' is not handled (ignored)", fn.name.c_str(),
                                  om.field_idx, om.unknown.c_str());
                     }
+                    // nxnative (Mario Kart 8) declares every colour output three times, float4 / uint4 / int4 at the same
+                    // render target, each behind a function constant. All three were kept: the first took the target's
+                    // Location and the other two the numbers of their fields, so the integer ones wrote to targets that
+                    // were not there. A varying stays declared: the fragment side gives out Locations from the names.
+                    if (off && om.semantic != "air.vertex_output" && om.semantic != "air.position") om.semantic = "air.no_output";
                     mod.output_meta.push_back(std::move(om));
                 }
             }
@@ -1809,9 +1836,16 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                         }
                         return false;
                     };
+                    size_t first = 1;  // where the semantic stands
+                    bool off = false;
                     for (size_t k = 1; k < inode.elems.size(); ++k) {
                         const std::string& s = get_md_str(inode.elems[k]);
                         const uint32_t sub = inode.elems[k];
+                        if (k == 1 && s == "air.function_constant" && k + 1 < inode.elems.size()) {
+                            off = switched_off(inode.elems[++k]);
+                            first = k + 1;
+                            continue;
+                        }
                         if (pm.semantic == "air.patch_control_point_input" && sub > 0 && sub <= mod.md_nodes.size() &&
                             mod.md_nodes[sub - 1].elems.size() >= 2 &&
                             get_md_str(mod.md_nodes[sub - 1].elems[0]) == "air.location_index") {
@@ -1836,7 +1870,7 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                             }
                         } else if (known(s)) {
                             pm.semantic = s;
-                        } else if (k == 1 && s.rfind("air.", 0) == 0) {
+                        } else if (k == first && s.rfind("air.", 0) == 0) {
                             pm.unknown = s;
                         } else if (s == "air.location_index" && k + 1 < inode.elems.size()) {
                             uint32_t mid = inode.elems[k + 1];
@@ -1920,6 +1954,7 @@ bool decode_air_module(const MetallibFunction& fn_in, AirModule& mod, std::strin
                             pm.interp_sample = true;
                         }
                     }
+                    if (off) pm.unused = true;  // nothing is bound to it, and the code reads it nowhere it gets to
                     mod.param_meta.push_back(std::move(pm));
                 }
             }

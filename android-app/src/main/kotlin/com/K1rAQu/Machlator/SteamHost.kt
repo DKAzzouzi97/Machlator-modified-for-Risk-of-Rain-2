@@ -46,6 +46,44 @@ object SteamRuntime {
 
     private fun changed() { onChange?.invoke() }
 
+    /** What a quiet look found may be news; called on any thread. */
+    @Volatile var onLooked: (() -> Unit)? = null
+    /** The version offered in this run of the app. */
+    @Volatile var offered: String? = null
+    @Volatile private var lookedAt = 0L
+    private const val STALE_MS = 3600_000L
+    private const val KEY_LATER = "client_later"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("machlator_steam", Context.MODE_PRIVATE)
+
+    /** The newest client, when it is not the one downloaded; null = none is known, or there is no client here at all. */
+    fun newer(ctx: Context): SteamRuntimePackage.Package? = available?.takeIf { p -> installedVersion(ctx).let { it != null && it != p.version } }
+
+    /** What is to be offered now: newer, not offered yet and not put off ("Not now"; the settings still name it). */
+    fun toOffer(ctx: Context): SteamRuntimePackage.Package? =
+        newer(ctx)?.takeIf { busy == null && it.version != offered && prefs(ctx).getString(KEY_LATER, "") != it.version }
+    fun putOff(ctx: Context, version: String) = prefs(ctx).edit().putString(KEY_LATER, version).apply()
+
+    /**
+     * The launcher was opened: is the downloaded client still Valve's newest (the owner's wish, 2026-12-22)? Quiet: no answer
+     * is no news. Not again within an hour of the last answer.
+     */
+    fun checkIfStale(ctx: Context) {
+        val app = ctx.applicationContext
+        if (busy != null || lookedAt != 0L && android.os.SystemClock.elapsedRealtime() - lookedAt < STALE_MS) return
+        if (!SteamHost.signedIn(app) || installedVersion(app) == null) return
+        lookedAt = android.os.SystemClock.elapsedRealtime()
+        Thread({
+            runCatching { SteamRuntimePackage.parse(fetchText(SteamRuntimePackage.CDN + SteamRuntimePackage.MANIFEST)) }
+                .onFailure { Log.w(TAG, "steam runtime: manifest: $it"); lookedAt = 0L }
+                .getOrNull()?.let { p ->
+                    available = p
+                    Log.i(TAG, "steam runtime: Valve's newest client ${p.version}, here ${installedVersion(app)}")
+                    changed()
+                    onLooked?.invoke()
+                }
+        }, "mlr-steam-runtime-look").start()
+    }
+
     private fun fetchText(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = 30000
@@ -120,7 +158,18 @@ object SteamRuntime {
                 zip.delete()
             }
             busy = null; progress = 0f; changed()
+            if (lastError == null) restartHost(app)
         }, "mlr-steam-runtime").start()
+    }
+
+    /** The host that runs is still the older client: signed in again with the new one, unless a game uses it. */
+    private fun restartHost(app: Context) {
+        if (!SteamHost.alive(app) || GameRemoval.gameRunning(app)) return
+        SteamHost.stop(app)
+        var tries = 0
+        while (SteamHost.alive(app) && tries++ < 50) Thread.sleep(200)
+        SteamHost.startWithApp(app)
+        changed()
     }
 
     fun remove(ctx: Context) {

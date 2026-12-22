@@ -70,6 +70,7 @@ class DebugWindows(private val activity: Activity, private val ui: UiKit, privat
             RuntimeSwitch("MACHLATOR_INDIRECT_PLAIN", "1", str(R.string.turnip_draws_whose_size_the_graphics)),
             RuntimeSwitch("MACHLATOR_INDIRECT_COUNT", "1", str(R.string.turnip_the_graphics_chip_leaves_out)),
             RuntimeSwitch("MACHLATOR_SCHEDULED_LATE", "1", str(R.string.a_game_that_shows_its_frame)),
+            RuntimeSwitch("MACHLATOR_RECORD_SURFACE", "1", str(R.string.video_recording_the_old_way)),
             RuntimeSwitch("MACHLATOR_TRACE_SIGNALS", "1", str(R.string.logs_every_fault_the_game_s)),
             RuntimeSwitch("MACHLATOR_HEAP_GUARD", "1", str(R.string.watches_the_small_memory_blocks_of))),
     )

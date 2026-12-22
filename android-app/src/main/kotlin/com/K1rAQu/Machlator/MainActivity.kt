@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -22,11 +23,14 @@ import java.util.Locale
  * A game's screen. What is on it is [GameHome]'s, the settings are [GameSettingsList]'s and kept by [GameSetup]; here the page
  * is put on the screen and the game is started.
  */
-class MainActivity : Activity() {
+class MainActivity : Activity(), TurnedScreen {
     companion object {
         private const val REQ_MANAGE_STORAGE = 1001
         private const val REQ_EXPORT_LAYOUT = 1004
         private const val REQ_IMPORT_LAYOUT = 1005
+        private const val REQ_PICK_DRIVER = 1006
+        /** How long a start waits for Steam to say whether the game has a newer version. */
+        private const val STEAM_WAIT_MS = 4000L
         private const val KEY_SECTION = "game_section"
         private const val KEY_SCROLL = "game_scroll"
 
@@ -38,6 +42,20 @@ class MainActivity : Activity() {
         /** The section to open at ([SEC_SAVES]); without it the first page. */
         const val EXTRA_SECTION = "section"
         const val SEC_SAVES = GameSettingsList.SAVES
+
+        /** The page made last: turning the screen makes another one while a driver is still being unpacked. */
+        private var latest = java.lang.ref.WeakReference<MainActivity>(null)
+
+        private fun chooseDriver(ctx: Context, gameId: String, driverId: String) {
+            val here = latest.get()?.takeIf { !it.isFinishing && !it.isDestroyed && it::page.isInitialized && it.game.id == gameId }
+            if (here == null) ctx.getSharedPreferences(GameLibrary.prefsName(gameId), Context.MODE_PRIVATE).edit().putString(LogStorage.KEY_VK_DRIVER, driverId).apply()
+            else {
+                here.setup.lookAgain()
+                here.setup.driverId = driverId
+                here.setup.save()
+                here.page.refresh()
+            }
+        }
     }
 
     private lateinit var ui: UiKit
@@ -54,6 +72,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         LauncherTheme.apply(this)
         super.onCreate(savedInstanceState)
+        latest = java.lang.ref.WeakReference(this)
         L10n.load(this)
         // Opened by a game that quit and asked for another app of its own ([Relaunch]): that app's page, started at once.
         val relaunchExe = intent.getStringExtra(Relaunch.EXTRA_EXE)
@@ -95,7 +114,14 @@ class MainActivity : Activity() {
         // that depend on it follow.
         setup.startMfxProbe { s -> runOnUiThread { if (!isFinishing && !isDestroyed) { setup.mfx = s; page.update() } } }
         findLaunchTargets()
+        // The branches a game from Steam has are in the store's list, which may not have been read yet.
+        if (setup.isSteamInstall()) Thread({
+            SteamStore.load(applicationContext)
+            runOnUiThread { if (!isFinishing && !isDestroyed) page.update() }
+        }, "mlr-steam-list").start()
+        shape = WindowShape.of(resources.configuration)
         val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        pageRoot = root
         root.addView(page.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         // targetSdk 35 draws edge-to-edge. The status bar is hidden and the screen runs under the camera cut-out (the
         // player's wish): the navigation bar is kept clear, and the page makes room for the keyboard.
@@ -153,11 +179,43 @@ class MainActivity : Activity() {
             // the start stops here.
             launchSplash.visibility = View.VISIBLE
             root.post { startWhenNoGameRuns(0) }
-            root.postDelayed({ if (!isFinishing && !isDestroyed && !startingGame && relaunchArgs == null) launchSplash.visibility = View.GONE }, 1500L)
+            root.postDelayed({ if (!isFinishing && !isDestroyed && !startingGame && steamWait == null && relaunchArgs == null) launchSplash.visibility = View.GONE }, 1500L)
         }
     }
 
     private lateinit var launchSplash: LoadingView
+    /** Holds the page, [GameHome.view]. */
+    private lateinit var pageRoot: FrameLayout
+    private lateinit var shape: WindowShape
+
+    /** The phone was turned: the page is laid out anew under whatever is open over it ([WindowShape]). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::pad.isInitialized || WindowShape.of(newConfig) == shape) return
+        shape = WindowShape.of(newConfig)
+        ui.fullScreen(window)
+        WindowWidths.turned(this)
+        val was = page
+        val now = GameHome(this, ui, game, list.options(), list.sections(), pageHost)
+        now.takeOver(was)
+        page = now
+        pageRoot.removeView(was.view)
+        pageRoot.addView(now.view, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        pageRoot.requestApplyInsets()
+        staleWindow = !hasWindowFocus()
+    }
+
+    /** A window opened from a page that is gone is still there: what it changes shows once it is closed. */
+    private var staleWindow = false
+
+    override fun chosenAfterTurn() = page.refresh()
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !staleWindow) return
+        staleWindow = false
+        page.refresh()
+    }
 
     /** Set when another app of the game asked for this one ([Relaunch]): its arguments, for the next start only. */
     private var relaunchArgs: Array<String>? = null
@@ -182,7 +240,7 @@ class MainActivity : Activity() {
             return
         }
         launchGame()
-        if (!startingGame) {
+        if (!startingGame && steamWait == null) {
             launchSplash.visibility = View.GONE
             relaunchArgs = null
             relaunchDataDir = null
@@ -193,14 +251,15 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!::page.isInitialized) return
-        outState.putString(KEY_SECTION, page.open)
-        outState.putInt(KEY_SCROLL, page.scroll)
+        outState.putString(KEY_SECTION, page.picked)
+        if (page.picked == page.open) outState.putInt(KEY_SCROLL, page.scroll)
     }
 
     override fun onResume() {
         super.onResume()
         if (!::game.isInitialized) return
         LauncherTheme.load(this, game.id)
+        rereadLayouts?.invoke()
         // Back on this screen: "Start" works again, and the picture of the start that led away goes.
         val returnedFromGame = startingGame
         if (startingGame) {
@@ -224,11 +283,18 @@ class MainActivity : Activity() {
         }
         page.refresh()
         logs.load(latest = true)
+        updateSettled = false
+        SteamUpdates.onChange = { runOnUiThread { if (!isFinishing && !isDestroyed) page.update() } }
+        SteamUpdates.lookAt(this, game)
     }
 
     override fun onPause() {
         super.onPause()
         if (!::game.isInitialized) return
+        SteamUpdates.onChange = null
+        // The player left while Steam was asked: the game does not start behind their back.
+        steamWait?.let { launchSplash.removeCallbacks(it); launchSplash.visibility = View.GONE }
+        steamWait = null
         setup.save()
     }
 
@@ -242,6 +308,10 @@ class MainActivity : Activity() {
         override fun rebuild() = page.refresh()
         override fun compileNow() = launchGame(psoWarmupOnly = true)
         override fun clearCache() = clearCacheDialog()
+        override fun installDriver() = Components.pickDriver(this@MainActivity, REQ_PICK_DRIVER)
+        override fun deleteDriver(d: DriverStore.Driver) = Components.confirmDeleteDriver(this@MainActivity, d) {
+            chooseDriver(applicationContext, game.id, if (DriverStore.find(applicationContext, d.id) == null) DriverStore.SYSTEM_ID else d.id)
+        }
         override fun openLibrary(tab: Int) = backToLibrary(tab)
         override fun openSteamParts() {
             startActivity(Intent(this@MainActivity, LibraryActivity::class.java)
@@ -250,6 +320,7 @@ class MainActivity : Activity() {
                 .putExtra(LibraryActivity.EXTRA_STEAM_PARTS, setup.steamAppId()))
             finish()
         }
+        override fun chooseBranch(b: SteamSession.Branch) = switchBranch(b)
         override fun saves(): View = saves.build()
         override fun layouts(): View = layoutsBlock()
         override fun log(): View = logs.view()
@@ -260,8 +331,65 @@ class MainActivity : Activity() {
         override fun play() = launchGame()
         override fun back() = backToLibrary()
         override fun menu() = gameMenu()
-        override fun notice() = startBlocker(gameRootPath())?.let { GameHome.Notice(it.title, it.detail, it.hint, it.action) }
+        override fun notice() = startBlocker(gameRootPath())?.let { GameHome.Notice(it.title, it.detail, it.hint) { it.action() } } ?: update()
         override fun quick() = list.quick()
+    }
+
+    /** Another branch of a game installed from Steam: what differs is downloaded into its folder, like an update. */
+    private fun switchBranch(b: SteamSession.Branch) {
+        val steam = SteamStore.games.firstOrNull { it.appId == setup.steamAppId() } ?: return
+        if (b.name == SteamStore.branchOf(this, steam.appId)) return
+        val u = SteamUpdates.switched(this, game, steam, b.name)
+        if (u == null) {
+            SteamStore.setBranch(this, steam.appId, b.name)
+            Toast.makeText(this, str(R.string.branch_has_the_same_files), Toast.LENGTH_LONG).show()
+            page.update()
+            return
+        }
+        // Back to the usual version there is nothing to look at; any other may be for Intel only, or for no Mac at all.
+        val usual = b.name == SteamSession.PUBLIC
+        val note = str(R.string.switch_to_branch_note)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(str(R.string.switch_to_branch, if (usual) SteamStore.label(b) else b.name))
+            .setMessage(if (usual) note else note + "\n\n" + str(R.string.checking))
+            .setNegativeButton(str(R.string.cancel), null)
+            .setPositiveButton(str(R.string.switch_over)) { _, _ ->
+                // The choice is kept with the download: refused on a mobile network, the game stays what it is.
+                SteamUpdates.begin(this, listOf(u), before = { SteamStore.setBranch(this, steam.appId, b.name) }) {
+                    Toast.makeText(this, str(R.string.the_update_is_in_downloads), Toast.LENGTH_SHORT).show()
+                    page.update()
+                }
+            }
+            .setOnDismissListener { if (!isFinishing && !isDestroyed) page.update() }
+            .show()
+        if (usual) return
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+        Thread({
+            SteamUpdates.noteFiles(applicationContext, game, steam)
+            val found = runCatching { SteamStore.lookAt(applicationContext, steam, SteamStore.choiceFor(applicationContext, steam).copy(branch = b.name)) }
+                .onFailure { StoreLog.i("MLR_STEAM", "branch ${b.name} of ${steam.name}: $it") }.getOrNull()
+            if (found != null) StoreLog.i("MLR_STEAM", "branch ${b.name} of ${steam.name}: ${found.describe()}")
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                dialog.setMessage(note + "\n\n" + str(when (found?.result) {
+                    null -> R.string.no_answer_from_steam
+                    StoreListing.ARM64 -> R.string.branch_will_run
+                    StoreListing.INTEL_ONLY -> R.string.branch_is_for_intel
+                    else -> R.string.branch_has_no_mac_program
+                }))
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = found?.result == StoreListing.ARM64
+            }
+        }, "mlr-steam-branch").start()
+    }
+
+    /** Steam has a newer version of the game ([SteamUpdates.lookAt], when this page was opened). */
+    private fun update(): GameHome.Notice? = SteamUpdates.of(game)?.let { u ->
+        GameHome.Notice(str(R.string.update_available), SteamUpdateSheet.version(u), str(R.string.tap_to_update), blocks = false) {
+            SteamUpdates.begin(this, listOf(u)) {
+                Toast.makeText(this, str(R.string.the_update_is_in_downloads), Toast.LENGTH_SHORT).show()
+                page.update()
+            }
+        }
     }
 
     private fun gameMenu() = Sheet.show(this, game.name, listOf(
@@ -274,8 +402,9 @@ class MainActivity : Activity() {
     /** The on-screen layouts. The list is read from disk each time: the game process (editor, in-game panel) changes it too. */
     private fun layoutsBlock(): View {
         var profiles = ControlStore.load(this)
-        lateinit var block: ControlProfilesBlock
-        block = ControlProfilesBlock(this, ui, { profiles }, onChanged = { page.update() }, onEdit = null,
+        lateinit var block: LayoutGallery
+        block = LayoutGallery(this, ui, { profiles }, onChanged = { page.update() },
+            onEdit = { startActivity(Intent(this, LayoutEditActivity::class.java).putExtra(LayoutEditActivity.EXTRA_GAME_ID, game.id)) },
             // A layout as a JSON file, through the system's file picker (the clipboard works in the game as well).
             onExportFile = { name, text ->
                 layoutExportText = text
@@ -295,11 +424,19 @@ class MainActivity : Activity() {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
                 }, REQ_IMPORT_LAYOUT)
-            })
-        block.refresh()
+            }, wide = ui.landscape)
+        rereadLayouts = {
+            if (block.root.isAttachedToWindow) {
+                profiles = ControlStore.load(this)
+                block.refresh()
+            }
+        }
         block.root.setPadding(0, dp(8), 0, dp(12))
         return block.root
     }
+
+    /** Back from the editor or from the game: the layouts on the page as they are now. */
+    private var rereadLayouts: (() -> Unit)? = null
 
     /**
      * A bundle with more than one thing to start (the game and its own launcher, say). It is looked through off the UI
@@ -376,6 +513,10 @@ class MainActivity : Activity() {
             !root.isDirectory -> Blocker(str(R.string.game_folder_not_found),
                 str(R.string.does_not_exist_if_the_game, rootPath),
                 toLibrary, onStart = false) { backToLibrary() }
+            // Its files are part old, part new: such a game crashes at its start or damages its saves.
+            StoreJob.changing(this, game.appDir) != null -> Blocker(str(R.string.the_game_is_being_updated),
+                str(R.string.it_can_start_when_the_update),
+                str(R.string.tap_to_downloads), onStart = true) { backToLibrary(LibraryActivity.TAB_DOWNLOADS) }
             !exe.isFile -> Blocker(str(R.string.no_game_in_this_folder),
                 str(R.string.is_missing_if_was_moved_add, exe.absolutePath, appName),
                 toLibrary, onStart = false) { backToLibrary() }
@@ -430,8 +571,46 @@ class MainActivity : Activity() {
      */
     private var startingGame = false
 
+    /** The start waits for Steam's answer ([steamAnswered]); null = it does not. */
+    private var steamWait: Runnable? = null
+    /** The question about a newer version is behind this start. */
+    private var updateSettled = false
+
+    /**
+     * True when the start may go on. A game installed from Steam is looked at for a newer version before it starts: the answer
+     * is waited for a moment under the start's picture, and a newer version is the player's choice - update now, or play what is
+     * there. [again] makes the start.
+     */
+    private fun steamAnswered(again: () -> Unit): Boolean {
+        if (updateSettled || game.installedBy != "steam" || relaunchArgs != null || !SteamUpdates.asksBeforeStart(this)) return true
+        SteamUpdates.lookAt(this, game)
+        if (!SteamUpdates.looking(game)) return !askAboutUpdate(again)
+        val until = android.os.SystemClock.elapsedRealtime() + STEAM_WAIT_MS
+        launchSplash.visibility = View.VISIBLE
+        val wait = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                if (SteamUpdates.looking(game) && android.os.SystemClock.elapsedRealtime() < until) { launchSplash.postDelayed(this, 80L); return }
+                steamWait = null
+                if (!askAboutUpdate(again)) again()
+                if (!startingGame) launchSplash.visibility = View.GONE
+            }
+        }
+        steamWait = wait
+        launchSplash.postDelayed(wait, 80L)
+        return false
+    }
+
+    /** Asks when there is something to ask about. */
+    private fun askAboutUpdate(again: () -> Unit): Boolean {
+        updateSettled = true
+        val u = SteamUpdates.toOffer(this, game) ?: return false
+        SteamUpdateSheet(this, ui).ask(u, play = again, update = { SteamUpdates.begin(this, listOf(u)) { backToLibrary(LibraryActivity.TAB_DOWNLOADS) } })
+        return true
+    }
+
     private fun launchGame(psoWarmupOnly: Boolean = false) {
-        if (startingGame) return
+        if (startingGame || steamWait != null) return
         // One game at a time. A game that is still closing (the player has just quit it) is waited for under a window
         // of its own, and the start then goes on by itself (GameClosing); one that runs gets a word to the player.
         if (GameClosing.holdsUp(this, ui) { if (!isFinishing && !isDestroyed) launchGame(psoWarmupOnly) }) return
@@ -444,6 +623,7 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (!psoWarmupOnly && !steamAnswered { launchGame() }) return
         if (!launchTargetChosen { launchGame(psoWarmupOnly) }) return
         val gameRoot = gameRootPath()
         val exe = launchOverride?.let { File(it) } ?: setup.exe()
@@ -634,6 +814,11 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK || uri == null) return
         if (!::page.isInitialized || saves.onResult(requestCode, uri) || logs.onResult(requestCode, uri)) return
         when (requestCode) {
+            REQ_PICK_DRIVER -> {
+                val app = applicationContext
+                val id = game.id
+                Components.installDriver(this, uri) { d -> if (d != null) chooseDriver(app, id, d.id) }
+            }
             REQ_EXPORT_LAYOUT -> {
                 val text = layoutExportText ?: return
                 layoutExportText = null

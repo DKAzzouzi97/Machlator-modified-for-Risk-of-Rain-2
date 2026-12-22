@@ -16,6 +16,143 @@
 
 namespace machlator::gfx::metal::air {
 
+// Clang stores a constant array whose end is all zeros as a packed struct of the filled part and the rest,
+// `<{ [155 x i8], [101 x i8] }>`, sometimes with single elements in front, while the code goes on indexing it as
+// [256 x i8]. In SPIR-V the index of a structure's member has to be a constant: the global was a structure, and every
+// module with such a table was invalid. The vertex shaders nxnative makes that fetch their vertices themselves (Mario
+// Kart 8: 4425 of them) all have one, the table of vertex formats.
+void join_split_arrays(AirModule& mod) {
+    auto elem_of = [&](uint32_t t, uint32_t& elem) -> uint32_t {  // elements in a member, 0 = it does not fit
+        if (t >= mod.types.size()) return 0;
+        const AirType& m = mod.types[t];
+        const bool arr = m.kind == AirType::Array && !m.elems.empty();
+        const uint32_t e = arr ? m.elems[0] : t;
+        if (elem == ~0u) elem = e;
+        // An array of arrays: `<{ [4 x i8], [3 x [4 x i8]] }>` starts with a single element that is an array itself.
+        if (e != elem) return t == elem ? 1 : 0;
+        return arr ? m.count : 1;
+    };
+    const size_t globals = std::min<size_t>(mod.values.size(), mod.first_local_value ? mod.first_local_value : mod.values.size());
+    for (uint32_t g = 0; g < globals; ++g) {
+        if (mod.values[g].kind != AirValue::Global || mod.values[g].type_id >= mod.types.size()) continue;
+        const uint32_t whole = mod.values[g].type_id;
+        const uint32_t init = mod.values[g].init_id;
+        if (mod.types[whole].kind != AirType::Struct || !mod.types[whole].packed || mod.types[whole].elems.size() < 2) continue;
+        if (init == 0 || init - 1 >= mod.values.size()) continue;
+        if (mod.global_init_words.count(g) || mod.global_init_patches.count(g) || mod.global_init_alias.count(g)) continue;
+        const std::vector<uint32_t> members = mod.types[whole].elems;
+        uint32_t elem = ~0u;
+        uint64_t total = 0;
+        bool ok = true;
+        // The last member tells the element's type: it is the array of the zeros.
+        if (const uint32_t last = members.back(); last < mod.types.size() && mod.types[last].kind == AirType::Array &&
+                                                  !mod.types[last].elems.empty()) {
+            elem = mod.types[last].elems[0];
+        }
+        std::vector<uint32_t> counts;
+        for (uint32_t m : members) {
+            const uint32_t n = elem_of(m, elem);
+            ok = ok && n != 0;
+            total += n;
+            counts.push_back(n);
+        }
+        if (!ok || total > (1u << 20) || elem >= mod.types.size()) continue;
+        // The code has to see the array: an access that goes through the structure needs it as it is.
+        auto through = [&](uint32_t t) { return t == whole; };
+        for (const AirInst& in : mod.insts) {
+            if (in.rec_code == 43 /* GEP */ && through(in.explicit_type) && !in.args.empty() && in.args[0] == g) ok = false;
+        }
+        for (const AirValue& v : mod.values) {
+            if ((v.ce_rec_code == 12 || v.ce_rec_code == 20) && through(v.ce_src_elem_ty) && !v.elems.empty() && v.elems[0] == g) {
+                ok = false;
+            }
+        }
+        const AirValue from = mod.values[init - 1];
+        if (!ok || from.kind != AirValue::Const || from.ce_rec_code != 0) continue;
+        const AirType et = mod.types[elem];
+        const bool scalar = et.kind == AirType::Int || et.kind == AirType::Half || et.kind == AirType::Float;
+        AirValue made;
+        made.kind = AirValue::Const;
+        if (from.is_null || from.is_undef) {
+            made.is_null = true;
+        } else if (from.elems.size() != members.size()) {
+            continue;
+        } else {
+            uint32_t zero = ~0u;  // a null element of a type that is not a scalar
+            for (size_t i = 0; ok && i < members.size(); ++i) {
+                if (from.elems[i] >= mod.values.size()) { ok = false; break; }
+                const AirValue v = mod.values[from.elems[i]];
+                if (v.kind != AirValue::Const || v.ce_rec_code != 0) { ok = false; break; }
+                const bool nothing = v.is_null || v.is_undef;
+                if (!scalar) {
+                    if (nothing) {
+                        if (zero == ~0u) {
+                            AirValue z;
+                            z.kind = AirValue::Const;
+                            z.type_id = elem;
+                            z.is_null = true;
+                            zero = static_cast<uint32_t>(mod.values.size());
+                            mod.values.push_back(std::move(z));
+                        }
+                        made.elems.insert(made.elems.end(), counts[i], zero);
+                    } else if (members[i] == elem) {
+                        made.elems.push_back(from.elems[i]);
+                    } else if (v.elems.size() == counts[i]) {
+                        made.elems.insert(made.elems.end(), v.elems.begin(), v.elems.end());
+                    } else {
+                        ok = false;
+                    }
+                    continue;
+                }
+                const size_t end = made.data_words.size() + counts[i];
+                auto bits_of = [&](const AirValue& s) -> uint64_t {
+                    if (s.is_null || s.is_undef) return 0;
+                    if (et.kind != AirType::Float) return s.u_val;
+                    const float f = static_cast<float>(s.f_val);
+                    uint32_t b = 0;
+                    std::memcpy(&b, &f, 4);
+                    return b;
+                };
+                if (nothing) {
+                } else if (!v.data_words.empty()) {
+                    if (v.data_words.size() > counts[i]) { ok = false; break; }
+                    made.data_words.insert(made.data_words.end(), v.data_words.begin(), v.data_words.end());
+                } else if (members[i] == elem) {
+                    made.data_words.push_back(bits_of(v));
+                } else {
+                    for (uint32_t e : v.elems) {
+                        if (e >= mod.values.size() || mod.values[e].kind != AirValue::Const || mod.values[e].ce_rec_code != 0) {
+                            ok = false;
+                            break;
+                        }
+                        made.data_words.push_back(bits_of(mod.values[e]));
+                    }
+                    if (v.elems.size() != counts[i]) ok = false;
+                }
+                made.data_words.resize(end, 0);  // a C string's closing zero is not in its record
+            }
+            if (!ok) continue;
+        }
+        uint32_t arr = ~0u;
+        for (uint32_t t = 0; t < mod.types.size() && arr == ~0u; ++t) {
+            const AirType& ty = mod.types[t];
+            if (ty.kind == AirType::Array && ty.count == total && !ty.elems.empty() && ty.elems[0] == elem) arr = t;
+        }
+        if (arr == ~0u) {
+            AirType ty;
+            ty.kind = AirType::Array;
+            ty.count = static_cast<uint32_t>(total);
+            ty.elems = {elem};
+            arr = static_cast<uint32_t>(mod.types.size());
+            mod.types.push_back(std::move(ty));
+        }
+        made.type_id = arr;
+        mod.values.push_back(std::move(made));
+        mod.values[g].type_id = arr;
+        mod.values[g].init_id = static_cast<uint32_t>(mod.values.size());  // 1-based
+    }
+}
+
 // Metal Shader Converter uses 64-bit scratch cells as type-punned storage: the expected value of
 // air.atomic.*.cmpxchg is one `alloca <4 x i64>` accessed as i32, and packed pairs of 32-bit outputs are one
 // `alloca i64` viewed through a GEP as an aggregate of two i32 lanes. A 32-bit access to a 64-bit lane has no

@@ -8,6 +8,7 @@
 import com.K1rAQu.Machlator.AppRelease
 import com.K1rAQu.Machlator.CarouselMath
 import com.K1rAQu.Machlator.Control
+import com.K1rAQu.Machlator.DriverCaches
 import com.K1rAQu.Machlator.GameOption
 import com.K1rAQu.Machlator.GameOptions
 import com.K1rAQu.Machlator.GameProfiles
@@ -698,8 +699,66 @@ fun gameOptionsTests() {
     eq("options: without a usual value", listOf(Control.Choice({ listOf("a") }, { -1 }, { 0 }) {}.changed, Control.Toggle({ null }, { true }) {}.changed), listOf(false, false))
 }
 
+/** What goes from a game's shader cache with a driver (DriverCaches.kt), on real files. */
+private fun driverCachesTests() {
+    val a = "a".repeat(32); val b = "b".repeat(32); val sys = "0".repeat(32)
+    val key = "0123456789abcdef"
+    val root = java.io.File(System.getProperty("java.io.tmpdir"), "mlr_driver_caches_${System.nanoTime()}")
+    fun make(vararg names: String) { root.deleteRecursively(); for (n in names) java.io.File(root, n).apply { parentFile.mkdirs(); writeText("12345") } }
+    fun left() = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path.replace('\\', '/') }.toSortedSet().toList()
+    fun turnip(id: String, vararg ids: String) = DriverCaches.Owner(id, "libvulkan_freedreno.so", true, ids.toSet())
+    val adreno = DriverCaches.Owner("adreno", "vulkan.adreno.so", false, setOf(b))
+    val common = arrayOf("pso_library/index", "hot_pipelines.txt", "v7/translator.id", "v7/samplers.txt")
+    val phone = arrayOf("v7/vk_pipeline_cache.$sys.bin", "v7/vk_pipeline_cache.$sys.warmed.v2.txt", "v7/fs_$key.spv", "v7/functions.$sys.k3.idx")
+    val mine = arrayOf("driver_cache@T_26/mesa_shader_cache_db/part0/mesa_cache.db", "driver_cache@T_26@ir3-nouboopt/x", "v7/vk_pipeline_cache.${a}_q65536.ondisk.txt",
+        "v7/vk_pipeline_cache.${a}_q65536.begun.txt", "v7/vk_pipeline_cache.${a}_q65536.bin.hot", "v7/vk_pipeline_cache_ir3-nouboopt.${a}_q65536.particles.pack",
+        "v7/cs_${key}_q65536.spv", "v7/functions.${sys}_q65536.k3.idx")
+    make(*common, *phone, *mine)
+    val found = DriverCaches.find(root, turnip("T_26", a), emptyList())
+    eq("driver caches: their size", found.bytes, 5L * mine.size)
+    check("driver caches: all removed", found.remove())
+    eq("driver caches: only its own went", left(), (common + phone).sorted())
+    check("driver caches: a second time there is nothing", DriverCaches.find(root, turnip("T_26", a), emptyList()).nothing)
+
+    // Another driver with the same abilities reads the same translated shaders; its pipelines name them.
+    val other = arrayOf("driver_cache@T_27/y", "v7/vk_pipeline_cache.${b}_q65536.ondisk.txt")
+    make(*common, *phone, *mine, *other)
+    DriverCaches.find(root, turnip("T_26", a), listOf(turnip("T_27", b))).remove()
+    eq("driver caches: what two drivers share stays", left(), (common + phone + other + arrayOf("v7/cs_${key}_q65536.spv", "v7/functions.${sys}_q65536.k3.idx")).sorted())
+    // The phone's own driver builds from the variant without a name.
+    make(*common, *phone, "v7/vk_pipeline_cache.$a.bin")
+    DriverCaches.find(root, turnip("T_26", a), emptyList()).remove()
+    eq("driver caches: the phone's driver keeps its shaders", left(), (common + phone).sorted())
+    // Never run since the ids are noted: nothing is guessed, but the old common folder goes with the last Mesa driver.
+    make(*common, "driver_cache/z", "driver_cache_ir3-x/z", "zink_cache/z", "v7/vk_pipeline_cache.${a}_q1.bin")
+    check("driver caches: another Turnip still uses the old folder", DriverCaches.find(root, turnip("T_26"), listOf(turnip("T_27"))).nothing)
+    DriverCaches.find(root, turnip("T_26"), listOf(adreno)).remove()
+    eq("driver caches: the old common folder with the last of them", left(), (common + arrayOf("zink_cache/z", "v7/vk_pipeline_cache.${a}_q1.bin")).sorted())
+    // The same package twice, a name that begins like another's.
+    make("driver_cache@T/z", "driver_cache@T_2/z", "v7/vk_pipeline_cache.$a.bin")
+    DriverCaches.find(root, turnip("T", a), listOf(turnip("T_2", a))).remove()
+    eq("driver caches: installed twice", left(), listOf("driver_cache@T_2/z", "v7/vk_pipeline_cache.$a.bin"))
+    make("zink_cache@adreno/z", "zink_cache/z")
+    DriverCaches.find(root, adreno, emptyList()).remove()
+    eq("driver caches: OpenGL games", left(), listOf("zink_cache/z"))
+    // Shaders blamed for GPU faults are blamed on one driver.
+    val list = java.io.File(root, "v7/gpu_faults.txt")
+    fun faults() { make("v7/gpu_faults.txt"); list.writeText("fs:0123456789ab e3 d=libvulkan_freedreno.so draw 5\ncs:0123456789ab e3 d=system dispatch\n") }
+    faults()
+    DriverCaches.find(root, turnip("T"), listOf(adreno)).remove()
+    eq("driver caches: its faults", list.readLines(), listOf("cs:0123456789ab e3 d=system dispatch"))
+    faults()
+    check("driver caches: another package with the same library", DriverCaches.find(root, turnip("T"), listOf(turnip("T_2"))).nothing)
+    java.io.File(root, DriverCaches.IDS_FILE).writeText("$a\n\nnot an id\n$b\n")
+    eq("driver caches: the noted ids", DriverCaches.idsIn(root), setOf(a, b))
+    eq("driver caches: none noted", DriverCaches.idsIn(java.io.File(root, "none")), emptySet<String>())
+    check("driver caches: no cache folder", DriverCaches.find(java.io.File(root, "none"), adreno, emptyList()).nothing)
+    root.deleteRecursively()
+}
+
 fun main() {
     gameOptionsTests()
+    driverCachesTests()
     npuFilesTests()
     npuPacksTests()
     launchOptionsTests()

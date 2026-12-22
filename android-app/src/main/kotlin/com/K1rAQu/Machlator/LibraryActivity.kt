@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.view.ViewGroup
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,9 +41,9 @@ import java.io.File
  * the runtime opens them with open(2)). The picker returns a document tree URI, which is turned into a path; a
  * provider whose folders have no path (cloud storage) cannot hold a game.
  */
-class LibraryActivity : Activity() {
+class LibraryActivity : Activity(), TurnedScreen {
     companion object {
-        /** Which destination to show: [TAB_GAMES], [TAB_STORE], [TAB_DOWNLOADS], [TAB_SETTINGS] or [TAB_COMPONENTS]. */
+        /** Which destination to show: [TAB_GAMES], [TAB_STORE], [TAB_DOWNLOADS], [TAB_SETTINGS], [TAB_COMPONENTS] or [TAB_HUD]. */
         const val EXTRA_TAB = "tab"
         /** Set by the download's notification: the Downloads page is shown. */
         const val EXTRA_DOWNLOADS = "downloads"
@@ -53,12 +55,16 @@ class LibraryActivity : Activity() {
         const val TAB_SETTINGS = 3
         /** The Settings page, opened at its section of drivers and components. */
         const val TAB_COMPONENTS = 4
+        /** The same, at the HUD's section. */
+        const val TAB_HUD = 5
+        private const val SECTION_HUD = "hud"
         private const val SECTION_COMPONENTS = "components"
         private const val SECTION_INSTALLING = "installing"
         private const val SECTION_STEAM = "steam"
         private const val SECTION_UPDATES = "updates"
         private const val KEY_SECTION = "settings_section"
         private const val KEY_SECTION_SCROLL = "settings_scroll"
+        private const val KEY_PAGE_SCROLL = "page_scroll"
 
         private const val REQ_MANAGE_STORAGE = 2001
         private const val REQ_PICK_TREE = 2002
@@ -73,12 +79,13 @@ class LibraryActivity : Activity() {
         private const val KEY_WELCOME_DONE = "welcome_done"
         /** The project's home: source code, releases, bug reports (the About card links to it). */
         private const val PROJECT_URL = "https://github.com/K1rAQu/Machlator"
+        private const val SUPPORT_URL = "https://ko-fi.com/k1raqu"
     }
 
     private lateinit var ui: UiKit
     private lateinit var dmgUi: DmgInstallUi
     /** The launcher's own log in the Settings page: shared, saved or copied from there. */
-    private lateinit var launcherLog: LauncherLogUi
+    private lateinit var launcherLog: LogPanel
     /** Folders of the games roots holding a game the library does not list; looked for on each return. */
     private var leftovers: List<GameRemoval.Leftover> = emptyList()
     /** Who asked for a folder through the system picker (an installation, or the default-folder setting). */
@@ -118,11 +125,13 @@ class LibraryActivity : Activity() {
         // Steam signs in with the app (unless switched off in the Steam settings): only on a fresh start of the screen.
         if (savedInstanceState == null) SteamHost.startWithApp(this)
         ui = UiKit(this, oncePerPress = true)
-        launcherLog = LauncherLogUi(this, ui) { name ->
+        // The launcher's own log (StoreLog: the stores, downloads and installations, the drives it found), one file a day. It
+        // lies where no file manager is let in since Android 11: without this page it could not be sent (user, 2026-12-13).
+        launcherLog = LogPanel(this, ui, { StoreLog.files(this) }, str(R.string.launcher_log_appears), "Machlator launcher log") { f ->
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "text/plain"
-                putExtra(Intent.EXTRA_TITLE, name)
+                putExtra(Intent.EXTRA_TITLE, f.name)
             }, REQ_EXPORT_LAUNCHER_LOG)
         }
         dmgUi = DmgInstallUi(this, ui, pickFolder = { onPicked -> pickInstallFolder(onPicked) }) {
@@ -132,29 +141,75 @@ class LibraryActivity : Activity() {
         ui.fullScreen(window)
         ui.fadeBetweenScreens(this)
 
-        // Portrait: pages over a bar of destinations. Landscape: a rail of destinations at the left, pages beside it.
-        val wide = ui.landscape
-        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
-        mainRoot = root
-        val pageHost = FrameLayout(this)
-        gamesBody = pageColumn()
-        storeBody = pageColumn()
-        downloadsBody = pageColumn()
+        storeBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         storeTab = StoreTab(this, ui, storeBody, pickFolder = { onPicked -> pickInstallFolder(onPicked) }, openDownloads = { selectTab(TAB_DOWNLOADS) },
             openSteamSettings = { openSection(SECTION_STEAM) })
+        works = WorkList(this, dmgUi) { storeTab.render() }
+        works.onJobs = { if (!isFinishing && !isDestroyed) refreshPending() }
+
+        val frame = FrameLayout(this)
+        rootFrame = frame
+        buildScreen()
+        frame.addView(mainRoot)
+        frame.addView(welcome)
+        splash = LaunchSplash.attachIfNeeded(this, frame, savedInstanceState, ui.landscape)
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            // The status bar is hidden and the screen runs under the camera cut-out: only the navigation bar is kept clear.
+            bars = insets.getInsets(WindowInsets.Type.navigationBars())
+            val sides = bars.left + bars.right
+            if (sides != sideInsets) {
+                sideInsets = sides
+                frame.post { if (!isFinishing && !isDestroyed) showGames() }  // the covers share the width there is
+            }
+            pad.fit(bars.left, bars.right, bars.bottom)
+            fitScreen()
+            welcome.setPadding(bars.left + dp(28), bars.top + dp(24), bars.right + dp(28), bars.bottom + dp(24))
+            splash?.applyBarInsets(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(frame)
+        pad = PadNav.screen(this, padHost)
+        frame.addView(pad.strip, frame.indexOfChild(mainRoot) + 1,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(PadStrip.HIGH), Gravity.BOTTOM))
+        fitScreen()  // the bar of destinations has its room from the first moment, whatever the system says of its own bars and when
+        savedInstanceState?.getString(KEY_SECTION)?.let { id ->
+            settings.show(id, animate = false)
+            settings.scroll = savedInstanceState.getInt(KEY_SECTION_SCROLL)
+        }
+        // A screen made anew (another theme, the app brought back) shows the page it had. The tab the intent names comes second: the
+        // way back from a game's page leaves "Games" in it for good, and up to 0.5.56 every turn of the phone then went there.
+        selectTab(savedInstanceState?.getInt(EXTRA_TAB) ?: intent.getIntExtra(EXTRA_TAB, TAB_GAMES))
+        savedInstanceState?.let { goTo(it.getFloat(KEY_PAGE_SCROLL)) }
+    }
+
+    /** Where the page on screen stands, as a part of its length: the two orientations lay it out differently. */
+    private fun place(): Float = (pages[tab] as? ScrollView)?.let { p -> p.scrollY / (p.getChildAt(0)?.height ?: 0).coerceAtLeast(1).toFloat() } ?: 0f
+
+    /** Back to that place, once the page is filled. */
+    private fun goTo(part: Float) {
+        if (part > 0f) (pages[tab] as? ScrollView)?.let { p -> p.post { p.post { p.scrollTo(0, (part * (p.getChildAt(0)?.height ?: 0)).toInt()) } } }
+    }
+
+    /**
+     * The pages and what stands around them ([mainRoot], [welcome]) for the screen as it is now. Upright: pages over a bar of
+     * destinations; on its side a rail of destinations at the left, pages beside it. What works on (the store, the
+     * installations, the sections of the settings) is not made here: it outlives a turn of the phone.
+     */
+    private fun buildScreen() {
+        shape = WindowShape.of(resources.configuration)
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        val pageHost = FrameLayout(this)
+        gamesBody = pageColumn()
+        downloadsBody = pageColumn()
+        (storeBody.parent as? ViewGroup)?.removeView(storeBody)
+        fitColumn(storeBody)
         libraryPage = LibraryPage(this, ui, libraryHost)
         gamesBody.addView(libraryPage.view)
         downloadsPage = DownloadsPage(this, ui, downloadsHost)
         downloadsBody.addView(downloadsPage.view)
-        works = WorkList(this, dmgUi) { storeTab.render() }
-        works.onJobs = { if (!isFinishing && !isDestroyed) refreshPending() }
-        settings = LauncherSettings(this, ui, settingsSections())
-        for (body in listOf(gamesBody, storeBody, downloadsBody)) pages += ScrollView(this).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            clipToPadding = false
-            addView(body)
-        }
+        settings = LauncherSettings(this, ui, sections)
+        pages.clear()
+        for (body in listOf(gamesBody, storeBody, downloadsBody)) pages += PageScroll(this).apply { addView(body) }
         pages += settings.view
         for (p in pages) {
             p.visibility = View.GONE
@@ -170,34 +225,65 @@ class LibraryActivity : Activity() {
             if (i == tab && i == TAB_SETTINGS) settings.back() else selectTab(i)
         }
         root.addView(pageHost, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            .apply { if (wide) leftMargin = ui.navRailWidth })
+            .apply { if (ui.landscape) leftMargin = ui.navRailWidth })
         root.addView(nav, ui.navLp())
-
+        mainRoot = root
         welcome = buildWelcome()
-        val frame = FrameLayout(this)
-        rootFrame = frame
-        frame.addView(root)
-        frame.addView(welcome)
-        splash = LaunchSplash.attachIfNeeded(this, frame, savedInstanceState, wide)
-        frame.setOnApplyWindowInsetsListener { _, insets ->
-            // The status bar is hidden and the screen runs under the camera cut-out: only the navigation bar is kept clear.
-            bars = insets.getInsets(WindowInsets.Type.navigationBars())
-            sideInsets = bars.left + bars.right
-            pad.fit(bars.left, bars.right, bars.bottom)
-            fitScreen()
-            welcome.setPadding(bars.left + dp(28), bars.top + dp(24), bars.right + dp(28), bars.bottom + dp(24))
-            splash?.applyBarInsets(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+    }
+
+    private lateinit var shape: WindowShape
+    private val sections by lazy { settingsSections() }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::pad.isInitialized && WindowShape.of(newConfig) != shape) turned()
+    }
+
+    /** The phone was turned: the pages are laid out anew under whatever is open over them, each where it was. */
+    private fun turned() {
+        ui.fullScreen(window)
+        WindowWidths.turned(this)
+        splash?.let { rootFrame.removeView(it) }
+        splash = null
+        val typing = currentFocus is android.widget.EditText
+        val part = place()
+        val section = settings.picked
+        val sectionAt = settings.scroll
+        val words = settings.words
+        val greets = welcome.visibility
+        val at = rootFrame.indexOfChild(mainRoot)
+        val welcomeAt = rootFrame.indexOfChild(welcome)
+        rootFrame.removeView(welcome)
+        rootFrame.removeView(mainRoot)
+        buildScreen()
+        rootFrame.addView(mainRoot, at)
+        rootFrame.addView(welcome, welcomeAt)
+        welcome.visibility = greets
+        fitScreen()
+        rootFrame.requestApplyInsets()
+        storeTab.turned()
+        settingsStale = true
+        if (section != null) {
+            settings.show(section, animate = false)
+            settings.scroll = sectionAt
         }
-        setContentView(frame)
-        pad = PadNav.screen(this, padHost)
-        frame.addView(pad.strip, frame.indexOfChild(root) + 1,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(PadStrip.HIGH), Gravity.BOTTOM))
-        savedInstanceState?.getString(KEY_SECTION)?.let { id ->
-            settings.show(id, animate = false)
-            settings.scroll = savedInstanceState.getInt(KEY_SECTION_SCROLL)
-        }
-        selectTab(intent.getIntExtra(EXTRA_TAB, savedInstanceState?.getInt(EXTRA_TAB) ?: TAB_GAMES))
+        tabShown = false
+        selectTab(tab)
+        showGames()
+        markUpdate()
+        if (words.isNotEmpty()) settings.find(words)
+        goTo(part)
+        if (typing && padHost.canSearch()) rootFrame.post { padHost.search() }
+        staleWindow = !hasWindowFocus()
+    }
+
+    /** A window opened from a page that is gone is still there: what it changes shows once it is closed. */
+    private var staleWindow = false
+
+    override fun chosenAfterTurn() {
+        settingsStale = true
+        freshen(tab)
+        if (tab == TAB_STORE) storeTab.render()
     }
 
     private lateinit var mainRoot: FrameLayout
@@ -208,7 +294,7 @@ class LibraryActivity : Activity() {
     private fun fitScreen() {
         val strip = pad.stripHeight
         mainRoot.setPadding(bars.left, 0, bars.right, strip)
-        // The pages run on under the bar of destinations: what they keep free at their end lets the last card clear it.
+        // The pages run on under a floating bar of destinations (a fixed one hides them): what they keep free at their end lets the last card clear it.
         val foot = ui.fitNav(nav, if (strip > 0) 0 else bars.bottom)
         for (p in pages) if (p is ScrollView) p.setPadding(0, 0, 0, foot)
         settings.bottomRoom = foot
@@ -288,21 +374,39 @@ class LibraryActivity : Activity() {
         if (image) works.resumeImage()
     }
 
-    /** A newer version is offered once, over a launcher that is doing nothing else. */
+    /** Newer versions of the launcher itself and of Valve's Steam client: each offered once, over a launcher that is doing nothing else. */
     private fun offerUpdate() {
-        if (isFinishing || isDestroyed || !AppUpdate.toOffer(this)) return
+        if (isFinishing || isDestroyed) return
+        val own = AppUpdate.toOffer(this)
+        val client = if (own) null else SteamRuntime.toOffer(this)
+        if (!own && client == null) return
         // The answer from GitHub may be here before the picture of the start is gone.
         if (splash?.parent != null) { rootFrame.removeCallbacks(offerSoon); rootFrame.postDelayed(offerSoon, 500L); return }
         if (!hasWindowFocus() || launchSplash != null || welcome.visibility == View.VISIBLE ||
             Sheet.layer != null || DropDown.layer != null || currentFocus is android.widget.EditText) return
-        if (tab == TAB_SETTINGS && settings.open == SECTION_UPDATES || gameRunning()) return
-        updates.offer()
+        if (tab == TAB_SETTINGS && (settings.open == SECTION_UPDATES || !own && settings.open == SECTION_STEAM) || gameRunning()) return
+        if (client != null) SteamUpdateSheet(this, ui).askClient(client) {
+            SteamRuntime.download(this)
+            openSection(SECTION_STEAM)
+        } else updates.offer()
+        // The other of the two may be waiting for this one to go.
+        Sheet.layer?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                rootFrame.removeCallbacks(offerSoon)
+                rootFrame.postDelayed(offerSoon, 600L)
+            }
+        })
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // A window was in the way, or the player is back from a game.
         if (!hasFocus || !::updates.isInitialized) return
+        if (staleWindow) {
+            staleWindow = false
+            chosenAfterTurn()
+        }
         rootFrame.removeCallbacks(offerSoon)
         rootFrame.postDelayed(offerSoon, 400L)
     }
@@ -328,8 +432,9 @@ class LibraryActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_TAB, tab)
-        if (tab == TAB_SETTINGS && settings.open != null) {
-            outState.putString(KEY_SECTION, settings.open)
+        outState.putFloat(KEY_PAGE_SCROLL, place())
+        if (tab == TAB_SETTINGS && settings.picked != null) {
+            outState.putString(KEY_SECTION, settings.picked)
             outState.putInt(KEY_SECTION_SCROLL, settings.scroll)
         }
     }
@@ -432,6 +537,8 @@ class LibraryActivity : Activity() {
         refreshGen++  // the counting of the games' sizes stops: a game may be about to start
         StoreJob.onLibraryChanged = null
         AppUpdate.onChange = null
+        SteamUpdates.onChange = null
+        SteamRuntime.onLooked = null
     }
 
     /** An installation from a disk image changed (several times a second while a game is unpacked): its card among the games. */
@@ -500,8 +607,13 @@ class LibraryActivity : Activity() {
         settingsStale = true
         freshen(tab)
         AppUpdate.onChange = { runOnUiThread { if (!isFinishing && !isDestroyed) updateChanged() } }
+        SteamUpdates.onChange = { runOnUiThread { if (!isFinishing && !isDestroyed) showGames() } }
+        SteamRuntime.onLooked = { runOnUiThread { if (!isFinishing && !isDestroyed) { settings.refreshSummaries(); markUpdate(); offerUpdate() } } }
         markUpdate()
-        if (AppUpdate.checksAtStart(this)) AppUpdate.checkIfStale(this)
+        if (AppUpdate.checksAtStart(this)) {
+            AppUpdate.checkIfStale(this)
+            SteamRuntime.checkIfStale(this)
+        }
         works.attach()
         goOnAfterUpdate()
         if (AppUpdate.asking) rootFrame.postDelayed(noAnswer, 30_000L)
@@ -562,8 +674,13 @@ class LibraryActivity : Activity() {
     }
 
     private fun selectTab(index: Int) {
-        if (index == TAB_COMPONENTS) settings.show(SECTION_COMPONENTS, animate = false)
-        val to = (if (index == TAB_COMPONENTS) TAB_SETTINGS else index).coerceIn(0, pages.size - 1)
+        val section = when (index) {
+            TAB_COMPONENTS -> SECTION_COMPONENTS
+            TAB_HUD -> SECTION_HUD
+            else -> null
+        }
+        if (section != null) settings.show(section, animate = false)
+        val to = (if (section != null) TAB_SETTINGS else index).coerceIn(0, pages.size - 1)
         val from = tab
         tab = to
         freshen(tab)
@@ -573,13 +690,16 @@ class LibraryActivity : Activity() {
         if (tab == TAB_SETTINGS) AppUpdate.checkIfStale(this)
     }
 
-    /** A dot on Settings while a newer version is known. */
-    private fun markUpdate() = nav.badge(TAB_SETTINGS, if (AppUpdate.supported(this) && AppUpdate.available(this)) "" else null)
+    /** A dot on Settings while a newer version of the launcher or of the Steam client is known. */
+    private fun markUpdate() = nav.badge(TAB_SETTINGS, if (AppUpdate.supported(this) && AppUpdate.available(this) || SteamRuntime.newer(this) != null) "" else null)
 
     private fun pageColumn(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        if (ui.landscape) setPadding(dp(8), dp(14), dp(20), dp(16)) else setPadding(dp(16), dp(18), dp(16), dp(20))
+        fitColumn(this)
     }
+
+    private fun fitColumn(col: LinearLayout) =
+        if (ui.landscape) col.setPadding(dp(8), dp(14), dp(20), dp(16)) else col.setPadding(dp(16), dp(18), dp(16), dp(20))
 
     /** Left and right system insets (a display cut-out in landscape), known after the first layout pass. */
     private var sideInsets = 0
@@ -714,7 +834,8 @@ class LibraryActivity : Activity() {
     private fun refreshPending() = showGames()
 
     private fun showDownloads(items: List<Work>) {
-        nav.badge(TAB_DOWNLOADS, items.count { it.kind != Work.Kind.DELETE }.takeIf { it > 0 }?.toString())
+        // How much is being done; a dot when only updates of games wait there.
+        nav.badge(TAB_DOWNLOADS, items.count { it.kind != Work.Kind.DELETE }.takeIf { it > 0 }?.toString() ?: if (SteamUpdates.waiting().isNotEmpty()) "" else null)
         downloadsPage.show(items, Finished.items)
     }
 
@@ -741,12 +862,17 @@ class LibraryActivity : Activity() {
         override fun game(id: String): GameEntry? = games.firstOrNull { it.id == id }
         override fun play(e: GameEntry) = playGame(e)
         override fun freeBytes(): Long = DmgInstallUi.freeBytes(DmgInstallUi.defaultInstallDir(this@LibraryActivity))
+        override fun updates() = SteamUpdates.waiting()
+        override fun update(list: List<SteamUpdates.Update>) = SteamUpdates.begin(this@LibraryActivity, list) { showGames() }
+        override fun updatesState() = if (games.none { it.installedBy == "steam" } || !SteamHost.signedIn(this@LibraryActivity)) null else SteamUpdates.state(this@LibraryActivity)
+        override fun lookForUpdates() = SteamUpdates.check(this@LibraryActivity)
     }
 
     /** From a cover, a row or the large card; a press asks first (they are easy to touch by accident). */
     private fun playGame(e: GameEntry) = PlayConfirm(this, ui) { game, start -> showLaunchSplash(game, start) }.show(e)
 
-    private fun gameMenu(e: GameEntry) = Sheet.show(this, e.name, listOf(
+    private fun gameMenu(e: GameEntry) = Sheet.show(this, e.name, listOfNotNull(
+        SteamUpdates.of(e)?.let { u -> Sheet.Item(Icon.DOWNLOAD, str(R.string.update_now), SteamUpdateSheet.version(u)) { SteamUpdates.begin(this, listOf(u)) { showGames() } } },
         Sheet.Item(Icon.SETTINGS, str(R.string.configure), str(R.string.configure_note)) { openGame(e) },
         Sheet.Item(Icon.SAVE, str(R.string.saves), str(R.string.saves_note)) { openGame(e, MainActivity.SEC_SAVES) },
         Sheet.Item(Icon.INFO, str(R.string.details), GameLibrary.about(e)) { GameDetails(this).show(e, games) { libraryChanged() } },
@@ -800,7 +926,7 @@ class LibraryActivity : Activity() {
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
             REQ_EXPORT_LAUNCHER_LOG -> launcherLog.exportTo(uri)
-            REQ_PICK_DRIVER -> Components.installDriver(this, uri) { showComponents() }
+            REQ_PICK_DRIVER -> Components.installDriver(this, uri) { if (!isDestroyed) showComponents() }
             REQ_PICK_LSFG -> Components.installLsfgDll(this, uri) { showComponents() }
             REQ_PICK_NPU -> Components.installNpuPack(this, uri) { showComponents() }
             REQ_PICK_INSTALL_DIR -> {
@@ -963,17 +1089,15 @@ class LibraryActivity : Activity() {
             val warn = if (d.minApi > Build.VERSION.SDK_INT) str(R.string.needs_android_api, d.minApi) else null
             if (n > 0) drv.addView(ui.divider())
             drv.addView(componentRow(d.name, meta, warn) {
-                Components.confirmDeleteDriver(this, d) { showComponents() }
+                Components.confirmDeleteDriver(this, d) { if (!isDestroyed) showComponents() }
             })
         }
-        drv.addView(ui.ghost(str(R.string.install_from_a_zip_file)) {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-            }, REQ_PICK_DRIVER)
-        }, ui.full(View(this), 14))
+        drv.addView(ui.ghost(str(R.string.install_from_a_zip_file)) { Components.pickDriver(this, REQ_PICK_DRIVER) }, ui.full(View(this), 14))
         drv.addView(ui.body(str(R.string.adrenotools_packages_zip_with_meta_json), Ui.DIM, 12f))
+        if (Components.hasMali()) {
+            drv.addView(ui.body(str(R.string.mali_drivers_note), Ui.MUTED, 13.5f), ui.full(View(this), 14))
+            for ((name, url) in Components.MALI_DRIVERS) drv.addView(ui.ghost(name) { openLink(url) }, ui.full(View(this), 10))
+        }
         col.addView(drv, ui.panelLp())
 
         val fg = ui.panel()
@@ -1070,12 +1194,16 @@ class LibraryActivity : Activity() {
 
     private fun settingsSections(): List<LauncherSettings.Section> {
         val look = AppearancePage(this, ui) { recreate() }
+        val hud = HudPage(this, ui) { settings.refresh() }
         val controller = PadPage(this, ui) { settings.refresh() }
         val steam = SteamPage(this, ui) { selectTab(TAB_STORE); storeTab.signInToSteam() }
         updates = UpdatePage(this, ui, updatesHost)
         return listOf(
             LauncherSettings.Section("look", Icon.PAINT, str(R.string.appearance), look::summary, look::fill,
                 str(R.string.theme), str(R.string.accent_color), str(R.string.screen_rotation), str(R.string.cover_size), str(R.string.game_color)),
+            LauncherSettings.Section(SECTION_HUD, Icon.GAUGE, "HUD", hud::summary, hud::fill,
+                str(R.string.hud_over_the_game), str(R.string.hud_layout), str(R.string.hud_size), str(R.string.hud_opacity), str(R.string.hud_background),
+                str(R.string.hud_lock), str(R.string.hud_shows)),
             LauncherSettings.Section("controller", Icon.GAMEPAD, str(R.string.gamepad), controller::summary, controller::fill,
                 str(R.string.pad_labels), str(R.string.pad_choose_button), str(R.string.pad_hints), str(R.string.pad_what_buttons_do)),
             LauncherSettings.Section(SECTION_COMPONENTS, Icon.CHIP, str(R.string.drivers_and_components),
@@ -1094,7 +1222,7 @@ class LibraryActivity : Activity() {
                 { L10n.LANGUAGES.first { it.first == L10n.selection }.second }, ::fillLanguage),
             LauncherSettings.Section("logs", Icon.LOG, str(R.string.logs), { str(R.string.logs_section_note) }, ::fillLogs, str(R.string.delete_all_logs)),
             LauncherSettings.Section("about", Icon.INFO, str(R.string.about), { str(R.string.about_section_note) }, ::fillAbout,
-                str(R.string.project_page), str(R.string.report_a_problem), str(R.string.licences)),
+                str(R.string.project_page), str(R.string.report_a_problem), str(R.string.support_the_project), str(R.string.licences)),
         )
     }
 
@@ -1148,34 +1276,14 @@ class LibraryActivity : Activity() {
         ), ui.panelLp())
     }
 
-    /** Machlator's logs and shader dumps of every game (LogCleanup: only our own files inside the logs folders). */
+    /** The launcher's own log, and the logs and shader dumps of every game to delete (LogCleanup: only our own files). */
     private fun fillLogs(col: LinearLayout) {
-        val logs = ui.panel()
-        // The launcher's own log first: shared, saved or copied here, as a game's log is on that game's Logs page
-        // (user, 2026-12-13). Its folder is closed to the phone's file managers, so without this it could not be sent.
-        launcherLog.build(logs)
-        logs.addView(ui.divider())
-        logs.addView(ui.label(str(R.string.clean_up), top = 4))
-        val logsSize = ui.body(str(R.string.counting_2), Ui.MUTED, 12.5f).apply { setPadding(0, 0, 0, 0) }
-        logs.addView(logsSize)
-        fun countLogs() {
-            val running = gameRunning()
-            Thread {
-                val s = runCatching { LogCleanup.scan(applicationContext, null, running) }.getOrNull()
-                runOnUiThread {
-                    logsSize.text = if (s == null) str(R.string.could_not_count)
-                        else str(R.string.logs_of_all_games_and_of) +
-                            filesText(s.files) + ", " + sizeText(s.bytes)
-                }
-            }.start()
-        }
-        countLogs()
-        logs.addView(ui.ghost(str(R.string.delete_all_logs)) {
-            // The launcher's own log goes with them: the line above says so again once they are gone.
-            LogCleanup.confirmAndDelete(this, null, gameRunning()) { countLogs(); launcherLog.refresh() }
-        }, ui.full(View(this), 12))
-        logs.addView(ui.body(str(R.string.machlator_s_run_logs_and_shader), Ui.DIM, 12f))
-        col.addView(logs, ui.panelLp())
+        col.addView(ui.section(str(R.string.launcher_log), first = true))
+        col.addView(ui.rows(launcherLog.view()), ui.panelLp())
+        col.addView(ui.note(str(R.string.what_the_launcher_itself_writes_the)))
+        col.addView(ui.section(str(R.string.clean_up)))
+        col.addView(ui.rows(LogPanel.cleanup(this, ui, null) { launcherLog.load(latest = true) }), ui.panelLp())
+        col.addView(ui.note(str(R.string.machlator_s_run_logs_and_shader)))
     }
 
     private fun fillAbout(col: LinearLayout) {
@@ -1188,6 +1296,7 @@ class LibraryActivity : Activity() {
         col.addView(ui.rows(
             ui.action(str(R.string.project_page), "github.com/K1rAQu/Machlator") { openLink(PROJECT_URL) },
             ui.action(str(R.string.report_a_problem), "") { openLink("$PROJECT_URL/issues") },
+            ui.action(str(R.string.support_the_project), SUPPORT_URL.removePrefix("https://")) { openLink(SUPPORT_URL) },
             ui.action(str(R.string.licences), "") { showLicences() },
         ), ui.panelLp())
         col.addView(ui.note(str(R.string.free_and_open_source_machlator_contains)))

@@ -221,12 +221,17 @@ struct MlrMTLRenderCommandEncoder : objc::ObjcObject {
     uint64_t skin_verts = 0, static_verts = 0;
     uint32_t skin_draws = 0;
     uint8_t pass_kind = 0;
+    bool shadow_map = false;  // a pass into a shadow map (is_shadow_map, metal_runtime_scene_detail.hpp)
     // LRZ / stencil statistics (lrz_stats): draws by stencil class into a depth-stencil target with stencil, and the
     // stencil write mask of the tagging draws (lrz_tag_mask 0 = none yet, lrz_mask_mixed = two different masks).
     uint32_t lrz_cls[5]{};
     uint8_t lrz_tag_mask = 0;
     bool lrz_mask_mixed = false;
     MlrMTLTexture* fs_tex_obj[4]{};
+    // Metal 4 (metal_runtime_mtl4.inl): the argument tables of the vertex and the fragment stage (not kept: the program
+    // holds them, as Metal 4 asks) and the version of each this encoder has copied.
+    void* m4_table[2]{};
+    uint64_t m4_version[2]{};
     MlrMTLTexture* bg3_copy_src = nullptr;  // bg3fx: the pass's only draw was left out; copied into fg_color0 at its end
     // Phase 2 item 4 (docs/runtime-audit.md). Zero (calloc) = nothing pending / nothing known.
     // R10: g_pass_trace has an entry for this encoder (written by cb_render_encoder_impl or enc_set_pso; a sub-encoder
@@ -312,6 +317,8 @@ struct MlrMTLComputeCommandEncoder : objc::ObjcObject {
     bool concurrent = false;
     bool barrier_due = true;
     bool indirect_ready = false;
+    void* m4_table = nullptr;  // Metal 4: as in MlrMTLRenderCommandEncoder
+    uint64_t m4_version = 0;
 };
 
 struct ComputePassDesc : objc::ObjcObject {
@@ -348,6 +355,35 @@ inline bool skip_dispatch(MlrMTLComputeCommandEncoder* enc) {
     return fn && fn->bg3_kind && on_dispatch(enc, fn->bg3_kind);
 }
 }  // namespace bg3fx
+
+// set_shadow_detail, set_plant_detail (metal_runtime_scene_detail.hpp), read by the recording threads. g_scene_less: one of
+// them asks for less than the game draws. And what that left out: whole draws, and their indices with those of plants drawn
+// in part.
+std::atomic<int> g_shadow_detail{static_cast<int>(ShadowDetail::kAll)};
+std::atomic<uint32_t> g_plant_quarters{kWholePlants};
+std::atomic<bool> g_scene_less{false};
+std::atomic<uint64_t> g_scene_draws_out{0}, g_scene_indices_out{0};
+// Less of the scene than the game draws, for its profile's settings.
+namespace scene_detail {
+// How many quarters of its triangles the next draw keeps.
+inline uint32_t quarters(const MlrMTLRenderCommandEncoder* enc) {
+    if (__builtin_expect(!g_scene_less.load(std::memory_order_relaxed), 1)) return kWholePlants;
+    const MlrMTLFunction* vs = enc->active_pso ? enc->active_pso->vertex_fn : nullptr;
+    return quarters_drawn(vs ? vs->kind : KernelKind::None, enc->shadow_map,
+                          static_cast<ShadowDetail>(g_shadow_detail.load(std::memory_order_relaxed)),
+                          g_plant_quarters.load(std::memory_order_relaxed));
+}
+inline void count_out(uint64_t draws, uint64_t indices) {
+    if (draws) g_scene_draws_out.fetch_add(draws, std::memory_order_relaxed);
+    if (indices) g_scene_indices_out.fetch_add(indices, std::memory_order_relaxed);
+}
+// Is the next draw, of so many vertices or indices, left out?
+inline bool skip_draw(const MlrMTLRenderCommandEncoder* enc, uint64_t vertices) {
+    if (quarters(enc) != 0) return false;
+    count_out(1, vertices);
+    return true;
+}
+}  // namespace scene_detail
 
 // Frame probe (defined with the render-pass code): registry of large storage textures (compute outputs).
 namespace frame_probe {

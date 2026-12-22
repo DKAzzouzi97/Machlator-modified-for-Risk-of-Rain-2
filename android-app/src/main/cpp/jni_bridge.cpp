@@ -55,6 +55,8 @@ bool g_hdr_output = false;
 std::string g_mac_address;
 // Game setting "The game's own controller support" (MachlatorJni.nativeSetGameGamepad): RunnerConfig::game_gamepad.
 bool g_game_gamepad = false;
+// Settings of the game's own page that apply at its start (MachlatorJni.nativeSetStartVars): RunnerConfig::start_vars.
+std::string g_start_vars;
 // Debug switch "Split large indexed draws" (MachlatorJni.nativeSetIndexedDrawSplit, before nativeRunGame):
 // RunnerConfig::split_indexed_draws, 0 = Auto, 1 = Off, 2 = On.
 uint32_t g_split_indexed_draws = 0;
@@ -465,6 +467,13 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetHdrOutput(JNIEnv* /*env*/, jclas
     machlator::game::set_hdr_output_setting(g_hdr_output);  // the overlay's switch while the game runs
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetStartVars(JNIEnv* env, jclass /*clazz*/, jstring vars) {
+    const char* text = vars ? env->GetStringUTFChars(vars, nullptr) : nullptr;
+    g_start_vars = text ? text : "";
+    if (text) env->ReleaseStringUTFChars(vars, text);
+}
+
 // Before nativeRunGame and while the game runs. False: the running copy of the game does not allow it.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetGameGamepad(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
@@ -636,6 +645,7 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeRunGame(
     cfg.hdr_output = g_hdr_output;
     cfg.mac_address = g_mac_address;
     cfg.game_gamepad = g_game_gamepad;
+    cfg.start_vars = g_start_vars;
     cfg.split_indexed_draws = g_split_indexed_draws;
     cfg.lsfg_dll = jstring_to_std(env, lsfg_dll);
     cfg.frame_gen = (frame_gen == 2 || frame_gen == 3) ? static_cast<uint32_t>(frame_gen) : 0;

@@ -1224,6 +1224,7 @@ std::atomic<bool> g_u64_bitcast_split{true};
 std::atomic<bool> g_sg_inactive_unsafe{false};
 std::atomic<bool> g_ubo_cbuffers{false};
 std::atomic<bool> g_ubo_cbuffers_dyn_only{false};
+std::atomic<bool> g_ubo_cbuffers_exact{false};
 std::atomic<bool> g_clip_emulated{false};
 std::atomic<bool> g_aligned_word_loads{false};
 std::atomic<bool> g_texel_views{true};
@@ -1246,7 +1247,8 @@ std::string disk_cache_variant_suffix() {
     // addresses (both 2026-12-14; they mean something only with the views on), 2048 = no 64-bit texture atomics
     // (image_atomic64, 2026-12-15), 4096 = kSmallTexBufSlots texture-buffer slots (2026-12-20), 8192 = reads through
     // texel buffer views check the range themselves (texel_read_check, 2026-12-20), 65536 = helper invocations kept
-    // through texel reads (helper_texel_reads, Turnip on Adreno 8xx, 2026-12-21; 16384 and 32768 were test builds').
+    // through texel reads (helper_texel_reads, Turnip on Adreno 8xx, 2026-12-21), 32768 = the blocks of 16 bound at the
+    // buffer's own address (ubo_cbuffers_exact, Mali, 2026-12-22).
     // No suffix = none of them (Turnip on Adreno 6xx / 7xx).
     // "_e<mask>": translator_env_switches() (developer environment switches; none in a normal run).
     const int quirks = (g_subgroup_clustered.load(std::memory_order_relaxed) ? 0 : 1) |
@@ -1254,6 +1256,7 @@ std::string disk_cache_variant_suffix() {
                        (g_sg_inactive_unsafe.load(std::memory_order_relaxed) ? 8 : 0) |
                        (g_ubo_cbuffers.load(std::memory_order_relaxed) ? 16 : 0) |
                        (g_ubo_cbuffers_dyn_only.load(std::memory_order_relaxed) ? 16384 : 0) |
+                       (g_ubo_cbuffers_exact.load(std::memory_order_relaxed) ? 32768 : 0) |
                        (g_clip_emulated.load(std::memory_order_relaxed) ? 32 : 0) |
                        (g_texel_views.load(std::memory_order_relaxed) ? 0 : 64) |
                        (g_rbuf_views.load(std::memory_order_relaxed) ? 128 : 0) |
@@ -1653,6 +1656,10 @@ bool ubo_cbuffers() { return g_ubo_cbuffers.load(std::memory_order_relaxed); }
 void set_ubo_cbuffers_dyn_only(bool on) { g_ubo_cbuffers_dyn_only.store(on, std::memory_order_relaxed); }
 
 bool ubo_cbuffers_dyn_only() { return g_ubo_cbuffers_dyn_only.load(std::memory_order_relaxed); }
+
+void set_ubo_cbuffers_exact(bool on) { g_ubo_cbuffers_exact.store(on, std::memory_order_relaxed); }
+
+bool ubo_cbuffers_exact() { return g_ubo_cbuffers_exact.load(std::memory_order_relaxed); }
 
 void set_clip_distance_emulated(bool on) { g_clip_emulated.store(on, std::memory_order_relaxed); }
 
@@ -2300,6 +2307,12 @@ void SpirvBuilder::add_decorate(uint32_t target, uint32_t decoration, std::initi
     push_joined(annotations_, 71 /* OpDecorate */, {target, decoration}, params);
 }
 
+void SpirvBuilder::add_name(uint32_t target, const char* name) {
+    std::vector<uint32_t> w{target};
+    push_str(w, name);
+    push_word(names_, 5 /* OpName */, w);
+}
+
 void SpirvBuilder::add_member_decorate(uint32_t struct_type, uint32_t member, uint32_t decoration, std::initializer_list<uint32_t> params) {
     push_joined(annotations_, 72 /* OpMemberDecorate */, {struct_type, member, decoration}, params);
 }
@@ -2716,7 +2729,7 @@ void SpirvBuilder::end_function() {
 std::vector<uint32_t> SpirvBuilder::finalize() const {
     std::vector<uint32_t> out;
     out.reserve(8 + caps_.size() + exts_.size() + ext_imports_.size() + entry_points_.size() + exec_modes_.size() +
-                annotations_.size() + types_consts_.size() + functions_.size());
+                names_.size() + annotations_.size() + types_consts_.size() + functions_.size());
     out.push_back(kSpirvMagic);
     out.push_back(version_);
     out.push_back(0u);           // generator
@@ -2729,6 +2742,7 @@ std::vector<uint32_t> SpirvBuilder::finalize() const {
     push_word(out, 14 /* OpMemoryModel */, {addr_model_, mem_model_});
     out.insert(out.end(), entry_points_.begin(), entry_points_.end());
     out.insert(out.end(), exec_modes_.begin(), exec_modes_.end());
+    out.insert(out.end(), names_.begin(), names_.end());
     out.insert(out.end(), annotations_.begin(), annotations_.end());
     out.insert(out.end(), types_consts_.begin(), types_consts_.end());
     out.insert(out.end(), functions_.begin(), functions_.end());

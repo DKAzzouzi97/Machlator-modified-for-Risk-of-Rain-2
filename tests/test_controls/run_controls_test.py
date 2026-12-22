@@ -49,7 +49,9 @@ def compile_app(tc: toolchain.Toolchain) -> None:
                                *(quoted(str(s)) for s in sources)]) + "\n", encoding="utf-8")
     cmd = [str(tc.kotlinc), "-jvm-target", "17", f"@{args}", "-d", str(WORK / "app_classes.jar")]
     print(f">> kotlinc: {len(sources)} sources of the app (compile only)", flush=True)
-    subprocess.run(cmd, check=True, env=tc.env())
+    env = tc.env()
+    env.setdefault("JAVA_OPTS", host_load.JAVA_OPTS)  # kotlinc's own 256 MB are too few for the app (as in build_apk.py)
+    subprocess.run(cmd, check=True, env=env)
     print("App Kotlin sources compile.")
 
 

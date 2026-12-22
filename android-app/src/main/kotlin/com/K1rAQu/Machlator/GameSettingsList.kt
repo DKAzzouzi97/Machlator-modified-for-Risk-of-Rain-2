@@ -24,9 +24,13 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         fun rebuild()
         fun compileNow()
         fun clearCache()
+        fun installDriver()
+        fun deleteDriver(d: DriverStore.Driver)
         /** Leaves for a page of the library's screen. */
         fun openLibrary(tab: Int)
         fun openSteamParts()
+        /** Another version of the game from Steam: asks, then downloads what differs. */
+        fun chooseBranch(b: SteamSession.Branch)
         fun saves(): View
         fun layouts(): View
         fun log(): View
@@ -34,6 +38,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
 
     companion object {
         const val PICTURE = "pic"
+        const val PROFILE = "prf"
         const val SPEED = "spd"
         const val DRIVER = "drv"
         const val CONTROLS = "ctl"
@@ -72,6 +77,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
     fun options(): GameOptions {
         out.clear()
         section = PICTURE; picture()
+        section = PROFILE; profile()
         section = SPEED; speed()
         section = DRIVER; driver()
         section = CONTROLS; controls()
@@ -83,7 +89,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         return GameOptions(ArrayList(out))
     }
 
-    fun sections(): List<GameHome.Section> = listOf(
+    fun sections(): List<GameHome.Section> = listOfNotNull(
         GameHome.Section(PICTURE, Icon.DISPLAY, str(R.string.picture)) {
             listOf(resolutionName(), LiveSettings.aspectLabel(live.aspectMode), when {
                 setup.mfxRan -> MtlfxUpscaler.inUse(live.mtlfxUpscaler).let { if (it == MtlfxUpscaler.OFF) "" else MtlfxUpscaler.label(it) }
@@ -91,6 +97,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
                 else -> ""
             })
         },
+        GameHome.Section(PROFILE, Icon.PAINT, str(R.string.game_profile), ::profileParts).takeIf { GameProfiles.hasSettings(game.profileId) },
         GameHome.Section(SPEED, Icon.GAUGE, str(R.string.sec_speed)) {
             listOf(if (live.fpsLimit == 0) str(R.string.no_limit) else live.fpsLimitLabel(),
                 if (live.thermalGuard) str(R.string.guard_on) else str(R.string.guard_off))
@@ -99,7 +106,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
             listOf(driverName(), str(R.string.build_mode, LiveSettings.START_LABELS[live.startupBuild].lowercase()))
         },
         GameHome.Section(CONTROLS, Icon.GAMEPAD, str(R.string.sec_controls)) {
-            listOf(runCatching { ControlStore.load(activity).selected.name }.getOrDefault(""), "HUD: " + LiveSettings.HUD_LABELS[live.hudMode.coerceIn(0, 2)].lowercase())
+            listOf(runCatching { ControlStore.load(activity).selected.name }.getOrDefault(""))
         },
         GameHome.Section(SAVES, Icon.SAVE, str(R.string.saves)) { listOf(str(R.string.saves_note)) },
         GameHome.Section(LAUNCH, Icon.ROCKET, str(R.string.sec_launch)) {
@@ -245,6 +252,33 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         }
     }
 
+    // ---- the game's profile
+
+    /** What the player changed there, or what the section is for. */
+    private fun profileParts(): List<String> {
+        val changed = GameGraphics.groupsFor(game.profileId).filter { live.gfxLevel(it) != it.ultra }
+            .map { it.title + ": " + OverlayModel.sentenceCase(it.levels[live.gfxLevel(it)].label) } +
+            listOfNotNull(str(R.string.gamepad).takeIf { GameProfiles.hasOwnGamepadSwitch(game.profileId) && live.ownGamepad })
+        return changed.ifEmpty { listOf(str(R.string.profile_section_note)) }
+    }
+
+    /**
+     * The same settings as on the panel's page in the game ([GameGraphicsPage]), before the start (owner, 2026-12-22). The
+     * runtime gives them to the game with its first frames ([GameGraphics.applyAll]).
+     */
+    private fun profile() {
+        group = str(R.string.gamepad)
+        toggle("own", LiveSettings.OWN_GAMEPAD_TITLE, LiveSettings.OWN_GAMEPAD_TEXT, false, { live.ownGamepad }, { GameProfiles.hasOwnGamepadSwitch(game.profileId) }) { live.ownGamepad = it }
+
+        group = str(R.string.game_graphics)
+        for (g in GameGraphics.groupsFor(game.profileId)) {
+            add("gfx_" + g.id, g.title, Control.Choice({ g.levels.map { OverlayModel.sentenceCase(it.label) } }, { g.ultra }, { live.gfxLevel(g) }) { live.setGfxLevel(g, it) },
+                { g.levels[live.gfxLevel(g)].hint })
+        }
+        add("pop", str(R.string.crowds_and_traffic), Control.Slider(0, 100, 5, 100, { if (it == 0) str(R.string.off) else "$it %" }, { live.population }) { live.population = it },
+            { str(R.string.affects_people_and_cars_that_spawn) }) { GameProfiles.hasPopulation(game.profileId) }
+    }
+
     // ---- speed and heat
 
     private fun speed() {
@@ -319,7 +353,10 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
                     ". " + str(R.string.the_driver_this_game_runs_on)
             },
             { setup.driver()?.takeIf { it.minApi > Build.VERSION.SDK_INT }?.let { str(R.string.the_driver_needs_api_this_device, it.minApi, Build.VERSION.SDK_INT) } ?: "" })
-        add("drvs", str(R.string.install_or_remove_drivers_components), Control.Action { host.openLibrary(LibraryActivity.TAB_COMPONENTS) })
+        // From here too, without the way through the components (user, 2026-12-22); what is installed is chosen at once.
+        add("drvs", str(R.string.install_a_driver), Control.Action { host.installDriver() }, { str(R.string.install_a_driver_note) })
+        add("drvd", str(R.string.delete_this_driver), Control.Action(danger = true) { setup.driver()?.let { host.deleteDriver(it) } },
+            { str(R.string.delete_this_driver_note) }) { setup.driver() != null }
 
         group = str(R.string.shaders)
         // What the game drew before is recorded and compiled again after an update or a change of driver; this is when.
@@ -347,8 +384,6 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         toggle("nan", LiveSettings.NANITE_OFF_TITLE, LiveSettings.NANITE_OFF_TEXT, false, { live.naniteOff }, { setup.isUnreal5 }) { live.naniteOff = it }
         // r.PSOPrecaching=0 + r.ShaderPipelineCache.Enabled=0 (owner, 2026-12-16): no pipelines built ahead of time.
         toggle("psp", LiveSettings.PSO_PRECACHE_OFF_TITLE, LiveSettings.PSO_PRECACHE_OFF_TEXT, false, { live.psoPrecacheOff }, { setup.isUnreal5 }) { live.psoPrecacheOff = it }
-        // The presets are made of Cyberpunk 2077's engine variables (GameGraphics): only that game has them in its panel.
-        add("gfx", str(R.string.game_graphics), Control.Info, { str(R.string.shadows_fog_reflections_lighting_anti_aliasing) }) { GameProfiles.hasGraphicsPresetsNote(game.profileId) }
         // The user.ini editor of earlier builds is gone; a user.ini it left behind is still applied at every start.
         add("ini", str(R.string.delete_the_old_user_ini), Control.Action(danger = true) {
             setup.oldUserIni().delete()
@@ -379,8 +414,6 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         choice("stk", str(R.string.left_stick), "", listOf("W A S D", str(R.string.walks_to_it), str(R.string.arrow_keys)),
             PadScheme.forGame(game.bundleId).ordinal, { live.padMap.scheme.ordinal }, { asMouse() }) { live.padMap.scheme = PadScheme.values()[it] }
         percent("pms", str(R.string.speed_of_the_right_stick), "", sensMin, sensMax, 10, 100, { live.padMouseSpeed }, { asMouse() }) { live.padMouseSpeed = it }
-        // Also in the game, on the panel's Profile page; here for a start that it would keep from getting that far.
-        toggle("own", LiveSettings.OWN_GAMEPAD_TITLE, LiveSettings.OWN_GAMEPAD_TEXT, false, { live.ownGamepad }, { GameProfiles.hasOwnGamepadSwitch(game.profileId) }) { live.ownGamepad = it }
 
         group = str(R.string.grp_look)
         percent("look", str(R.string.look_sensitivity), str(R.string.the_camera_swipe_the_camera_area), sensMin, sensMax, 10, 100, { live.lookSens }) { live.lookSens = it }
@@ -397,16 +430,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         toggle("gyx", str(R.string.invert_left_right), "", false, { live.gyroInvertX }, { gyro() }) { live.gyroInvertX = it }
 
         group = "HUD"
-        fun hud() = live.hudMode != LiveSettings.HUD_OFF
-        choice("hud", str(R.string.hud_over_the_game), str(R.string.compact_frames_per_second_and_the), LiveSettings.HUD_LABELS, LiveSettings.HUD_FPS, { live.hudMode.coerceIn(0, 2) }) { live.hudMode = it }
-        percent("hsc", str(R.string.hud_size), str(R.string.hud_size_note), HudPlace.SCALE_MIN, HudPlace.SCALE_MAX, 5, 100, { live.hudScale }, { hud() }) { live.hudScale = it }
-        percent("hop", str(R.string.hud_opacity), "", 20, 100, 5, 90, { live.hudOpacity }, { hud() }) { live.hudOpacity = it }
-        toggle("hbg", str(R.string.hud_background), str(R.string.hud_background_note), true, { live.hudBackground }, { hud() }) { live.hudBackground = it }
-        toggle("hlk", str(R.string.hud_lock), str(R.string.hud_lock_note), false, { live.hudLocked }, { hud() }) { live.hudLocked = it }
-        fun moved() = live.hudX != 0 || live.hudY != 0
-        add("hpl", str(R.string.hud_place), Control.Info, { str(R.string.hud_place_note) }) { hud() && !moved() }
-        choice("hpos", str(R.string.hud_place), str(R.string.hud_place_note), listOf(str(R.string.top_left), str(R.string.hud_place_own)), 0,
-            { if (moved()) 1 else 0 }, { hud() && moved() }) { if (it == 0) { live.hudX = 0; live.hudY = 0 } }
+        add("hud", str(R.string.hud_over_the_game), Control.Action { host.openLibrary(LibraryActivity.TAB_HUD) }, { str(R.string.hud_for_all_games) })
     }
 
     // ---- start and store
@@ -424,6 +448,12 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         // Its add-ons and language pack are chosen in the Steam tab's window (user, 2026-12-10: an installed game had no way
         // to its add-ons).
         add("dlc", str(R.string.add_ons_and_language_steam), Control.Action { host.openSteamParts() }) { setup.isSteamInstall() }
+        // The versions a developer keeps beside the usual one (Steam's "betas").
+        fun branches() = SteamStore.games.firstOrNull { it.appId == setup.steamAppId() }?.let { SteamStore.branchesFor(activity, it) }
+        add("brn", str(R.string.game_branch), Control.Choice({ branches()?.first.orEmpty().map { SteamStore.label(it) } }, { 0 }, { branches()?.second ?: 0 },
+            brief = { i -> branches()?.first?.getOrNull(i)?.let { if (it.name == SteamSession.PUBLIC) SteamStore.label(it) else it.name }.orEmpty() }) { i ->
+            branches()?.first?.getOrNull(i)?.let { host.chooseBranch(it) }
+        }, { str(R.string.game_branch_note) }) { setup.isSteamInstall() && (branches()?.first?.size ?: 0) > 1 && StoreJob.find("steam", game.storeAppId) == null }
         // Bypasses the ownership check by pretending SteamAPI_Init succeeded.
         toggle("drm", str(R.string.steam_drm_free), str(R.string.on_the_game_believes_steam_is), false, { setup.steamDrmFree }, { setup.hasSteamApi() }) { setup.steamDrmFree = it }
 

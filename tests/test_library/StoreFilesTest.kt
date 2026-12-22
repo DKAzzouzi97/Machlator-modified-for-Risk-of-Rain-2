@@ -3,6 +3,7 @@
 // with zeros), a pause is honoured before the first chunk, a paused download goes on where it was, and data that is
 // gone is downloaded again. Run by tests/test_library/run_store_files_test.py <empty folder>.
 
+import com.K1rAQu.Machlator.SteamBuild
 import com.K1rAQu.Machlator.StoreDownload
 import com.K1rAQu.Machlator.StoreListing
 import java.io.File
@@ -115,9 +116,51 @@ private fun lookTests() {
     check("the online services are noted", Shelf(game("G.app", "G", arm) + ("G.app/Contents/Frameworks/libEOSSDK-Mac-Shipping.dylib" to arm)).look().notes == StoreListing.EOS)
 }
 
+/** What is kept of an installed Steam game: is there an update, and what of the old version goes ([SteamBuild]). */
+private fun buildTests(root: File) {
+    val file = File(root, "builds/steam_10.txt")
+    val depots = linkedMapOf(11 to 100L, 12 to 200L)
+    SteamBuild("/games/Ten", depots, setOf(13), listOf("G.app/Contents/Info.plist", "G.app/Contents/Data/a.pak", "G.app/Contents/Data/Old/b.pak", "x y.txt")).write(file)
+    val b = SteamBuild.read(file)!!
+    check("the record is read as it was written", b.dest == "/games/Ten" && b.depots == depots && b.refused == setOf(13) && b.files.size == 4 && b.files[3] == "x y.txt")
+    fun now(vararg d: Triple<Int, Long, Boolean>) = d.map { SteamBuild.Now(it.first, it.second, it.third) }
+    check("the same versions: no update", !b.outdated(now(Triple(11, 100L, true), Triple(12, 200L, true))))
+    check("another version of a depot: an update", b.outdated(now(Triple(11, 100L, true), Triple(12, 201L, true))))
+    check("another version of an installed add-on: an update", b.outdated(now(Triple(11, 100L, true), Triple(12, 201L, false))))
+    check("a depot Steam gave no key for says nothing", !b.outdated(now(Triple(11, 100L, true), Triple(13, 999L, true))))
+    check("a new part of the game itself: an update", b.outdated(now(Triple(11, 100L, true), Triple(14, 1L, true))))
+    check("an add-on that is not installed: no update", !b.outdated(now(Triple(11, 100L, true), Triple(15, 1L, false))))
+    check("a depot that is gone: no update", !b.outdated(now(Triple(11, 100L, true))))
+    check("what is gone", b.gone(listOf("G.app/Contents/Info.plist", "G.app/Contents/data/A.pak", "G.app/Contents/Data/c.pak", "x y.txt")) == listOf("G.app/Contents/Data/Old/b.pak"),
+        b.gone(listOf("G.app/Contents/Info.plist", "G.app/Contents/data/A.pak", "x y.txt")))
+    check("a folder that became a copy keeps its files", b.gone(listOf("G.app/Contents/Info.plist", "G.app/Contents/Data", "x y.txt")).isEmpty())
+    file.writeText(file.readText().dropLast(5))
+    check("a torn record counts for nothing", SteamBuild.read(file) == null)
+    check("no record", SteamBuild.read(File(root, "builds/none.txt")) == null)
+    check("the depots of a download", SteamBuild.depotsOf("steam 10 11:100,12:200") == depots, SteamBuild.depotsOf("steam 10 11:100,12:200"))
+    check("a download without depots", SteamBuild.depotsOf("steam 10 ").isEmpty())
+
+    // An installation without a record: are its files those of the version the store has now?
+    val dest = File(root, "ten")
+    val info = "version 2".toByteArray(); val program = ByteArray(5000) { 7 }; val pak = ByteArray(9000) { 1 }
+    fun item(p: String, d: ByteArray) = StoreDownload.Item(p, d.size.toLong(), sha(d), "11", emptyList(), false)
+    val items = listOf(item("G.app/Contents/Info.plist", info), item("G.app/Contents/MacOS/G", program), item("G.app/Contents/Data/a.pak", pak))
+    fun put(p: String, d: ByteArray) = File(dest, p).apply { parentFile.mkdirs() }.writeBytes(d)
+    put("G.app/Contents/Info.plist", info); put("G.app/Contents/MacOS/G", program); put("G.app/Contents/Data/a.pak", pak)
+    fun holds() = SteamBuild.holds(dest, items) { sha(it.readBytes()) }
+    check("the version of now is known by its files", holds())
+    put("G.app/Contents/Info.plist", "version 1".toByteArray())
+    check("another Info.plist of the same size: another version", !holds())
+    put("G.app/Contents/Info.plist", info); put("G.app/Contents/Data/a.pak", ByteArray(8999))
+    check("another size of a file: another version", !holds())
+    File(dest, "G.app/Contents/Data/a.pak").delete()
+    check("a missing file: another version", !holds())
+}
+
 fun main(args: Array<String>) {
     val root = File(args[0])
     lookTests()
+    buildTests(File(args[0], "build_records"))
     val quiet = { _: Long, _: Long, _: Int -> }
 
     // A pause asked before the first chunk: nothing is fetched, no file takes room.

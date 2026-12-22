@@ -128,6 +128,8 @@ object DriverStore {
             val libFile = File(tmp, lib)
             if (!libFile.isFile) throw IOException(str(R.string.the_package_has_no_named_in, lib))
             checkElf(libFile)
+            // The same package once more: the one that is here already serves.
+            list(ctx).firstOrNull { it.libraryName == lib && sameBytes(File(it.dir, lib), libFile) }?.let { return it }
 
             val info = JSONObject().apply {
                 put("libraryName", lib)
@@ -144,10 +146,20 @@ object DriverStore {
             val dest = File(root(ctx), id)
             if (!tmp.renameTo(dest)) throw IOException(str(R.string.could_not_move_it_to, dest.absolutePath))
             return read(dest) ?: throw IOException(str(R.string.could_not_read_the_installed_driver))
-        } catch (t: Throwable) {
-            tmp.deleteRecursively()
-            throw t
+        } finally {
+            tmp.deleteRecursively()  // nothing there once it has been moved to its place
         }
+    }
+
+    private fun sameBytes(a: File, b: File): Boolean {
+        if (!a.isFile || a.length() != b.length()) return false
+        a.inputStream().buffered(1 shl 16).use { x -> b.inputStream().buffered(1 shl 16).use { y ->
+            while (true) {
+                val v = x.read()
+                if (v != y.read()) return false
+                if (v < 0) return true
+            }
+        } }
     }
 
     private fun openZip(ctx: Context, uri: Uri): ZipInputStream =

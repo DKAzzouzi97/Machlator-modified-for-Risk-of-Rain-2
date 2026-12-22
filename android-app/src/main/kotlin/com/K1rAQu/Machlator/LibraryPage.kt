@@ -78,7 +78,8 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
     private val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val searchHost = FrameLayout(activity)
     private val notice = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    private val now = LinearLayout(activity).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+    /** The large card's place. */
+    private val now = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val chipRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val chips = HorizontalScrollView(activity).apply {
         isHorizontalScrollBarEnabled = false
@@ -101,8 +102,6 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
     /** The views of a tile or a row of [Work] that move between rebuilds. */
     private class Moving(val bar: WorkBar, val status: TextView)
     private val moving = HashMap<String, ArrayList<Moving>>()
-    private var stripBar: WorkBar? = null
-    private var stripTotal: TextView? = null
 
     init {
         view.addView(head, LinearLayout.LayoutParams(match, wrap).apply { bottomMargin = dp(if (wide) 10 else 14) })
@@ -119,7 +118,7 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
     /** Draws [s]; when nothing that is drawn changed only the bars move. */
     fun show(s: State) {
         state = s
-        val key = s.games.joinToString("|") { "${it.id}:${it.name}:${it.version}:${it.exeMtime}:${it.updated}:${it.verdict()}:${GameSizes.get(activity, it)}:${GameLibrary.played(activity, it.id)}" } +
+        val key = s.games.joinToString("|") { "${it.id}:${it.name}:${it.version}:${it.exeMtime}:${it.updated}:${SteamUpdates.of(it) != null}:${it.verdict()}:${GameSizes.get(activity, it)}:${GameLibrary.played(activity, it.id)}" } +
             "#" + s.works.joinToString("|") { it.signature } + "#" + s.leftovers.joinToString("|") { "${it.dir.path}:${it.size.bytes}" } +
             "#${s.access}:${asList()}:${sort()}:$filter:$query:$searching:${host.width()}:${LauncherTheme.smallCovers(activity)}:${GameLibrary.lastGameId(activity)}"
         if (key != shown) {
@@ -155,23 +154,16 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
             val s = w.status()
             if (m.status.text.toString() != s) m.status.text = s
         }
-        val counted = state.works.filter { it.kind != Work.Kind.DELETE }.map { it.bytes() }.filter { it.second > 0 }
-        val all = counted.sumOf { it.second }
-        val done = counted.sumOf { it.first }
-        stripBar?.share = if (all > 0) (done.toDouble() / all).toFloat() else 0f
-        stripTotal?.text = if (all > 0) str(R.string.downloads_done_in_all, (done * 100 / all).toInt()) else str(R.string.downloads)
     }
 
     // ---------------------------------------------------------------- building
 
     private fun build() {
         moving.clear()
-        stripBar = null
-        stripTotal = null
         val games = state.games
         val works = state.works
         val removing = works.mapNotNull { it.gameId }.toSet()
-        // A game being deleted shows as its deletion, not as itself. A further program of a game (The Long Dark's episodes
+        // A game being deleted or updated shows as that work, not as itself. A further program of a game (The Long Dark's episodes
         // beside the survival game) has no tile unless the player asked for it in the game's details.
         val parts = GameLibrary.hiddenParts(activity, games)
         val byId = games.filter { it.id !in removing && it.id !in parts }.associateBy { it.id }
@@ -203,18 +195,15 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
             v == GameEntry.Verdict.SUPPORTED || v == GameEntry.Verdict.TRY } }, GameLibrary.lastGameId(activity))
         if (!searching) {
             val high = heroHeight()
-            if (hero != null) now.addView(heroCard(byId.getValue(hero.id), hero.played > 0, high).also { this.hero = it },
-                if (wide) LinearLayout.LayoutParams(0, high, 1.75f) else LinearLayout.LayoutParams(match, high))
-            if (works.isNotEmpty()) now.addView(strip(works, tall = wide && hero != null),
-                if (wide && hero != null) LinearLayout.LayoutParams(0, high, 1f).apply { leftMargin = dp(12) }
-                else LinearLayout.LayoutParams(match, wrap).apply { if (!wide && hero != null) topMargin = dp(12) })
+            if (hero != null) now.addView(heroCard(byId.getValue(hero.id), hero.played > 0, high).also { this.hero = it }, LinearLayout.LayoutParams(match, high))
         }
         (now.layoutParams as LinearLayout.LayoutParams).bottomMargin = if (now.childCount > 0) dp(12) else 0
 
         var picked = LibraryOrder.pick(items, filter, query, sort)
         // It is the large card already.
         if (hero != null && sort == LibraryOrder.Sort.RECENT && filter == LibraryOrder.ALL) picked = picked.filter { it.id != hero.id }
-        // What is being installed or deleted has its tile among the games (the owner's wish), besides the strip above.
+        // What is being installed, updated or deleted has its tile among the games and nothing else on this page (the owner's
+        // wish; up to 0.5.56 a strip above the games said the same once more). The number on Downloads counts them.
         val at = if (filter == LibraryOrder.ALL) works.filter { LibraryOrder.passes(it.name, query) } else emptyList()
         val cells: List<Any> = at + picked.map { byId.getValue(it.id) }
         when {
@@ -369,7 +358,7 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    // ---- the large card and the work at hand
+    // ---- the large card
 
     private fun heroHeight(): Int = when {
         !wide -> dp(236)
@@ -378,8 +367,7 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
     }
 
     private fun heroCard(e: GameEntry, played: Boolean, high: Int): View {
-        val across = if (wide && state.works.isNotEmpty()) (host.width() * 0.63f).toInt() else host.width()
-        return Covers.hero(activity, e, across, high, dp(26).toFloat()).apply {
+        return Covers.hero(activity, e, host.width(), high, dp(26).toFloat()).apply {
             addView(View(activity).apply {
                 background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
                     intArrayOf(0xE6000000.toInt(), 0x99000000.toInt(), 0))
@@ -433,74 +421,6 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
     /** What X on a gamepad does with a game. */
     private fun playAction(e: GameEntry) = PadAction(str(R.string.play)) { host.play(e) }
     private fun cancelAction(w: Work) = w.actions.firstOrNull { it.cancels }?.let { a -> PadAction(str(R.string.cancel)) { a.run() } }
-
-    /** How much is under way, in one line; a tap opens the Downloads page. [tall]: a card beside the large one. */
-    private fun strip(works: List<Work>, tall: Boolean): View {
-        val running = works.count { it.stage == Work.Stage.RUNNING }
-        val failed = works.count { it.stage == Work.Stage.FAILED }
-        val waiting = works.size - running - failed
-        val line = listOfNotNull(
-            if (running > 0) str(R.string.works_running, running) else null,
-            if (waiting > 0) str(R.string.works_waiting, waiting) else null,
-            if (failed > 0) str(R.string.works_failed, failed) else null,
-        ).joinToString(", ").replaceFirstChar { it.uppercase() }
-        val pictures = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            works.take(3).forEachIndexed { i, w ->
-                // A ring in the card's colour keeps the overlapping pictures apart.
-                addView(FrameLayout(activity).apply {
-                    background = RoundDrawable(Ui.SURFACE, 0, 0f, dp(12).toFloat())
-                    addView(Covers.small(activity, w.name, w.icon, w.art, dp(34), dp(10).toFloat()), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
-                }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { if (i > 0) leftMargin = -dp(14) })
-            }
-        }
-        val texts = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(activity).apply {
-                text = line
-                setTextColor(if (failed > 0 && running == 0) Ui.DANGER else Ui.TEXT)
-                textSize = 15f
-                typeface = Ui.MEDIUM
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            stripTotal = TextView(activity).apply {
-                setTextColor(Ui.MUTED)
-                textSize = 13f
-                maxLines = 1
-            }
-            addView(stripTotal)
-        }
-        val next = ImageView(activity).apply { setImageDrawable(IconDrawable(Icon.NEXT, Ui.MUTED)) }
-        val bar = WorkBar(activity, Ui.ACCENT, Ui.SURFACE_HI)
-        stripBar = bar
-        return LinearLayout(activity).apply {
-            background = RoundDrawable(Ui.SURFACE, 0, 0f, dp(if (tall) 26 else 20).toFloat())
-            orientation = LinearLayout.VERTICAL
-            if (tall) {
-                setPadding(dp(16), dp(14), dp(14), dp(16))
-                addView(LinearLayout(activity).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(pictures)
-                    addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-                    addView(next, LinearLayout.LayoutParams(dp(18), dp(18)))
-                }, LinearLayout.LayoutParams(match, wrap))
-                addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
-                addView(texts)
-            } else {
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                addView(LinearLayout(activity).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(pictures)
-                    addView(texts, LinearLayout.LayoutParams(0, wrap, 1f).apply { leftMargin = dp(12) })
-                    addView(next, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) })
-                }, LinearLayout.LayoutParams(match, wrap))
-            }
-            addView(bar, LinearLayout.LayoutParams(match, dp(4)).apply { topMargin = dp(10) })
-            ui.tappable(this, if (tall) 26f else 20f)
-            setOnClickListener { host.openDownloads() }
-        }
-    }
 
     // ---- covers
 
@@ -580,14 +500,15 @@ class LibraryPage(private val activity: Activity, private val ui: UiKit, private
             gravity = Gravity.CENTER_VERTICAL
             addView(View(activity).apply { background = RoundDrawable(color, 0, 0f, dp(4).toFloat()) }, LinearLayout.LayoutParams(dp(8), dp(8)))
             addView(TextView(activity).apply {
-                this.text = text + if (e.updated) str(R.string.updated) else ""
-                setTextColor(Ui.MUTED)
+                val newer = SteamUpdates.of(e) != null
+                this.text = if (newer) str(R.string.update_available) else text + if (e.updated) str(R.string.updated) else ""
+                setTextColor(if (newer) Ui.ACCENT else Ui.MUTED)
                 textSize = if (short) 12f else 13f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(dp(6), 0, 0, 0)
             })
-            contentDescription = "$verdict. $text"
+            contentDescription = "$verdict. $text" + if (SteamUpdates.of(e) != null) ". " + str(R.string.update_available) else ""
         }
     }
 

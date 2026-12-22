@@ -332,7 +332,7 @@ void enc_draw_primitives_impl(
     gbuf_log::note_call(enc);
     if (!enc || !enc->rec || enc->rec->cmd == VK_NULL_HANDLE || !enc->in_render_pass) return;
     if (vcount == 0 || inst_count == 0) return;  // draws nothing (up to 0.3.7: one instance)
-    if (bg3fx::skip_draw(enc)) return;
+    if (bg3fx::skip_draw(enc) || scene_detail::skip_draw(enc, vcount * inst_count)) return;
     if (!draw_pipeline(enc, {.kind = DrawCall::kDirect, .prim = prim, .first = vstart, .count = vcount, .instances = inst_count,
                              .base_instance = base_inst})) return;
     bool ready = ensure_bindless_infra();
@@ -357,7 +357,10 @@ void enc_draw_primitives_impl(
         PrimitiveClassScope prim_class(enc, prim, enc->active_pso && !enc->active_pso->rasterization_enabled);
         if (!prim_class.ok) return;
         bind_vertex_buffers_locked(enc);
-        if (enc->dp_pass) frame_probe::dp_draw_begin(enc, "draw", vcount * std::max<uint64_t>(1, inst_count));
+        if (enc->dp_pass) {
+            frame_probe::dp_note_data(enc, VK_NULL_HANDLE, 0, false, 0, static_cast<int64_t>(vstart));
+            frame_probe::dp_draw_begin(enc, "draw", vcount * std::max<uint64_t>(1, inst_count));
+        }
         if (!draw_spareable_locked(enc, vcount, inst_count, vstart, base_inst)) {
             vkCmdDraw(enc->rec->cmd, static_cast<uint32_t>(vcount),
                       static_cast<uint32_t>(std::max<uint64_t>(1, inst_count)),
@@ -448,6 +451,7 @@ void enc_draw_patches_impl(MlrMTLRenderCommandEncoder* enc, uint64_t ncp, uint64
     if (cp_idx_buf && (cp_idx_buf->vk_buf.buffer == VK_NULL_HANDLE || pso->tess_cp_index_type == 0)) {
         return drop("control-point index buffer without a buffer or an index type");
     }
+    if (scene_detail::skip_draw(enc, 0)) return;
     const VkPipeline pipe = draw_pipeline(enc, {.kind = DrawCall::kPatches});
     if (pipe == VK_NULL_HANDLE && enc->pso_pending) return;  // still being built
     if (pipe == VK_NULL_HANDLE) return drop("no tessellation pipeline");
@@ -612,7 +616,7 @@ void enc_draw_indexed_impl(
     gbuf_log::note_call(enc);
     if (!enc || !enc->rec || enc->rec->cmd == VK_NULL_HANDLE || !enc->in_render_pass ||
         !idx_buf || idx_buf->vk_buf.buffer == VK_NULL_HANDLE || idx_count == 0 || inst_count == 0) return;
-    if (bg3fx::skip_draw(enc)) return;
+    if (bg3fx::skip_draw(enc) || scene_detail::skip_draw(enc, idx_count * inst_count)) return;
     if (!draw_pipeline(enc, {.kind = DrawCall::kIndexed, .prim = prim, .count = idx_count, .instances = inst_count,
                              .base_instance = base_inst, .base_vertex = base_vertex, .indices = idx_buf, .index_type = idx_type,
                              .indices_at = idx_off})) return;
@@ -623,6 +627,7 @@ void enc_draw_indexed_impl(
     }
     VkIndexType vk_it = (idx_type == 0) ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
     if (probe_log_draw(enc, "drawIndexed")) return;  // machlator_skip_passes
+    uint64_t thinned = 0;  // indices of this mesh that are not drawn (scene_detail)
     if (g_draw_bounds_check.load(std::memory_order_relaxed)) {
         draw_bounds_check(enc, prim, 0, idx_count, inst_count, base_inst, idx_buf, idx_off,
                           vk_it == VK_INDEX_TYPE_UINT16, base_vertex, nullptr, 0);
@@ -638,11 +643,22 @@ void enc_draw_indexed_impl(
         if (!prim_class.ok) return;
         bind_index_buffer_locked(enc, idx_buf->vk_buf.buffer, idx_off, vk_it);
         bind_vertex_buffers_locked(enc);
-        if (enc->dp_pass) frame_probe::dp_draw_begin(enc, "drawIndexed", idx_count * std::max<uint64_t>(1, inst_count));
+        if (enc->dp_pass) {
+            frame_probe::dp_note_data(enc, idx_buf->vk_buf.buffer, idx_off, vk_it == VK_INDEX_TYPE_UINT16, idx_count, base_vertex);
+            frame_probe::dp_draw_begin(enc, "drawIndexed", idx_count * std::max<uint64_t>(1, inst_count));
+        }
         if (__builtin_expect(g_split_threshold != 0 && idx_count > g_split_threshold, 0)) {
             draw_indexed_split_locked(enc, prim, no_raster, static_cast<uint32_t>(idx_count),
                                       static_cast<uint32_t>(std::max<uint64_t>(1, inst_count)),
                                       static_cast<int32_t>(base_vertex), static_cast<uint32_t>(base_inst));
+        } else if (const uint32_t quarters = prim == 3 ? scene_detail::quarters(enc) : kWholePlants; quarters < kWholePlants) {
+            // A plant drawn in part. What follows counts what is drawn. (0: the setting changed since the test above.)
+            const uint32_t drawn = draw_part(static_cast<uint32_t>(idx_count), std::max(1u, quarters), [&](uint32_t first, uint32_t count) {
+                vkCmdDrawIndexed(enc->rec->cmd, count, static_cast<uint32_t>(inst_count), first, static_cast<int32_t>(base_vertex),
+                                 static_cast<uint32_t>(base_inst));
+            });
+            scene_detail::count_out(0, (idx_count - drawn) * inst_count);
+            thinned = idx_count - drawn;
         } else {
             vkCmdDrawIndexed(enc->rec->cmd, static_cast<uint32_t>(idx_count),
                              static_cast<uint32_t>(std::max<uint64_t>(1, inst_count)),
@@ -653,7 +669,7 @@ void enc_draw_indexed_impl(
                                idx_off, vk_it == VK_INDEX_TYPE_UINT16 ? 2u : 4u);
     }
     ++enc->prof_draws;  // added to g_total_draw_count when the pass ends (enc_end_encoding)
-    enc->prof_verts += idx_count * std::max<uint64_t>(1, inst_count);
+    enc->prof_verts += (idx_count - thinned) * std::max<uint64_t>(1, inst_count);
     enc->prof_inst += std::max<uint64_t>(1, inst_count);
     gbuf_log::note_draw(enc, 2, idx_buf, idx_off, 0, idx_count, std::max<uint64_t>(1, inst_count), base_vertex, base_inst);
     skin_stats::count_draw(enc, idx_count * std::max<uint64_t>(1, inst_count));
@@ -743,6 +759,7 @@ void enc_draw_indirect(MlrMTLRenderCommandEncoder* enc, uint64_t prim, MlrMTLBuf
     gbuf_log::note_call(enc);
     if (!enc || !enc->rec || enc->rec->cmd == VK_NULL_HANDLE || !enc->in_render_pass ||
         !ibuf || ibuf->vk_buf.buffer == VK_NULL_HANDLE) return;
+    if (scene_detail::skip_draw(enc, 0)) return;
     if (!draw_pipeline(enc, {.kind = DrawCall::kIndirect, .prim = prim, .args = ibuf, .args_at = ioff})) return;
     bool ready = ensure_bindless_infra();
     PushConstantsData pc{};
@@ -781,6 +798,7 @@ void enc_draw_indexed_indirect(MlrMTLRenderCommandEncoder* enc, uint64_t prim, u
     if (!enc || !enc->rec || enc->rec->cmd == VK_NULL_HANDLE || !enc->in_render_pass ||
         !ibuf || ibuf->vk_buf.buffer == VK_NULL_HANDLE ||
         !indbuf || indbuf->vk_buf.buffer == VK_NULL_HANDLE) return;
+    if (scene_detail::skip_draw(enc, 0)) return;
     if (!draw_pipeline(enc, {.kind = DrawCall::kIndexedIndirect, .prim = prim, .indices = ibuf, .index_type = itype,
                              .indices_at = ioff, .args = indbuf, .args_at = indoff})) return;
     bool ready = ensure_bindless_infra();
@@ -1212,6 +1230,7 @@ void enc_end_encoding(MlrMTLRenderCommandEncoder* enc, objc::SEL) {
                 }
             }
             enc->rd_names[0] = '\0';
+            frame_probe::dp_copy_data(enc, enc->cmd_buf);
             if (enc->is_swapchain_pass) {
                 MLR_LOGI(kTag, "PROBE pass#%u is the swapchain pass: fs texture ids [0..3] = 0x%x 0x%x 0x%x 0x%x "
                          "(bindless slots; objects %p %p %p %p) | %s", enc->probe_pass,
@@ -1502,10 +1521,61 @@ void cb_host_barrier_locked(MlrMTLCommandBuffer* cb) MLR_REQUIRES_SHARED(g_vk_cm
 // into the same image comes through here first, or through the two other places that close it (the blit encoder's
 // endEncoding and cenc_dispatch_prologue_locked).
 
+// Records the copies out of textures the command buffer has noted (metal_runtime_readback_run.hpp): one barrier in front,
+// after which they see all earlier work and the images are in the copies' layout; one behind, after which everything sees
+// what they wrote and the images are home again. The host's part is cb_host_barrier_locked's, at the commit. Comes with
+// upload_run_close_locked and xfer_begin_locked, that is before every other command. Caller holds g_vk_cmd_mtx or the
+// target's RecGuard.
+void readback_run_close_locked(MlrMTLCommandBuffer* cb) MLR_REQUIRES_SHARED(g_vk_cmd_mtx) {
+    if (!cb || !cb->readback_open()) return;
+    ReadbackRun<VkBufferImageCopy>& run = *cb->readback;
+    const VkCommandBuffer cmd = cb->cmd;
+    if (cmd == VK_NULL_HANDLE) {
+        run.clear();
+        return;
+    }
+    sync_test::full_barrier(cmd, sync_test::kBlit);
+    static thread_local std::vector<VkImageMemoryBarrier> bars;
+    const auto change = [&](bool in) {
+        bars.clear();
+        for (const ReadbackImage& i : run.images()) {
+            const auto from = static_cast<VkImageLayout>(in ? i.from : static_cast<int32_t>(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL));
+            const auto to = static_cast<VkImageLayout>(in ? static_cast<int32_t>(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) : i.home);
+            if (from == to) continue;
+            VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            b.srcAccessMask = in ? VK_ACCESS_MEMORY_WRITE_BIT : 0;  // the copies only read the images
+            b.dstAccessMask = in ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+            b.oldLayout = from;
+            b.newLayout = to;
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = reinterpret_cast<VkImage>(i.image);
+            b.subresourceRange = {i.aspect, 0, std::max(1u, i.mips), 0, std::max(1u, i.layers)};
+            bars.push_back(b);
+        }
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = in ? VK_ACCESS_MEMORY_WRITE_BIT : VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = in ? VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
+                              : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, in ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             in ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr,
+                             static_cast<uint32_t>(bars.size()), bars.data());
+        count_barrier(in ? kBarXferIn : kBarComputeFinish);
+    };
+    change(true);
+    run.each([cmd](uint64_t image, uint64_t buffer, const VkBufferImageCopy* regions, size_t n) {
+        vkCmdCopyImageToBuffer(cmd, reinterpret_cast<VkImage>(image), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               reinterpret_cast<VkBuffer>(buffer), static_cast<uint32_t>(n), regions);
+    });
+    change(false);
+    g_stat_layout_site[kLaySiteReadback].fetch_add(2, std::memory_order_relaxed);
+    run.clear();
+}
+
 // Ends the command buffer's run of buffer -> texture uploads: the image returns to its home layout. One transition
 // for the whole run (0.1.102 and earlier: one after every upload; log 221611 had 40 uploads a frame, 30 of them into
 // the image of the upload before). Caller holds g_vk_cmd_mtx or the target's RecGuard.
 void upload_run_close_locked(MlrMTLCommandBuffer* cb) MLR_REQUIRES_SHARED(g_vk_cmd_mtx) {
+    readback_run_close_locked(cb);
     if (!cb || cb->upload_image == VK_NULL_HANDLE) return;
     if (cb->cmd != VK_NULL_HANDLE) {
         cmd_transition_image(cb->cmd, cb->upload_image, cb->upload_aspect, cb->upload_mips, cb->upload_layers,
@@ -1545,6 +1615,7 @@ void flush_compute_writes_locked(MlrMTLCommandBuffer* cb) MLR_REQUIRES_SHARED(g_
 void xfer_begin_locked(MlrMTLCommandBuffer* cb, uint64_t rd_b, uint64_t rd_e, uint64_t wr_b, uint64_t wr_e)
     MLR_REQUIRES_SHARED(g_vk_cmd_mtx) {
     constexpr uint8_t kSlots = static_cast<uint8_t>(sizeof(cb->xfer_ranges) / sizeof(cb->xfer_ranges[0]));
+    readback_run_close_locked(cb);
     sync_test::full_barrier(cb->cmd, sync_test::kBlit);
     if (!cb->xfer_pending) {
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -1921,6 +1992,7 @@ void cenc_dispatch(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize groups, 
     }
     cs_tg_stats::count_direct(gx, gy, gz, tg);
     vkCmdDispatch(enc->cmd_buf->cmd, gx, gy, gz);
+    group_parts::others_locked(enc, pipe, [=](VkCommandBuffer cmd) { vkCmdDispatch(cmd, gx, gy, gz); });
     if (enc->active_pso) {
         cull_watch::note_dispatch(gbuf_log::fn_hash8(enc->active_pso->fn), enc->cmd_buf, enc->cs_args.buffers[16], gx, gy, gz);
     }
@@ -2003,6 +2075,7 @@ void cenc_dispatch_threads(MlrMTLComputeCommandEncoder* enc, objc::SEL, MTLSize 
     if (!legacy && !cenc_dispatch_prologue_locked(enc, pipe, pc, false)) return;
     cs_tg_stats::count_direct(gx, gy, gz, tg);
     vkCmdDispatch(enc->cmd_buf->cmd, gx, gy, gz);
+    group_parts::others_locked(enc, pipe, [=](VkCommandBuffer cmd) { vkCmdDispatch(cmd, gx, gy, gz); });
     if (enc->active_pso) {
         cull_watch::note_dispatch(gbuf_log::fn_hash8(enc->active_pso->fn), enc->cmd_buf, enc->cs_args.buffers[16], gx, gy, gz);
     }

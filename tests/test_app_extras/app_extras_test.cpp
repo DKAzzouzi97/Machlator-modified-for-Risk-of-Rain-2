@@ -101,6 +101,7 @@ void darwin_dispatch_async_f(void*, void* ctx, void (*fn)(void*)) {
     std::lock_guard lock(g_queue_mtx);
     g_queue.emplace_back(ctx, fn);
 }
+void darwin_main_run_loop_perform_f(void* ctx, void (*fn)(void*)) { darwin_dispatch_async_f(nullptr, ctx, fn); }
 void darwin_dispatch_drain_main_queue() {
     for (;;) {
         std::pair<void*, void (*)(void*)> job;
@@ -880,6 +881,162 @@ static void on_crash(int, siginfo_t* info, void* raw) {
     _exit(3);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// @protocol(X) of an image: protocol_t and the list of what it adopts.
+struct Proto;
+struct ProtoList {
+    uint64_t count;
+    const Proto* list[2];
+};
+struct Proto {
+    uint64_t isa;
+    const char* name;
+    const ProtoList* adopts;
+    uint64_t rest[8];
+};
+static void test_protocols() {
+    static const Proto resource{0, "MTLResource", nullptr, {}}, heap{0, "MTLHeap", nullptr, {}}, buffer{0, "MTLBuffer", nullptr, {}};
+    static const ProtoList of_resource{1, {&resource, nullptr}};
+    static const Proto texture{0, "MTLTexture", &of_resource, {}}, texture2{0, "MTLTexture", &of_resource, {}};
+    static const Proto enc{0, "MTLCommandEncoder", nullptr, {}}, enc4{0, "MTL4CommandEncoder", nullptr, {}};
+    static const Proto nsobject{0, "NSObject", nullptr, {}}, copying{0, "NSCopying", nullptr, {}};
+    auto* nsobj = static_cast<ObjcClass*>(cls("NSObject"));
+    // The runtime's own Metal classes, told by their names.
+    ObjcClass* tex = objc::register_class("MlrMTLTexture", nsobj, sizeof(ObjcObject));
+    ObjcClass* renc = objc::register_class("MlrMTLRenderCommandEncoder", nsobj, sizeof(ObjcObject));
+    ObjcClass* renc4 = objc::register_class("MlrMTL4RenderCommandEncoder", renc, sizeof(ObjcObject));
+    void* t = objc::alloc_object(tex, sizeof(ObjcObject));
+    void* e = objc::alloc_object(renc, sizeof(ObjcObject));
+    void* e4 = objc::alloc_object(renc4, sizeof(ObjcObject));
+    const auto conforms = [](const void* o, const Proto& p) { return msg<bool>(o, "conformsToProtocol:", static_cast<const void*>(&p)); };
+    CHECK(conforms(t, texture) && conforms(t, texture2) && conforms(t, resource) && conforms(t, nsobject));
+    CHECK(!conforms(t, buffer) && !conforms(t, heap) && !conforms(t, copying));
+    CHECK(conforms(tex, texture) && !conforms(tex, heap));  // +conformsToProtocol:
+    CHECK(conforms(e, enc) && !conforms(e, enc4));
+    CHECK(conforms(e4, enc4) && !conforms(e4, enc));
+    CHECK(!msg<bool>(t, "conformsToProtocol:", static_cast<const void*>(nullptr)));
+    CHECK(conforms(str("a"), copying) && conforms(msg(cls("NSMutableDictionary"), "dictionary"), copying));
+    // A class of the program: what it adds, what that adopts, and its subclasses.
+    const auto pair = sym<ObjcClass* (*)(ObjcClass*, const char*, size_t)>("libobjc", "_objc_allocateClassPair");
+    const auto done = sym<void (*)(ObjcClass*)>("libobjc", "_objc_registerClassPair");
+    const auto add = sym<bool (*)(ObjcClass*, const void*)>("libobjc", "_class_addProtocol");
+    const auto direct = sym<bool (*)(ObjcClass*, const void*)>("libobjc", "_class_conformsToProtocol");
+    ObjcClass* wrap = pair(nsobj, "TestTextureWrapper", 0);
+    done(wrap);
+    ObjcClass* below = pair(wrap, "TestTextureWrapperBelow", 0);
+    done(below);
+    void* w = objc::alloc_object(below, sizeof(ObjcObject));
+    CHECK(!conforms(w, texture));  // asked before it is added: the answer is not kept past the change
+    CHECK(add(wrap, &texture) && !add(wrap, &texture2));
+    CHECK(conforms(w, texture) && conforms(w, resource) && !conforms(w, heap));
+    CHECK(direct(wrap, &texture));
+    CHECK_TEXT(sym<const char* (*)(const void*)>("libobjc", "_protocol_getName")(&texture), "MTLTexture");
+    const auto same = sym<bool (*)(const void*, const void*)>("libobjc", "_protocol_isEqual");
+    CHECK(same(&texture, &texture2) && !same(&texture, &resource));
+    const auto adopts = sym<bool (*)(const void*, const void*)>("libobjc", "_protocol_conformsToProtocol");
+    CHECK(adopts(&texture, &resource) && !adopts(&resource, &texture));
+}
+
+// Keys that are objects: held while they are in, found by their contents when they compare so.
+static int g_keys_gone = 0;
+struct ContentsObj : ObjcObject {
+    int value;
+};
+static ObjcClass* g_contents_cls = nullptr;
+static void* contents_obj(int v) {
+    auto* o = static_cast<ContentsObj*>(objc::alloc_object(g_contents_cls, sizeof(ContentsObj)));
+    o->value = v;
+    objc::set_object_dtor(o, +[](ObjcObject*) { ++g_keys_gone; });
+    return o;
+}
+static void test_dictionary_keys() {
+    auto* nsobj = static_cast<ObjcClass*>(cls("NSObject"));
+    ObjcClass* plain = objc::register_class("TestPlainKey", nsobj, sizeof(ObjcObject));
+    const auto new_plain = [&] {
+        auto* o = static_cast<ObjcObject*>(objc::alloc_object(plain, sizeof(ObjcObject)));
+        objc::set_object_dtor(o, +[](ObjcObject*) { ++g_keys_gone; });
+        return static_cast<void*>(o);
+    };
+    void* d = msg(msg(cls("NSMutableDictionary"), "alloc"), "init");
+    g_keys_gone = 0;
+    {
+        objc::AutoreleasePoolScope pool;
+        void* key = new_plain();
+        msg<void>(d, "setObject:forKey:", str("one"), key);
+        msg<void>(key, "release");
+        CHECK(g_keys_gone == 0);
+        CHECK_TEXT(text(msg(d, "objectForKey:", key)), "one");
+        msg<void>(d, "setObject:forKey:", str("two"), key);  // the same key again: still one reference
+        void* copy = msg(d, "mutableCopy");
+        msg<void>(d, "removeObjectForKey:", key);
+        CHECK(msg<uint64_t>(d, "count") == 0);
+        CHECK_TEXT(text(msg(copy, "objectForKey:", key)), "two");
+        msg<void>(d, "addEntriesFromDictionary:", copy);
+        msg<void>(copy, "release");
+        CHECK_TEXT(text(msg(d, "objectForKey:", key)), "two");
+        msg<void>(d, "removeAllObjects");
+    }
+    CHECK(g_keys_gone == 1);
+    {   // What convenience constructors and -allKeys hand out stays alive here, and so does a key in it.
+        objc::AutoreleasePoolScope pool;
+        void* key = new_plain();
+        void* literal = msg(cls("NSDictionary"), "dictionaryWithObjects:forKeys:", msg(cls("NSArray"), "arrayWithObject:", str("v")),
+                            msg(cls("NSArray"), "arrayWithObject:", key));
+        CHECK_TEXT(text(msg(literal, "objectForKey:", key)), "v");
+        CHECK(msg(msg(literal, "allKeys"), "firstObject") == key);
+        CHECK(msg(msg(msg(literal, "keyEnumerator"), "allObjects"), "firstObject") == key);
+        CHECK(g_keys_gone == 1);
+    }
+    {
+        objc::AutoreleasePoolScope pool;
+        const auto data = [](const std::string& b) { return msg(cls("NSData"), "dataWithBytes:length:", b.data(), uint64_t{b.size()}); };
+        msg<void>(d, "setObject:forKey:", str("bytes"), data(std::string("a\0b", 3)));
+        CHECK_TEXT(text(msg(d, "objectForKey:", data(std::string("a\0b", 3)))), "bytes");
+        CHECK(msg(d, "objectForKey:", data(std::string("a\0c", 3))) == nullptr);
+        CHECK(msg(d, "objectForKey:", data("a")) == nullptr);
+        CHECK(msg<bool>(msg(msg(d, "allKeys"), "firstObject"), "isEqualToData:", data(std::string("a\0b", 3))));
+        CHECK(msg<uint64_t>(data("xy"), "hash") == msg<uint64_t>(data("xy"), "hash"));
+        msg<void>(d, "removeObjectForKey:", data(std::string("a\0b", 3)));
+        CHECK(msg<uint64_t>(d, "count") == 0);
+    }
+    // MTLFunctionConstantValues and the like: equal by contents, the dictionary keeps a copy.
+    g_contents_cls = objc::register_class("TestContentsKey", nsobj, sizeof(ContentsObj));
+    objc::register_method(g_contents_cls, "copyWithZone:", reinterpret_cast<IMP>(+[](ContentsObj* o, SEL, void*) { return contents_obj(o->value); }));
+    fw::set_key_contents(g_contents_cls, +[](const void* o) { return std::to_string(static_cast<const ContentsObj*>(o)->value); });
+    g_keys_gone = 0;
+    {
+        objc::AutoreleasePoolScope pool;
+        void *a = contents_obj(7), *same = contents_obj(7), *other = contents_obj(8);
+        msg<void>(d, "setObject:forKey:", str("seven"), a);
+        static_cast<ContentsObj*>(a)->value = 9;  // the program goes on to use its object for something else
+        CHECK_TEXT(text(msg(d, "objectForKey:", same)), "seven");
+        CHECK(msg(d, "objectForKey:", other) == nullptr && msg(d, "objectForKey:", a) == nullptr);
+        for (void* o : {a, same, other}) msg<void>(o, "release");
+    }
+    CHECK(g_keys_gone == 3);
+    void* again = msg(d, "mutableCopy");
+    msg<void>(d, "release");
+    CHECK(g_keys_gone == 3);  // the copy holds the same key
+    CHECK(static_cast<ContentsObj*>(msg(msg(again, "allKeys"), "firstObject"))->value == 7);
+}
+
+// What the CFSet functions use for an NSSet.
+static void test_set_bridge() {
+    objc::AutoreleasePoolScope pool;
+    void* s = msg(cls("NSMutableSet"), "set");
+    void *a = str("a"), *b = str("b");
+    CHECK(fw::cf_is_ns_set(s) && !fw::cf_is_ns_set(a) && !fw::cf_is_ns_set(nullptr));
+    fw::cf_ns_set_change(s, a, fw::CfSetChange::kAdd);
+    fw::cf_ns_set_change(s, b, fw::CfSetChange::kAdd);
+    fw::cf_ns_set_change(s, str("a"), fw::CfSetChange::kAdd);
+    CHECK(msg<uint64_t>(s, "count") == 2 && fw::cf_ns_set_objects(s).size() == 2);
+    CHECK(fw::cf_ns_set_member(s, str("a")) == a && fw::cf_ns_set_member(s, str("c")) == nullptr);
+    fw::cf_ns_set_change(s, str("a"), fw::CfSetChange::kRemove);
+    CHECK(fw::cf_ns_set_objects(s).size() == 1 && fw::cf_ns_set_member(s, a) == nullptr);
+    fw::cf_ns_set_change(s, nullptr, fw::CfSetChange::kClear);
+    CHECK(msg<uint64_t>(s, "count") == 0);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -896,6 +1053,9 @@ int main(int argc, char** argv) {
     fw::register_foundation_extras(g_resolver);
     objc::AutoreleasePoolScope pool;
     test_literals();
+    test_protocols();
+    test_dictionary_keys();
+    test_set_bridge();
     test_json();
     test_property_lists(std::string(argv[1]) + "/..");
     test_sizes();

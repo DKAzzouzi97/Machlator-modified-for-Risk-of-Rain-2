@@ -765,6 +765,7 @@ void* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrMTLRenderPassDescriptor
     }
     // Skinning statistics (skin_stats): G-buffer = depth + 3 or more colors, depth only = shadow maps / depth passes.
     enc->pass_kind = (dsv != VK_NULL_HANDLE && n_color >= 3) ? 1 : (dsv != VK_NULL_HANDLE && n_color == 0) ? 2 : 0;
+    enc->shadow_map = enc->pass_kind == 2 && is_shadow_map(ext.width, ext.height);
     // probe_skip/off960x: before any Vulkan or frame-generation state of this pass is mutated. The encoder object is
     // still returned; with no render pass begun, every draw on it drops itself and endEncoding no-ops.
     if (probe_skip::skip_pass(catts.data(), sig, n_color, dsv != VK_NULL_HANDLE, swap_tex != nullptr, ext)) return enc;
@@ -1060,10 +1061,11 @@ void* cb_render_encoder_impl(MlrMTLCommandBuffer* cb, MlrMTLRenderPassDescriptor
     // do not cover pass->pass LOAD chains or render-to-texture->sample.
     constexpr VkPipelineStageFlags kDsStages =
         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-    VkSubpassDependency deps[4]{};
+    VkSubpassDependency deps[5]{};
     uint32_t n_deps = 2;
     if (g_split_wait) deps[n_deps++] = kSplitSelfDep;  // barriers between indexed draw chunks
     if (sig.fetch) deps[n_deps++] = kFetchSelfDep;     // by-region barriers between fetch draws
+    if (g_metal4_family.load(std::memory_order_relaxed)) deps[n_deps++] = kOrderSelfDep;
     deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     deps[0].dstSubpass = 0;
     // Vertex shaders write too (storage buffers): an earlier pass's vertex-shader writes are a source, and data
@@ -1409,12 +1411,14 @@ void enc_set_viewport(MlrMTLRenderCommandEncoder* enc, objc::SEL, MTLViewport vp
         vp.width *= k;
         vp.height *= k;
     }
-    float h = static_cast<float>(vp.height);
+    // Metal's y points up in clip space, Vulkan's down: the same rectangle from its other edge, whatever the height's sign.
+    // Up to 0.5.63 a negative height (a program that draws upside down on purpose) was passed on as it was, which turned
+    // the picture over once more.
     VkViewport v{
         static_cast<float>(vp.originX),
-        h > 0.0f ? static_cast<float>(vp.originY + vp.height) : static_cast<float>(vp.originY),
+        static_cast<float>(vp.originY + vp.height),
         static_cast<float>(vp.width),
-        h > 0.0f ? -h : h,
+        static_cast<float>(-vp.height),
         static_cast<float>(vp.znear),
         static_cast<float>(vp.zfar)};
     // cur_vp is always either recorded (this encoder owns rec), pending (vp_pending: the next draw records it) or
@@ -1842,7 +1846,8 @@ void resolve_draw_push_constants(MlrMTLRenderCommandEncoder* enc, PushConstantsD
 
 // EXP kExpQcomUboCbuffers (metal_shaders.hpp kUboSet): pushes the uniform buffers a pipeline's shaders read. `mask`
 // bit b = binding b; bindings 0-7 are slots 0-7 of `lo` (vertex or compute stage, addresses `lo_bda`), 8-15 those of
-// `hi` (fragment stage). Each is bound at its address rounded down to kUboAlign, as the shaders expect. A slot whose
+// `hi` (fragment stage). Each is bound at its address rounded down to kUboAlign (ubo_cbuffers_exact: at its address, a
+// multiple of kUboExactAlign), as the shaders expect. A slot whose
 // buffer is unknown or not bound gets the null buffer (reads zero, like a nil pointer through the address guard).
 // `cache` (render encoders): skip the push when it would write what this encoder last pushed into `cmd`; the caller
 // clears cache->valid when it is not known what set kUboSet holds.
@@ -1857,6 +1862,7 @@ void push_ubo_descriptors_locked(VkCommandBuffer cmd, VkPipelineBindPoint bp, ui
     // emit_root_load divides delta by 4 words (16-byte stride). It does so only for loads at align >= 16, which Metal
     // promises with the buffer's own address; warn (8 times) if a bound address breaks that promise.
     static std::atomic<uint32_t> s_ubo_align_warn{0};
+    const bool exact = ubo_cbuffers_exact();
     for (uint32_t m = mask; m != 0; m &= m - 1) {
         const uint32_t b = static_cast<uint32_t>(__builtin_ctz(m));
         if (b >= 2 * kPcInlineBufs) break;
@@ -1864,8 +1870,8 @@ void push_ubo_descriptors_locked(VkCommandBuffer cmd, VkPipelineBindPoint bp, ui
         const uint32_t s = frag ? b - kPcInlineBufs : b;
         const UboSlot& u = frag ? hi[s] : lo[s];
         const uint64_t bda = frag ? hi_bda[s] : lo_bda[s];
-        const uint64_t aligned = bda & ~static_cast<uint64_t>(kUboAlign - 1);
-        if (bda != 0 && (bda & 15u) != 0 && ubo_cbuffers_dyn_only() && s_ubo_align_warn.fetch_add(1) < 8) {
+        const uint64_t aligned = bda & ~static_cast<uint64_t>((exact ? kUboExactAlign : kUboAlign) - 1);
+        if (bda != 0 && (bda & 15u) != 0 && (exact || ubo_cbuffers_dyn_only()) && s_ubo_align_warn.fetch_add(1) < 8) {
             MLR_LOGW(kTag, "Constant buffers as UBOs: %s slot %u address 0x%llx is not 16-byte aligned",
                      frag ? "fragment" : "vertex/compute", s, static_cast<unsigned long long>(bda));
         }
@@ -1873,7 +1879,9 @@ void push_ubo_descriptors_locked(VkCommandBuffer cmd, VkPipelineBindPoint bp, ui
         if (bda != 0 && u.buf != VK_NULL_HANDLE && aligned >= u.start && bda < u.start + u.size) {
             di.buffer = u.buf;
             di.offset = aligned - u.start;
-            di.range = std::min<VkDeviceSize>(kUboWords * 4ull, u.size - di.offset);
+            // Whole vectors: the last one of a buffer whose length is no multiple of 16 is read too (create_buffer makes
+            // the Vulkan buffer that long).
+            di.range = std::min<VkDeviceSize>(kUboWords * 4ull, (exact ? (u.size + 15u) & ~uint64_t{15} : u.size) - di.offset);
         } else {
             if (bda != 0) {
                 g_stat_ubo_unknown.fetch_add(1, std::memory_order_relaxed);

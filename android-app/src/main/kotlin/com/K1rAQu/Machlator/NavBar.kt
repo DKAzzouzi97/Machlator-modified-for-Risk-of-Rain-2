@@ -77,19 +77,34 @@ class SlidingPill(private val host: View, private val radius: Float) {
 
 /**
  * The bar of destinations: an icon over a label, the current one on a pill that takes in both and slides from one to the
- * next. [floating]: a rounded bar with room around it (the launcher's screens); otherwise a plain strip (the rail of the
- * in-game panel). [vertical]: a rail for the left edge, with [top] (a back or a close button) above the destinations.
+ * next. [Kind.FLOATING]: a rounded bar with room around it, over the pages; [Kind.FIXED]: a strip along the whole edge of the
+ * screen (the player's choice between the two: [LauncherTheme.navFixed]); [Kind.PANEL]: the rail of the in-game panel.
+ * [vertical]: a rail for the left edge, with [top] (a back or a close button) above the destinations.
  */
 class NavBar(
     ctx: Context,
     items: List<Pair<Icon, String>>,
     private val vertical: Boolean,
-    private val floating: Boolean,
+    private val kind: Kind,
     top: View?,
     private val ripple: (View, Float) -> Unit,
     onSelect: (Int) -> Unit,
 ) : LinearLayout(ctx) {
+    enum class Kind { FLOATING, FIXED, PANEL }
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    val fixed: Boolean get() = kind == Kind.FIXED
+    /** Its height at the foot of the screen, without the system's bar under it. */
+    val high: Int get() = dp(CELL) + dp(if (fixed) 5 else 6) * 2
+    private val edge = Paint().apply { color = Ui.LINE }
+
+    /** The system's bar takes [bottom] pixels at the foot of the screen: a fixed bar runs on under it. */
+    fun clear(bottom: Int) {
+        if (!fixed) return
+        val foot = dp(if (vertical) 6 else 5) + bottom
+        if (paddingBottom != foot) setPadding(paddingLeft, paddingTop, paddingRight, foot)
+    }
 
     /** It stands at the side of the screen, not at its foot. */
     val rail: Boolean get() = vertical
@@ -106,8 +121,8 @@ class NavBar(
     init {
         orientation = if (vertical) VERTICAL else HORIZONTAL
         setWillNotDraw(false)
-        val crowded = items.size > 4 || !floating
-        if (floating) {
+        val crowded = items.size > 4 || kind == Kind.PANEL
+        if (kind == Kind.FLOATING) {
             val radius = dp(28).toFloat()
             background = RoundDrawable(Ui.SURFACE, Ui.LINE, dp(1).toFloat(), radius)
             elevation = dp(8).toFloat()
@@ -116,13 +131,17 @@ class NavBar(
             }
             isClickable = true  // a touch between two destinations does not reach the page under the bar
             if (vertical) setPadding(dp(8), dp(6), dp(8), dp(6)) else setPadding(dp(6), dp(6), dp(6), dp(6))
+        } else if (kind == Kind.FIXED) {
+            setBackgroundColor(Ui.SURFACE)
+            isClickable = true
+            if (vertical) setPadding(dp(8), dp(6), dp(8), dp(6)) else setPadding(dp(8), dp(5), dp(8), dp(5))
         } else {
             setBackgroundColor(Ui.BG)
             if (vertical) setPadding(dp(4), 0, dp(4), 0)
         }
         if (vertical) gravity = Gravity.CENTER_HORIZONTAL
         if (vertical && top != null) addView(top, LayoutParams(dp(42), dp(42)).apply { topMargin = dp(2) })
-        if (vertical && floating) addView(View(ctx), LayoutParams(1, 0, 1f))
+        if (vertical && kind != Kind.PANEL) addView(View(ctx), LayoutParams(1, 0, 1f))
         items.forEachIndexed { i, (icon, label) ->
             val drawable = IconDrawable(icon, Ui.MUTED)
             icons += drawable
@@ -145,10 +164,16 @@ class NavBar(
                 setOnClickListener { onSelect(i) }
             }
             cells += cell
-            addView(cell, if (vertical) LayoutParams(LayoutParams.MATCH_PARENT, dp(if (crowded) 50 else 62)).apply { if (i > 0 && !crowded) topMargin = dp(6) }
-                else LayoutParams(0, dp(58), 1f).apply { if (i > 0) leftMargin = dp(4) })
+            addView(cell, if (vertical) LayoutParams(LayoutParams.MATCH_PARENT, dp(if (crowded) CELL_PANEL else 62)).apply { if (i > 0 && !crowded) topMargin = dp(6) }
+                else LayoutParams(0, dp(CELL), 1f).apply { if (i > 0) leftMargin = dp(4) })
         }
-        if (vertical && floating) addView(View(ctx), LayoutParams(1, 0, 1f))
+        if (vertical && kind != Kind.PANEL) addView(View(ctx), LayoutParams(1, 0, 1f))
+    }
+
+    /** Destination [i] in sight, where the rail is longer than its place. */
+    fun reveal(i: Int) {
+        val c = cells.getOrNull(i) ?: return
+        if (c.height > 0) c.requestRectangleOnScreen(android.graphics.Rect(0, -dp(28), c.width, c.height + dp(28)), false)  // clear of the fading edge
     }
 
     fun mark(sel: Int) {
@@ -185,7 +210,17 @@ class NavBar(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (fixed) {
+            // A line towards the pages.
+            val h = dp(1).coerceAtLeast(1).toFloat()
+            if (vertical) canvas.drawRect(width - h, 0f, width.toFloat(), height.toFloat(), edge) else canvas.drawRect(0f, 0f, width.toFloat(), h, edge)
+        }
         pill.draw(canvas)
+    }
+
+    private companion object {
+        const val CELL = 58
+        const val CELL_PANEL = 50
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -281,6 +316,7 @@ object DropDown {
                     if (can) {
                         close()
                         onPick(i)
+                        if (!anchor.isAttachedToWindow) (ctx as? TurnedScreen)?.chosenAfterTurn()
                     } else onDisabled(i)
                 }
             }
@@ -314,18 +350,26 @@ object DropDown {
             return
         }
         val layer = FrameLayout(ctx)
-        val a = IntArray(2)
-        val o = IntArray(2)
-        anchor.getLocationInWindow(a)
-        decor.getLocationInWindow(o)
-        val top = a[1] - o[1]
-        val bottom = top + anchor.height
-        val room = decor.height - dp(12)
-        val h = minOf(full, dp(420), room - dp(12))
-        val up = bottom + dp(6) + h > room && top - dp(6) - h >= dp(12)
-        val y = minOf(if (up) top - dp(6) - h else bottom + dp(6), room - h).coerceAtLeast(dp(12))
-        val x = (a[0] - o[0] + anchor.width - w).coerceIn(dp(12), (decor.width - w - dp(12)).coerceAtLeast(dp(12)))
-        layer.addView(scroll, FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y })
+        var up = false
+        /** Under the field, or over it where there is no room; in the middle once a turn of the phone has taken the field away. */
+        fun place(): FrameLayout.LayoutParams {
+            val room = decor.height - dp(12)
+            val h = minOf(full, dp(420), room - dp(12))
+            if (!anchor.isAttachedToWindow) return FrameLayout.LayoutParams(minOf(w, decor.width - dp(24)), h, Gravity.CENTER)
+            val a = IntArray(2)
+            val o = IntArray(2)
+            anchor.getLocationInWindow(a)
+            decor.getLocationInWindow(o)
+            val top = a[1] - o[1]
+            val bottom = top + anchor.height
+            up = bottom + dp(6) + h > room && top - dp(6) - h >= dp(12)
+            val y = minOf(if (up) top - dp(6) - h else bottom + dp(6), room - h).coerceAtLeast(dp(12))
+            val x = (a[0] - o[0] + anchor.width - w).coerceIn(dp(12), (decor.width - w - dp(12)).coerceAtLeast(dp(12)))
+            return FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+        }
+        val at = place()
+        layer.addView(scroll, at)
+        layer.onResized { if (this.layer === layer) { scroll.layoutParams = place(); showChosen() } }
         layer.setOnClickListener { close() }
         layer.elevation = dp(24).toFloat()
         layer.outlineProvider = null
@@ -342,7 +386,7 @@ object DropDown {
             override fun onViewDetachedFromWindow(v: View) { if (closer === shut) { closer = null; this@DropDown.layer = null } }
         })
         scroll.pivotX = w.toFloat()
-        scroll.pivotY = if (up) h.toFloat() else 0f
+        scroll.pivotY = if (up) at.height.toFloat() else 0f
         scroll.alpha = 0f
         scroll.scaleX = 0.92f
         scroll.scaleY = 0.92f

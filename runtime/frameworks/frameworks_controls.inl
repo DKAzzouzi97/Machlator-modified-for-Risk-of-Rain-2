@@ -1041,7 +1041,7 @@ void send_form() {
 void ui_dirty() {
     if (!g_ui_has_controls.load(std::memory_order_relaxed) || !g_ui_form_sink.load(std::memory_order_relaxed)) return;
     if (g_ui_dirty.exchange(true, std::memory_order_acq_rel)) return;
-    on_main_queue([] {
+    on_main_run_loop([] {
         g_ui_dirty.store(false, std::memory_order_release);
         send_form();
     });
@@ -1736,7 +1736,7 @@ void task_finished(TaskObj* t, int status) {
         objc::release_object(t);
         return;
     }
-    on_main_queue([t, handler] {
+    on_main_run_loop([t, handler] {
         invoke_block(handler, static_cast<void*>(t));
         darwin_Block_release(handler);
         objc::release_object(t);
@@ -1927,7 +1927,7 @@ bool ui_forms_shown() { return g_ui_form_sink.load(std::memory_order_acquire) !=
 
 void ui_form_event(int id, int kind, const char* text, double number) {
     std::string t = text ? text : "";
-    on_main_queue([id, kind, t, number] { handle_form_event(id, kind, t, number); });
+    on_main_run_loop([id, kind, t, number] { handle_form_event(id, kind, t, number); });
 }
 
 namespace {
@@ -3533,7 +3533,7 @@ void register_controls(loader::SymbolResolver& resolver) {
             r->pid = pid;
             app = r;
         }
-        on_main_queue([copy, app, path, err] {
+        on_main_run_loop([copy, app, path, err] {
             void* error = nullptr;
             if (!app) set_cocoa_error(&error, 256 /* NSFileReadUnknownError */, "The application \xE2\x80\x9C" + path + "\xE2\x80\x9D can\xE2\x80\x99t be opened (" + std::to_string(err) + ").");
             invoke_block(copy, app, error);

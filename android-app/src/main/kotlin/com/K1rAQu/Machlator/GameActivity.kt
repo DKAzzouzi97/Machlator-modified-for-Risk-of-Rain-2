@@ -211,11 +211,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var fgWindowMs = 0L
     private var fgWindowFrames = 0L
     private var fgRate = 0.0
-    // Detailed HUD: pipelines being built, queued and done (two rows; the second only while something happens).
+    // The HUD's pipeline rows: pipelines being built, queued and done (two rows; the second only while something happens).
     private val pipeStats = LongArray(12)
-    // The game's MetalFX upscaler (nativeGetMtlfxState): its first pass, and the detailed HUD's FSR 4 row.
+    // The game's MetalFX upscaler (nativeGetMtlfxState): its first pass, and the HUD's FSR 4 row.
     private val mtlfxState = IntArray(9)
-    // Detailed HUD, a game from a PC: transfer rate and how many reads the phone's cache answered (runtime/vfs).
+    // The HUD of a game from a PC: transfer rate and how many reads the phone's cache answered (runtime/vfs).
     private val netStats = LongArray(7)
     private var netPrev = LongArray(3)  // bytes fetched, hits, misses at the previous sample
     private var netPrevAt = 0L
@@ -225,6 +225,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var gpuTempZones: List<File>? = null
     private var lastThermalStatus = -1  // PowerManager.currentThermalStatus last written to the log
     private var lastBatteryKey = ""     // battery band / charging / power saver last written to the log
+    private val phonePower by lazy { PhonePower(this) }
     private var lastGpuQueueNs = 0L
     private lateinit var controlsView: ControlsView
     // The other control scheme: touches as the game's mouse and keyboard (live.controlScheme picks one).
@@ -266,9 +267,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private var mfxRan = false
     private lateinit var settingsPanel: GameSettingsPanel
-    // The PSO compile screen has no game picture: its progress is the log, so the full HUD always shows there.
+    // The PSO compile screen has no game picture: its progress is the log, so the whole HUD always shows there.
     private var psoWarmupOnly = false
-    private val hudMode: Int get() = if (psoWarmupOnly) LiveSettings.HUD_FULL_LOG else live.hudMode
 
     /** Adreno GPU load from kgsl sysfs (system-wide); null when SELinux denies the read on this device. */
     private fun readKgslBusy(): Int? {
@@ -463,7 +463,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * CPU / GPU / battery temperatures for the detailed HUD. The system thermal status is not shown; it goes to the
+     * CPU / GPU / battery temperatures, the battery's charge and the watts for the HUD. The system thermal status is not shown; it goes to the
      * log when it changes.
      */
     private fun updateTemps() {
@@ -478,8 +478,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (cpu != null) MachlatorJni.nativeSetCpuTemp(cpu.toFloat())
         val gpu = maxTempC(gpuTempZones)
         val batt = if (battTenths != Int.MIN_VALUE) battTenths / 10.0 else null
-        val parts = arrayListOf<Pair<String, CharSequence>>(
-            "CPU" to tempValue(cpu, false), "GPU" to tempValue(gpu, false), str(R.string.battery) to tempValue(batt, true))
         // Battery charge: on a nearly empty battery the phone's battery limiter lowers GPU / CPU clocks with no thermal
         // status at all (log 20261201_160858: 2 %, every shader 20-25 % slower than an hour before on a hotter phone).
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -488,9 +486,24 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val saver = pm.isPowerSaveMode
-        if (pct in 0..15 && !plugged) parts += str(R.string.charge) to hud.colored("$pct%", Ui.DANGER)
-        val tempsText = hud.line(*parts.toTypedArray())
-        runOnUiThread { hud.temps.text = tempsText }
+        val charge = if (pct < 0) null else if (pct <= 15 && !plugged) hud.colored("$pct%", Ui.DANGER) else "$pct%"
+        val power = if (hud.shows(HudItem.POWER)) phonePower.look(battery) else null
+        val powerText = power?.let {
+            when (it.kind) {
+                PowerKind.CHARGING -> hud.colored(it.text(), Ui.OK)
+                PowerKind.HELPING -> hud.colored(it.text(), Ui.WARN)
+                else -> it.text()
+            }
+        }
+        val (cpuText, gpuText, battText) = listOf(tempValue(cpu, false), tempValue(gpu, false), tempValue(batt, true))
+        runOnUiThread {
+            hud.put(HudItem.CPU_TEMP, cpuText)
+            hud.put(HudItem.GPU_TEMP, gpuText)
+            hud.put(HudItem.BATTERY_TEMP, battText)
+            hud.put(HudItem.BATTERY, charge)
+            hud.put(HudItem.POWER, powerText)
+            hud.render()
+        }
         val batteryKey = "${when { pct < 0 -> -1; pct <= 5 -> 5; pct <= 10 -> 10; pct <= 15 -> 15; pct <= 20 -> 20; else -> 100 }}" +
             "/$plugged/$saver"
         if (batteryKey != lastBatteryKey) {
@@ -561,13 +574,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         return (top * 1000L * 100L / clockTicks / dt).coerceIn(0L, 100L).toInt()
     }
 
-    /** CPU / GPU / RAM line, refreshed once a second (rates over that second). */
+    /** The loads and the memory, once a second (rates over that second). */
     private fun updateLoadLine(gpuBusyNs: Long, gpuQueueNs: Long) {
         val now = SystemClock.elapsedRealtime()
         val cpuMs = Process.getElapsedCpuTime()
         val dtMs = now - lastLoadWallMs
-        // The busiest thread: read only while the detailed HUD shows it (a hundred-odd small files a second).
-        val topThreadPct = if (hud.detailed) busiestThreadPct(now) else { threadTicksMs = 0L; -1 }
+        // The busiest thread: read only while the HUD shows it (a hundred-odd small files a second).
+        val topThreadPct = if (hud.shows(HudItem.THREAD)) busiestThreadPct(now) else { threadTicksMs = 0L; -1 }
         if (lastLoadWallMs != 0L && dtMs > 0) {
             // Apps cannot read /proc/stat since Android 8: CPU is this process's load (all its threads' CPU time,
             // CLOCK_PROCESS_CPUTIME_ID) over the cores it may run on: all of them, or the ones left by the "CPU cores
@@ -582,21 +595,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             val tsNs = gpuBusyNs - lastGpuBusyNs
             val busyNs = if (perfDiag && tsNs > 0L) tsNs else gpuQueueNs - lastGpuQueueNs
             val gpuPct = kgsl?.toLong() ?: (busyNs / 10_000L / dtMs).coerceIn(0L, 100L)
-            activityManager.getMemoryInfo(memInfo)
-            val usedB = memInfo.totalMem - memInfo.availMem
-            val gb = 1024.0 * 1024.0 * 1024.0
-            // The row is built only while it is on screen; the counters below stay current either way.
-            if (hud.detailed) {
-                val loadText = hud.line(
-                    "CPU" to "$cpuPct%",
-                    // The busiest thread's share of one core: a game held back by one thread (its main or render
-                    // thread at 100 %) shows a low total above.
-                    str(R.string.thread) to (if (topThreadPct >= 0) "$topThreadPct%" else "—"),
-                    "GPU" to "$gpuPct%",
-                    str(R.string.ram) to String.format(Locale.US, str(R.string.size_gb_of_gb), usedB / gb, memInfo.totalMem / gb),
-                    str(R.string.game) to String.format(Locale.US, str(R.string.size_gb), readProcessRss() / gb),
-                )
-                runOnUiThread { hud.load.text = loadText }
+            // The memory is read only while it is on screen; the counters below stay current either way. Both are parts of
+            // the phone's whole memory.
+            if (hud.shows(HudItem.RAM) || hud.shows(HudItem.GAME_RAM)) activityManager.getMemoryInfo(memInfo)
+            val ram = if (hud.shows(HudItem.RAM)) HudItem.share(memInfo.totalMem - memInfo.availMem, memInfo.totalMem) else null
+            val gameRam = if (hud.shows(HudItem.GAME_RAM)) HudItem.share(readProcessRss(), memInfo.totalMem) else null
+            runOnUiThread {
+                hud.put(HudItem.CPU_LOAD, "$cpuPct%")
+                // The busiest thread's share of one core: a game held back by one thread (its main or render thread at
+                // 100 %) shows a low load of the whole CPU.
+                hud.put(HudItem.THREAD, if (topThreadPct >= 0) "$topThreadPct%" else null)
+                hud.put(HudItem.GPU_LOAD, "$gpuPct%")
+                hud.put(HudItem.RAM, ram)
+                hud.put(HudItem.GAME_RAM, gameRam)
+                hud.render()
             }
         }
         lastLoadWallMs = now
@@ -864,13 +876,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             val fgName = if (LiveSettings.effectiveFgEngine(live.fgEngine, mfxRan) == LiveSettings.FG_ENGINE_FSR &&
                 fsrHint != FsrFgHint.NO_VECTORS_LSFG) "FSR" else "LSFG"
             val fgStr = if (fgRate > 0.5) String.format(Locale.US, str(R.string.t_1f_with, fgName), fpsX10 / 10.0 + fgRate) else ""
-            val mode = hudMode
             // Temperatures (every 2 s) also when the HUD is off: their thermal-status log line keeps working.
             // The sensors and /proc are read on a thread of their own (up to 0.3.7 here: hundreds of small files on the
             // thread that draws the controls and takes the touches).
             if (tick % 8 == 0) onSensorThread { updateTemps() }
             // Frame count and draws per second are in the log ("Present frame" lines), not on screen.
-            if (mode != LiveSettings.HUD_OFF) hud.setFps(fpsStr, msStr, fgStr)
+            hud.put(HudItem.FPS, "$fpsStr fps")
+            hud.put(HudItem.FRAME_TIME, msStr)
+            hud.put(HudItem.GENERATED, fgStr.ifEmpty { null })
+            if (hud.shows(HudItem.CLOCK)) hud.put(HudItem.CLOCK, android.text.format.DateFormat.getTimeFormat(this@GameActivity).format(java.util.Date()))
             showShaderStubs(perfStats[5])
             updateStartupNote(frames)
             updatePreferredDisplayMode()
@@ -886,10 +900,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 onSensorThread { updateLoadLine(gpuBusyNs, gpuQueueNs) }
             }
             if (tick % 2 == 0 && hud.showsPipelines) updatePipelineRows()
-            if (tick % 2 == 0) updateFsr4Row(mode >= LiveSettings.HUD_FULL)
-            if (tick % 4 == 0 && mode >= LiveSettings.HUD_FULL) updateNetRow()
+            if (tick % 2 == 0 && hud.shows(HudItem.FSR4)) updateFsr4Row()
+            if (tick % 4 == 0 && hud.shows(HudItem.NET)) updateNetRow()
+            hud.render()
             tick++
-            if (mode == LiveSettings.HUD_FULL_LOG) showRecentLog()
+            if (psoWarmupOnly) showRecentLog()
             recorder.showHud(hud.root, surfaceView)
             perfHandler.postDelayed(this, 250L)
         }
@@ -976,7 +991,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * Full-HUD "Pipelines" rows, every 0.5 s. Busy: what is being built (graphics / compute), how many the game stands
+     * The HUD's "Pipelines" rows, every 0.5 s. Busy: what is being built (graphics / compute), how many the game stands
      * still for right now (its draws and dispatches), what is queued (first what a left-out draw has asked for), done
      * (from the driver's cache / compiled, AIR->SPIR-V translations), waits and left-out draws over the last 5 s, and the
      * last compile with its time.
@@ -1020,30 +1035,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private val liteState = IntArray(3)  // nativeGetFsr4Lite
 
-    /** Full-HUD FSR 4 Lite row, every 0.5 s, while it is chosen: MtlfxUpscaler.liteLine. */
-    private fun updateFsr4Row(full: Boolean) {
-        val fsr4Text = hud.fsr4
-        if (full && MtlfxUpscaler.isLite(live.upscalerInUse())) {
-            val text = MachlatorJni.nativeGetFsr4Lite(liteState)
-            fsr4Text.text = "FSR4 Lite: " + MtlfxUpscaler.liteLine(liteState[0], liteState[1], liteState[2], text,
-                live.upscalerInUse() == MtlfxUpscaler.FSR4_LITE_NPU)
-            fsr4Text.setTextColor(if (liteState[0] == MtlfxUpscaler.LITE_FAILED) Ui.WARN else Ui.MUTED)
-            fsr4Text.visibility = android.view.View.VISIBLE
-            return
-        }
-        fsr4Text.visibility = android.view.View.GONE
+    /** The HUD's FSR 4 Lite row, every 0.5 s, while it is chosen: MtlfxUpscaler.liteLine. */
+    private fun updateFsr4Row() {
+        if (!MtlfxUpscaler.isLite(live.upscalerInUse())) { hud.put(HudItem.FSR4, null); return }
+        val text = MachlatorJni.nativeGetFsr4Lite(liteState)
+        hud.put(HudItem.FSR4, hud.colored("FSR4 Lite: " + MtlfxUpscaler.liteLine(liteState[0], liteState[1], liteState[2], text,
+            live.upscalerInUse() == MtlfxUpscaler.FSR4_LITE_NPU), if (liteState[0] == MtlfxUpscaler.LITE_FAILED) Ui.WARN else Ui.MUTED))
     }
 
     /**
-     * Full-HUD network row of a game from a PC, every second: MB/s received from the PC, the share of block reads the
+     * The HUD's network row of a game from a PC, every second: MB/s received from the PC, the share of block reads the
      * phone's cache answered (over the last second), the cache's fill and errors. Hidden for a game on the phone.
      */
     private fun updateNetRow() {
-        val netText = hud.net
-        if (!MachlatorJni.nativeGetNetStats(netStats)) {
-            netText.visibility = android.view.View.GONE
-            return
-        }
+        if (!MachlatorJni.nativeGetNetStats(netStats)) { hud.put(HudItem.NET, null); return }
         val now = android.os.SystemClock.elapsedRealtime()
         val dt = if (netPrevAt == 0L) 0L else now - netPrevAt
         val bytes = netStats[0] - netPrev[0]
@@ -1060,8 +1065,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             str(R.string.cache) to String.format(Locale.US, str(R.string.size_gb_of_gb), netStats[4] / 1e9, netStats[5] / 1e9),
         )
         if (netStats[6] > 0) parts += str(R.string.errors) to hud.colored("${netStats[6]}", Ui.WARN)
-        netText.text = hud.line(*parts.toTypedArray())
-        netText.visibility = android.view.View.VISIBLE
+        hud.put(HudItem.NET, hud.line(*parts.toTypedArray()), hud.line(parts[0]))
     }
 
     /** Last runtime log lines into the HUD rows; the newest line is always in the bottom row. */
@@ -1079,7 +1083,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // This screen comes up on the picture the launcher already shows (the same LoadingView): no animation of its
         // coming up, whoever starts it, or that picture is seen appearing a second time over itself.
         if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-        // Which way the screen stands (the manifest fixes none). The launcher standing upright: the loading picture
+        // Which way the screen stands (the manifest: as the screen under it). The launcher standing upright: the loading picture
         // stays upright, as the launcher's own picture of the start was, and the screen turns on its side only when the
         // game has a frame to show (user, 2026-12-10: turned at the start, in the middle of the heaviest work, it
         // stuttered). The launcher on its side, or a game that already runs: on its side from the start.
@@ -1137,14 +1141,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The HUD: one small card (GameHud) over the controls, which keep the touches on their own buttons. Its place,
         // opacity and size are the player's (applyHudMode).
         hud = GameHud(this)
-        hud.setFps("0.0", str(R.string.ms), "")
-        hud.load.text = hud.line("CPU" to "—", "GPU" to "—", str(R.string.ram) to "—")
+        hud.put(HudItem.FPS, "0.0 fps")
+        hud.put(HudItem.FRAME_TIME, str(R.string.ms))
         hud.pipe.text = hud.line(str(R.string.pipelines) to "—")
         hud.takes = { x, y -> hudTakes(x, y) }
         hud.onMoved = { x, y ->
-            live.hudX = x
-            live.hudY = y
-            live.save(this)
+            live.hud.x = x
+            live.hud.y = y
+            live.hud.save(filesDir)
         }
         hudMenu = HudMenu(this, hud, live) { applyHudMode() }
         hud.onTap = { touch ->
@@ -1395,7 +1399,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * (showShaderStubs) and the app's own messages: a run with shaders stubbed after GPU faults is never shown without
      * saying so. The warm-up run shows the log instead: its card is wide and stays at the top.
      */
-    private fun applyHudMode() = hud.apply(if (psoWarmupOnly) HudLook(hudMode) else live.hud())
+    private fun applyHudMode() = hud.apply(if (psoWarmupOnly) HudLook(log = true) else live.hudLook())
 
     private lateinit var hudMenu: HudMenu
 
@@ -1643,7 +1647,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // system's own keys (volume; Back, which handleBack ignores by then) go their usual way.
         if (quitting) return if (event.isSystem) super.dispatchKeyEvent(event) else true
         // Escape on a keyboard closes the panel or the layout editor, as Back does.
-        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && (settingsPanel.isShown || editor.isShown)) {
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && (settingsPanel.isShown || editor.isShown || Sheet.layer != null)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) handleBack()
             return true
         }
@@ -1752,6 +1756,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         MachlatorJni.nativeSetSteamDrmFree(intent.getBooleanExtra(EXTRA_STEAM_DRM_FREE, false))
         MachlatorJni.nativeSetHdrOutput(!psoWarmupOnly && live.hdrOutput)
         MachlatorJni.nativeSetGameGamepad(!psoWarmupOnly && live.ownGamepad)
+        MachlatorJni.nativeSetStartVars(GameGraphics.startVars(live, intent.getStringExtra(EXTRA_PROFILE_ID) ?: ""))
         // Unreal games: the console variables of this game's settings (Nanite off), put in its saved Engine.ini at start.
         MachlatorJni.nativeSetUeCvars(LiveSettings.ueCvars(live))
         MachlatorJni.nativeSetMacAddress(intent.getStringExtra(EXTRA_MAC_ADDRESS) ?: "")
@@ -1906,6 +1911,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // The layouts may have been changed on the game's page of the launcher meanwhile.
+        if (::controls.isInitialized && ::editor.isInitialized && !editor.isShown && ControlStore.changedElsewhere(this)) {
+            controls = ControlStore.load(this)
+            applyPadSettings()
+        }
         applyGameFocus()
         applyGyro()
     }
@@ -2271,9 +2281,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun handleBack() {
         if (quitting) return
-        if (DropDown.close() || hudMenu.close()) return
+        if (DropDown.close() || Sheet.close() || hudMenu.close()) return
         if (::editor.isInitialized && editor.isShown) {
-            finishLayoutEditor()
+            editor.back()
             return
         }
         if (::settingsPanel.isInitialized && settingsPanel.isShown) {

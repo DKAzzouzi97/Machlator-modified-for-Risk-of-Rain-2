@@ -275,6 +275,43 @@ uint32_t AirLowering::emit_stage_args_load(uint32_t spv_val_type, uint64_t align
     return out_id;
 }
 
+// `words` words at byte `off` of a block that is an array of uvec4 and starts at the buffer's address; `dyn`: a word index that
+// is a multiple of 4 and stays inside the block. Whole vectors, so that the loads of a member read in parts are one.
+uint32_t AirLowering::emit_exact_ubo_load(uint32_t var, uint32_t words, uint32_t off, uint32_t dyn) {
+    uint32_t dyn_v4 = 0;
+    if (dyn != 0) {
+        dyn_v4 = spv.alloc_id();
+        spv.emit_op(194 /* OpShiftRightLogical */, {t_u32, dyn_v4, dyn, spv.const_u32(2)});
+    }
+    const auto vec4_at = [&](uint32_t index) {
+        uint32_t idx = spv.const_u32(index);
+        if (dyn != 0) {
+            const uint32_t sum = spv.alloc_id();
+            spv.emit_op(128 /* OpIAdd */, {t_u32, sum, dyn_v4, idx});
+            idx = spv.alloc_id();
+            spv.emit_op(12 /* OpExtInst */, {t_u32, idx, glsl_ext, 38 /* UMin */, sum, spv.const_u32(kUboWords / 4 - 1)});
+        }
+        const uint32_t ptr = spv.alloc_id();
+        spv.emit_op(65 /* OpAccessChain */, {t_ptr_ubo_v4u32, ptr, var, spv.const_u32(0), idx});
+        const uint32_t v = spv.alloc_id();
+        spv.emit_op(61 /* OpLoad */, {t_v4u32, v, ptr});
+        return v;
+    };
+    const uint32_t first = off / 4 % 4;
+    const uint32_t a = vec4_at(off / 16);
+    if (words == 4 && first == 0) return a;
+    const uint32_t b = first + words > 4 ? vec4_at(off / 16 + 1) : a;
+    const uint32_t out = spv.alloc_id();
+    if (words == 1) {
+        spv.emit_op(81 /* OpCompositeExtract */, {t_u32, out, a, first});
+        return out;
+    }
+    Words ops{spv.type_vector(t_u32, words), out, a, b};
+    for (uint32_t k = 0; k < words; ++k) ops.push_back(first + k);  // from 4 on: of `b`
+    spv.emit_op(79 /* OpVectorShuffle */, ops);
+    return out;
+}
+
 // `dyn` (u32 word index, 0 = none) is added to every word index: Turnip keeps the 64-bit root as the base and
 // the 32-bit dynamic offset as the offset of load_global_offset (ldg base + register offset, no 64-bit add).
 // `read_only` (constant memory): the words are addressed as OpAccessChain(Block { NonWritable uint[] }, 0, i)
@@ -308,9 +345,21 @@ uint32_t AirLowering::emit_root_load(uint32_t air_t, uint32_t res_t, uint32_t ro
     // 16-byte-aligned vec4 dynamic/constant loads emit a single OpLoad<uvec4> -> one 128-bit `ldc.u.4` in IR3,
     // while sub-vec4/unaligned loads fall back cleanly to PSB `ldg`.
     if (read_only && !ubo_roots.empty() && off / 4 + words <= kUboWords - kUboAlign / 4 &&
-        (dyn == 0 || ubo_vec4_layout)) {
+        (dyn == 0 || ubo_vec4_layout || ubo_exact)) {
         if (auto it = ubo_roots.find(root); it != ubo_roots.end()) {
-            if (ubo_vec4_layout) {
+            if (ubo_exact) {
+                // An index only where it is a multiple of 4 words that stays inside the block (dyn_vec4_reach).
+                const bool in_window = dyn_vec4_reach != UINT32_MAX && uint64_t{off} + dyn_vec4_reach + 16 <= uint64_t{kUboWords} * 4;
+                if (dyn == 0 || in_window) {
+                    const uint32_t raw = emit_exact_ubo_load(it->second.var, words, off, dyn);
+                    const uint32_t raw_t = words == 1 ? t_u32 : spv.type_vector(t_u32, words);
+                    ++ubo_loads;
+                    if (raw_t == res_t) return raw;
+                    const uint32_t out = spv.alloc_id();
+                    spv.emit_op(124 /* OpBitcast */, {res_t, out, raw});
+                    return out;
+                }
+            } else if (ubo_vec4_layout) {
                 // In selective-UBO mode (uvec4[kUboWords / 4], 16-byte stride):
                 // - Dynamic loads (`dyn != 0`): only when `dyn` is a provable multiple of 4 words whose largest value
                 //   is known (`dyn_vec4_reach`: indices into arrays of known length, none on the pointer itself) and

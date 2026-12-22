@@ -14,6 +14,7 @@ import android.widget.Toast
 class SteamPage(private val activity: Activity, private val ui: UiKit, /** Opens the window the account is signed in to. */ private val signIn: () -> Unit) {
     fun summary(): String = when {
         !SteamHost.signedIn(activity) -> str(R.string.signed_out)
+        SteamRuntime.newer(activity) != null -> str(R.string.update_available)
         SteamHost.alive(activity) -> SteamHost.describe(activity)
         else -> SteamHost.persona(activity).label
     }
@@ -32,6 +33,13 @@ class SteamPage(private val activity: Activity, private val ui: UiKit, /** Opens
             SteamHost.setPersonaState(activity, personas[i].state)
         }.first
         col.addView(ui.rows(status, region()), ui.panelLp())
+
+        col.addView(ui.section(str(R.string.game_updates)))
+        val updates = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(updates, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        updatesBox = updates
+        updatesShown = ""
+        fillUpdates()
 
         col.addView(ui.section(str(R.string.store_2)))
         // The same choice as the line under the stores' lists (user, 2026-12-15).
@@ -63,13 +71,29 @@ class SteamPage(private val activity: Activity, private val ui: UiKit, /** Opens
         }.first
     }
 
+    private var updatesBox: LinearLayout? = null
+    private var updatesShown = ""
+
+    /** Whether a game is looked at before it starts, and what is known of all of them now. */
+    private fun fillUpdates() {
+        val box = updatesBox ?: return
+        val value = SteamUpdates.state(activity)
+        if (value == updatesShown && box.childCount > 0) return
+        updatesShown = value
+        box.removeAllViews()
+        box.addView(ui.rows(
+            ui.toggle(str(R.string.look_before_a_game_starts), str(R.string.look_before_a_game_starts_note), SteamUpdates.asksBeforeStart(activity)) { SteamUpdates.setAsksBeforeStart(activity, it) }.first,
+            ui.action(str(R.string.check_the_games_now), value, onClick = if (!SteamHost.signedIn(activity) || SteamUpdates.checking) null else ({ SteamUpdates.check(activity); fillUpdates() })),
+        ), ui.panelLp())
+    }
+
     private var shown = ""
 
     /** The card of Steam for games follows its state (a download, the host signing in) while it is on the screen. */
     private fun follow(box: LinearLayout) {
         shown = ""
         val hand = Handler(Looper.getMainLooper())
-        val tick = object : Runnable { override fun run() { fillSteam(box); hand.postDelayed(this, 1000L) } }
+        val tick = object : Runnable { override fun run() { fillSteam(box); fillUpdates(); hand.postDelayed(this, 1000L) } }
         val changed: () -> Unit = { activity.runOnUiThread { if (box.isAttachedToWindow) fillSteam(box) } }
         box.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
@@ -88,7 +112,7 @@ class SteamPage(private val activity: Activity, private val ui: UiKit, /** Opens
 
     private fun fillSteam(box: LinearLayout) {
         val installed = SteamRuntime.installedVersion(activity)
-        val newer = SteamRuntime.available?.version?.takeIf { installed != null && it != installed }
+        val newer = SteamRuntime.newer(activity)?.version
         val busy = SteamRuntime.busy
         val signedIn = SteamHost.signedIn(activity)
         val alive = installed != null && SteamHost.alive(activity)

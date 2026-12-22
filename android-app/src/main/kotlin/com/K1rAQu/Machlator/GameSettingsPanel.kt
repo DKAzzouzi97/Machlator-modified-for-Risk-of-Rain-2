@@ -176,7 +176,8 @@ controls: () -> ControlProfiles,
     }
 
     // The rail of sections at the screen's edge where the thumb is: the close button above them, the way out of the
-    // game at the bottom (user, 2026-12-10: it asks first). It scrolls when a short screen cannot hold it all.
+    // game at the bottom (user, 2026-12-10: it asks first), always in sight. The sections keep their size and scroll on a
+    // short screen (user, 2026-12-22); the lower edge fades where there are more of them.
     private val closeButton = ui.iconButton(Icon.CLOSE, Ui.MUTED, filled = false) { hide() }
     private val railNav = ui.rail(sections.map { railIcon(it) to OverlayModel.railTitle(it, facts) },
         top = closeButton) { i -> showSection(sections[i]) }
@@ -221,26 +222,28 @@ controls: () -> ControlProfiles,
         exitLabel.typeface = if (armed) Ui.MEDIUM else Ui.REGULAR
         exitCell.background = if (armed) RoundDrawable(Ui.DANGER, 0, 0f, dp(18).toFloat()) else null
     }
-    private val rail = ScrollView(activity).apply {
-        isVerticalScrollBarEnabled = false
-        isFillViewport = true
+    private val rail = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
         setBackgroundColor(Ui.BG_DEEP)
-        addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ui.BG_DEEP)
-            addView(railNav.first.apply { setPadding(dp(4), dp(6), dp(4), dp(6)) })
-            addView(View(activity), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(exitCell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10); leftMargin = dp(8); rightMargin = dp(8) })
-        })
+        railNav.setBackgroundColor(Ui.BG_DEEP)
+        railNav.setPadding(dp(4), dp(6), dp(4), dp(6))
+        val sectionsAt = ScrollView(activity)
+        sectionsAt.isVerticalScrollBarEnabled = false
+        sectionsAt.isVerticalFadingEdgeEnabled = true
+        sectionsAt.setFadingEdgeLength(dp(28))
+        sectionsAt.addView(railNav)
+        addView(sectionsAt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(exitCell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10); leftMargin = dp(8); rightMargin = dp(8) })
     }
 
     private fun railIcon(s: OverlaySection): Icon = when (s) {
-        OverlaySection.GAME -> Icon.GAUGE
+        OverlaySection.GAME -> Icon.PLAY
+        OverlaySection.HUD -> Icon.GAUGE
         OverlaySection.PICTURE -> Icon.DISPLAY
         OverlaySection.PERFORMANCE -> Icon.CHIP
         OverlaySection.CONTROLS -> Icon.GAMEPAD
-        OverlaySection.GAME_GRAPHICS -> Icon.SETTINGS
+        OverlaySection.GAME_GRAPHICS -> Icon.PAINT
         OverlaySection.DEBUG -> Icon.BUG
     }
 
@@ -411,7 +414,8 @@ controls: () -> ControlProfiles,
     private fun buildPage() {
         DropDown.close()  // the row it belongs to goes
         val s = state.current(sections)
-        railNav.second(sections.indexOf(s))
+        railNav.mark(sections.indexOf(s))
+        railNav.post { railNav.reveal(sections.indexOf(s)) }
         OverlayPages.build(host, s, page, pageWidthPx)
         tick()
     }

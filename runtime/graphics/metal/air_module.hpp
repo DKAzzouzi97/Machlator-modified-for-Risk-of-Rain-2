@@ -276,6 +276,10 @@ void promote_const_buffer_allocas(AirModule& mod, const std::string& fn_name);
 // Gives a type-punned scratch alloca the type its accesses use.
 void retype_scratch_allocas(AirModule& mod);
 
+// A constant array LLVM keeps in pieces, `<{ [155 x i8], [101 x i8] }>` with a tail of zeros, becomes the one array the
+// code indexes.
+void join_split_arrays(AirModule& mod);
+
 // Moves the entry block's uniform constant-load chains to its top (sets mod.entry_uniform_prefix).
 void hoist_uniform_constant_loads(AirModule& mod, const std::string& fn_name);
 
@@ -290,6 +294,7 @@ void split_resource_array_params(AirModule& m);
 // air.sample_depth_2d / air.gather_depth_2d / air.read_depth_2d (and _array) become the calls of the colour texture functions: the same
 // arguments but the i32 before the coordinate, the depth in the red channel.
 // air.simd_broadcast.* is air.simd_shuffle.* (every thread names the same lane).
+// The texel reads of Metal 4's compiler (air.get_read_sampler and an offset among their arguments) become those from before it.
 void canonical_calls(AirModule& m);
 
 // Ray generation kernels: merges the linked functions into the kernel's module and inlines them; air.intersect

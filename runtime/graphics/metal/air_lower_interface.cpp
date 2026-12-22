@@ -491,8 +491,7 @@ void AirLowering::declare_stage_interface() {
         for (const auto& om : mod.output_meta) {
             if (om.semantic == "air.vertex_output") out_names.push_back(om.user_name);
         }
-        std::vector<bool> out_clashed;
-        const std::vector<uint32_t> out_locs = assign_varying_locations(out_names, &out_clashed);
+        const std::vector<uint32_t> out_locs = assign_varying_locations(out_names);
         size_t out_name_idx = 0;
         clip_emul = clip_distance_emulated();
         if (clip_emul) {
@@ -554,27 +553,24 @@ void AirLowering::declare_stage_interface() {
                 vs_out_kind[om.field_idx] = VsOut::PointSize;
                 continue;
             }
+            if (om.semantic == "air.no_output") continue;  // switched off by a function constant
             if (om.semantic != "air.vertex_output") {
                 MLR_LOGW("AIR2SPV", "%s: vertex output field %u semantic '%s' not supported: dropped", fn.name.c_str(),
                          om.field_idx, om.semantic.empty() ? "?" : om.semantic.c_str());
                 continue;
             }
             const uint32_t loc = out_locs[out_name_idx];
-            const bool out_clash = out_clashed[out_name_idx];
             ++out_name_idx;
             if (loc == UINT32_MAX) {
                 MLR_LOGW("AIR2SPV", "%s: vertex output user(%s): no Location left, dropped", fn.name.c_str(),
                          om.user_name.c_str());
                 continue;
             }
-            if (out_clash) {
-                MLR_LOGW("AIR2SPV", "%s: vertex output user(%s): its Location is taken, using %u (fragment side may differ)",
-                         fn.name.c_str(), om.user_name.c_str(), loc);
-            }
             const bool is_int = varying_is_int(om.type_name);
             uint32_t loc_var = spv.add_variable(spv.type_pointer(kSpvStorageOutput, is_int ? t_v4u32 : t_v4f32),
                                                 kSpvStorageOutput);
             spv.add_decorate(loc_var, kSpvDecLocation, {loc});
+            name_varying(loc_var, om.user_name, loc);
             iface_vars.push_back(loc_var);
             out_targets[om.field_idx] = loc_var;
             vs_out_kind[om.field_idx] = is_int ? VsOut::UInt : VsOut::Float;
@@ -673,6 +669,7 @@ void AirLowering::declare_stage_interface() {
                 frag_out_kind[om.field_idx] = FragOut::SampleMask;
                 continue;
             }
+            if (om.semantic == "air.no_output") continue;  // switched off by a function constant
             if (om.semantic != "air.render_target") {
                 // [[stencil]] needs SPV_EXT_shader_stencil_export (not wired up): the value is dropped, loudly.
                 MLR_LOGW("AIR2SPV", "Fragment output field %u semantic '%s' not supported: dropped",
@@ -692,10 +689,12 @@ void AirLowering::declare_stage_interface() {
             bool dual_src = false;
             if (loc >= 8 || rt_index > 1 || (rt_index == 1 && loc != 0) || (used_rt_locs & used_bit)) {
                 MLR_LOGW("AIR2SPV",
-                         "Fragment output field %u: render_target %u index %u invalid or duplicate, using field index",
+                         "Fragment output field %u: render_target %u index %u invalid or duplicate, using a free one",
                          om.field_idx, loc, rt_index);
                 loc = om.field_idx;
-                used_rt_locs |= 1u << (loc & 7);
+                for (uint32_t free = 0; free < 8 && (loc >= 8 || (used_rt_locs & (1u << loc))); ++free) loc = free;
+                if (loc >= 8 || (used_rt_locs & (1u << loc))) continue;  // eight targets already have their output
+                used_rt_locs |= 1u << loc;
             } else {
                 used_rt_locs |= used_bit;
                 dual_src = rt_index == 1;
@@ -716,23 +715,17 @@ void AirLowering::declare_stage_interface() {
         for (const auto& pm : mod.param_meta) {
             if (pm.semantic == "air.fragment_input") in_names.push_back(pm.user_name);
         }
-        std::vector<bool> in_clashed;
-        const std::vector<uint32_t> in_locs = assign_varying_locations(in_names, &in_clashed);
+        const std::vector<uint32_t> in_locs = assign_varying_locations(in_names);
         size_t in_name_idx = 0;
         collect_pull_interpolants();
         for (const auto& pm : mod.param_meta) {
             if (pm.semantic == "air.fragment_input") {
                 const uint32_t loc = in_locs[in_name_idx];
-                const bool in_clash = in_clashed[in_name_idx];
                 ++in_name_idx;
                 if (loc == UINT32_MAX) {
                     MLR_LOGW("AIR2SPV", "%s: fragment input user(%s): no Location left, reads 0", fn.name.c_str(),
                              pm.user_name.c_str());
                     continue;  // param falls back to 0 below
-                }
-                if (in_clash) {
-                    MLR_LOGW("AIR2SPV", "%s: fragment input user(%s): its Location is taken, using %u (vertex side may differ)",
-                             fn.name.c_str(), pm.user_name.c_str(), loc);
                 }
                 // An interpolant<T, P> parameter is read only through air.interpolate_* calls (call_interpolate):
                 // a float input, no-perspective when every call reading it is.
@@ -742,6 +735,7 @@ void AirLowering::declare_stage_interface() {
                 uint32_t iv = spv.add_variable(spv.type_pointer(kSpvStorageInput, is_int ? t_v4u32 : t_v4f32),
                                                kSpvStorageInput);
                 spv.add_decorate(iv, kSpvDecLocation, {loc});
+                name_varying(iv, pm.user_name, loc);
                 if (is_pull) {
                     if (pull->second == 2) spv.add_decorate(iv, 13 /* NoPerspective */);
                 } else if (is_int || pm.interp_flat) {
@@ -1017,9 +1011,11 @@ void AirLowering::declare_ubo_blocks() {
         }
         const uint32_t slot = static_cast<uint32_t>(pm->location_idx);
         if ((ubo_dyn_slot_mask & (1u << slot)) == 0) continue;
+        if (ubo_cbuffers_exact() && pm->arg_align < kUboExactAlign) continue;  // its address may be any multiple of 4
         if (ubo_slot_var[slot] != 0) continue;
         if (ubo_block_ptr_t == 0) {
-            if (ubo_cbuffers_dyn_only()) {
+            ubo_exact = ubo_cbuffers_exact();
+            if (ubo_cbuffers_dyn_only() || ubo_exact) {
                 // uvec4[kUboWords / 4] with ArrayStride 16: a single OpLoad<uvec4> lowers to one 128-bit ldc.u.4 on
                 // Adreno/Turnip (whereas scalar uint[] + 4 scalar loads generated 4 ldc.u.4 + 12 sel.b32 per vec4!).
                 const uint32_t arr = spv.type_array(t_v4u32, spv.const_u32(kUboWords / 4));
@@ -1031,7 +1027,7 @@ void AirLowering::declare_ubo_blocks() {
                 ubo_block_ptr_t = spv.type_pointer(2 /* Uniform */, blk);
                 t_ptr_ubo_v4u32 = spv.type_pointer(2 /* Uniform */, t_v4u32);
                 t_ptr_ubo_u32 = spv.type_pointer(2 /* Uniform */, t_u32);
-                ubo_vec4_layout = true;
+                ubo_vec4_layout = !ubo_exact;
             } else {
                 const uint32_t arr = spv.type_array(t_u32, spv.const_u32(kUboWords));
                 spv.add_decorate(arr, 6 /* ArrayStride */, {4});
@@ -1054,6 +1050,7 @@ void AirLowering::declare_ubo_blocks() {
 
 AirLowering::UboRoot AirLowering::make_ubo_root(uint32_t slot, uint32_t bda_u64) {
     if (slot >= kPcInlineBufs || ubo_slot_var[slot] == 0) return {};
+    if (ubo_exact) return {ubo_slot_var[slot], 0};
     // delta = (u32(address) & (kUboAlign - 1)) >> 2: the runtime binds the block at the address rounded down.
     const uint32_t lo = spv.alloc_id();
     spv.emit_op(113 /* OpUConvert */, {t_u32, lo, bda_u64});

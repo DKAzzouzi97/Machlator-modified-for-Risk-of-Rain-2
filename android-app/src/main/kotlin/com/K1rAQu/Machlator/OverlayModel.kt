@@ -9,10 +9,10 @@ import kotlin.math.abs
 // compiles them from tools/launcher_strings.py).
 
 /**
- * The destinations of the overlay's rail, in the order they are shown. (The HUD had a section of its own up to 0.2.x;
- * since 2026-12-10 it stands on the first page, which held only copies of other pages' settings before.)
+ * The destinations of the overlay's rail, in the order they are shown. The HUD has a section of its own again since
+ * 2026-12-22 (owner: it has very many settings); from 2026-12-10 to then it stood on the first page.
  */
-enum class OverlaySection { GAME, PICTURE, PERFORMANCE, CONTROLS, GAME_GRAPHICS, DEBUG }
+enum class OverlaySection { GAME, HUD, PICTURE, PERFORMANCE, CONTROLS, GAME_GRAPHICS, DEBUG }
 
 /** The frame generation select's choices (user, 2026-12-10). */
 enum class FrameGenChoice { OFF, LSFG, FSR }
@@ -106,6 +106,7 @@ class OverlayItem(
 object OverlayModel {
 
     private val G = OverlaySection.GAME
+    private val H = OverlaySection.HUD
     private val P = OverlaySection.PICTURE
     private val F = OverlaySection.PERFORMANCE
     private val C = OverlaySection.CONTROLS
@@ -119,12 +120,13 @@ object OverlayModel {
      * of the run (render size, driver, memory) are in Debug → "This run" only.
      */
     val ITEMS: List<OverlayItem> = listOf(
-        // The game: the HUD over it and how this panel behaves.
-        OverlayItem("hud_mode", G),
-        OverlayItem("hud_place", G),
-        // The video recorder (user, 2026-12-19): the frames as they are shown, generated ones included.
+        // The game: the video recorder (user, 2026-12-19: the frames as they are shown, generated ones included) and how
+        // this panel behaves.
         OverlayItem("record", G, shown = { !it.warmupRun }),
         OverlayItem("panel", G),
+        // The HUD over the game: what it says, then how it looks and where it stands.
+        OverlayItem("hud_mode", H),
+        OverlayItem("hud_place", H),
         // The picture. The upscaler: the implementation of the game's MetalFX upscaler once the game has run it, until
         // then the present-time FSR 1 / SGSR 1 (user, 2026-12-10 and 2026-12-14).
         OverlayItem("upscaler", P),
@@ -205,6 +207,7 @@ object OverlayModel {
 
     fun title(s: OverlaySection, f: OverlayFacts = OverlayFacts()): String = when (s) {
         OverlaySection.GAME -> str(R.string.game_2)
+        OverlaySection.HUD -> "HUD"
         OverlaySection.PICTURE -> str(R.string.picture_2)
         OverlaySection.PERFORMANCE -> str(R.string.performance)
         OverlaySection.CONTROLS -> str(R.string.controls)

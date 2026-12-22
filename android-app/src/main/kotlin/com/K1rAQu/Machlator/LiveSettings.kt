@@ -108,21 +108,12 @@ class LiveSettings {
     var gyroSens = 100
     var gyroInvertX = false
     var gyroInvertY = false
-    /** HUD rows over the game: HUD_OFF .. HUD_FULL_LOG. The FPS line by default since 0.1.246 (was FULL + LOG). */
-    var hudMode = HUD_FPS
-    /** Where the HUD's card stands (HudPlace: shares of the free room), its opacity and its size, percent. */
-    var hudX = 0
-    var hudY = 0
-    var hudOpacity = 90
-    var hudScale = 100
-    /** The dark card behind the figures. */
-    var hudBackground = true
-    /** A finger does not move the card, touches go through it to the game. */
-    var hudLocked = false
-    /** All of it together, as the card takes it. */
-    fun hud() = HudLook(hudMode, hudX, hudY, hudOpacity, hudScale, hudBackground, hudLocked, hudPipelines)
-    /** The pipeline rows in the detailed HUD (the overlay's Debug page; off: the detailed HUD has none). */
-    var hudPipelines = false
+    /** The HUD over the game: not this game's, one for all of them ([save] keeps it in its own file). */
+    var hud = HudSettings()
+        private set
+    /** What this game's HUD can say. */
+    fun hudOffered(): List<HudItem> = HudItem.offered(GameLibrary.current?.isNet == true, MtlfxUpscaler.isLite(upscalerInUse()))
+    fun hudLook(): HudLook = hud.look(hudOffered())
     /**
      * Frame generation (LSFG, needs the player's Lossless.dll): 0 = off, 2 = x2, 3 = x3; LSFG's flow scale in percent;
      * the mode (true = LSFG's performance chain, false = its quality chain).
@@ -263,32 +254,11 @@ class LiveSettings {
     /** The values as this object last read or wrote them: what differs from them now was changed here ([save]). */
     private var known = Properties()
 
-    /**
-     * Writes what was changed through this object. The launcher and the game each hold the settings for as long as
-     * their screen lives: a value the other one changed meanwhile is in the file only, and it stays (until 0.3.8 a save
-     * wrote everything, and the older of the two put its stale values back).
-     */
+    /** Writes what was changed through this object: the launcher and the game each hold the settings for as long as their screen lives. */
     fun save(ctx: Context) {
+        hud.save(ctx.filesDir)
         val mine = toProperties()
-        val p = Properties()
-        val target = file(ctx)
-        if (target.exists()) runCatching { target.inputStream().use { p.load(it) } }
-        for (key in mine.stringPropertyNames() + known.stringPropertyNames()) {
-            val now = mine.getProperty(key)
-            if (now == known.getProperty(key) && p.getProperty(key) != null) continue
-            if (now == null) p.remove(key) else if (now != known.getProperty(key) || p.getProperty(key) == null) p.setProperty(key, now)
-        }
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        try {
-            java.io.FileOutputStream(tmp).use { p.store(it, "Machlator live settings"); it.fd.sync() }
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
-            known = mine
-        } catch (_: Exception) {
-            tmp.delete()
-        }
+        if (SettingsFile.merge(file(ctx), mine, known)) known = mine
     }
 
     private fun toProperties(): Properties {
@@ -323,14 +293,6 @@ class LiveSettings {
         p.setProperty(K_GYRO_SENS, gyroSens.toString())
         p.setProperty(K_GYRO_INVERT_X, gyroInvertX.toString())
         p.setProperty(K_GYRO_INVERT_Y, gyroInvertY.toString())
-        p.setProperty(K_HUD_MODE, hudMode.toString())
-        p.setProperty(K_HUD_X, hudX.toString())
-        p.setProperty(K_HUD_Y, hudY.toString())
-        p.setProperty(K_HUD_BACKGROUND, hudBackground.toString())
-        p.setProperty(K_HUD_LOCKED, hudLocked.toString())
-        p.setProperty(K_HUD_OPACITY, hudOpacity.toString())
-        p.setProperty(K_HUD_SCALE, hudScale.toString())
-        p.setProperty(K_HUD_PIPELINES, hudPipelines.toString())
         p.setProperty(K_LSFG_MULT, lsfgMultiplier.toString())
         p.setProperty(K_SPATIAL, spatialUpscaler.toString())
         p.setProperty(K_SPATIAL_SHARP, spatialSharpness.toString())
@@ -366,14 +328,7 @@ class LiveSettings {
     }
 
     companion object {
-        const val HUD_OFF = 0
-        const val HUD_FPS = 1
-        const val HUD_FULL = 2
-        const val HUD_FULL_LOG = 3
         // Label lists are getters: they follow the interface language (L10n).
-        // HUD_FULL_LOG (the last log lines over the game) is no longer offered to the player (removed at the player's wish);
-        // the shader warm-up run still shows them (GameActivity.hudMode).
-        val HUD_LABELS get() = listOf(str(R.string.off_2), str(R.string.compact), str(R.string.detailed))
         const val PAD_SCALE_MIN = 60
         const val PAD_SCALE_MAX = 140
         val HAPTIC_LABELS get() = listOf(str(R.string.off_2), str(R.string.light), str(R.string.strong))
@@ -509,15 +464,6 @@ class LiveSettings {
         private const val K_GYRO_SENS = "gyro_sens"
         private const val K_GYRO_INVERT_X = "gyro_invert_x"
         private const val K_GYRO_INVERT_Y = "gyro_invert_y"
-        private const val K_HUD_MODE = "hud_mode"
-        private const val K_HUD_POS = "hud_pos"  // up to 0.5.55: one of six places
-        private const val K_HUD_X = "hud_x"
-        private const val K_HUD_Y = "hud_y"
-        private const val K_HUD_BACKGROUND = "hud_background"
-        private const val K_HUD_LOCKED = "hud_locked"
-        private const val K_HUD_OPACITY = "hud_opacity"
-        private const val K_HUD_SCALE = "hud_scale"
-        private const val K_HUD_PIPELINES = "hud_pipelines"
         private const val K_LSFG_MULT = "lsfg_multiplier"
         private const val K_SPATIAL = "spatial_upscaler"
         private const val K_SPATIAL_SHARP = "spatial_sharpness"
@@ -637,14 +583,7 @@ class LiveSettings {
          */
         fun load(ctx: Context): LiveSettings {
             val s = LiveSettings()
-            val p = Properties()
-            val f = file(ctx)
-            if (f.exists()) {
-                try {
-                    f.inputStream().use { p.load(it) }
-                } catch (_: Exception) {
-                }
-            }
+            val p = SettingsFile.read(file(ctx))
             val old = ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE)
             fun int(key: String, fallback: Int): Int = p.getProperty(key)?.trim()?.toIntOrNull() ?: fallback
             fun bool(key: String, fallback: Boolean): Boolean =
@@ -680,22 +619,7 @@ class LiveSettings {
             s.gameRamMb = int(K_GAME_RAM_MB,
                 if (GameProfiles.inheritsGlobalMemorySetting(GameLibrary.current?.profileId)) old.getInt(LogStorage.KEY_GAME_RAM_MB, 0) else 0)
                 .coerceAtLeast(0)
-            // Without a saved mode: the old HUD log switch of builds up to 0.1.97 if the launcher still has it,
-            // otherwise the FPS line.
-            val hudFallback = when {
-                !old.contains(LogStorage.KEY_HUD_LOG) -> HUD_FPS
-                old.getBoolean(LogStorage.KEY_HUD_LOG, true) -> HUD_FULL
-                else -> HUD_FULL
-            }
-            s.hudMode = int(K_HUD_MODE, hudFallback).coerceIn(HUD_OFF, HUD_FULL)
-            val corner = HudPlace.ofCorner(int(K_HUD_POS, 0))
-            s.hudX = int(K_HUD_X, corner.first).coerceIn(0, HudPlace.FULL)
-            s.hudY = int(K_HUD_Y, corner.second).coerceIn(0, HudPlace.FULL)
-            s.hudBackground = bool(K_HUD_BACKGROUND, true)
-            s.hudLocked = bool(K_HUD_LOCKED, false)
-            s.hudOpacity = int(K_HUD_OPACITY, 90).coerceIn(20, 100)
-            s.hudScale = int(K_HUD_SCALE, 100).coerceIn(HudPlace.SCALE_MIN, HudPlace.SCALE_MAX)
-            s.hudPipelines = bool(K_HUD_PIPELINES, false)
+            s.hud = HudSettings.load(ctx.filesDir)
             s.spatialUpscaler = int(K_SPATIAL, SPATIAL_OFF).coerceIn(SPATIAL_OFF, SPATIAL_SGSR1)
             s.spatialSharpness = (int(K_SPATIAL_SHARP, 80).coerceIn(0, 100) / 5) * 5
             s.padScale = int(K_PAD_SCALE, 100).coerceIn(PAD_SCALE_MIN, PAD_SCALE_MAX)

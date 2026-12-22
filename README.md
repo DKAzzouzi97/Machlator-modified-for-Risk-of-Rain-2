@@ -106,7 +106,8 @@ Other arm64 Mac games may or may not start: there is no general compatibility ye
 
 - Android 12 or newer (API 31+), 64-bit ARM (arm64-v8a). No root needed.
 - A Snapdragon SoC with an **Adreno 7xx or 8xx** GPU and Vulkan 1.3. Adreno 825 (Snapdragon 8s Gen 4) is the only
-  tested GPU. Mali, Xclipse and PowerVR have not been tried and are not expected to work.
+  tested GPU. **Mali** has basic, experimental support: Resident Evil Village reaches its scenes on a Mali-G68 with a
+  PanVK driver, slowly, and stops there on the phone's own driver. Xclipse and PowerVR have not been tried.
 - RAM: 12 GB is the only tested size. 8 GB phones may run lighter games; big games can be closed by the system for
   lack of memory. What to turn on for that: [Phones with 8 or 12 GB of RAM](#phones-with-8-or-12-gb-of-ram).
 - Free storage for the games, plus room for the shader cache (several GB for large games). The games can be on a USB

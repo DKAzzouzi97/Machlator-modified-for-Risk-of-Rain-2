@@ -21,6 +21,7 @@ object GameGraphics {
     /** The game profiles that have groups here (GameProfiles.hasGraphicsGroups). */
     const val PROFILE_CP2077 = GameProfiles.CP2077
     const val PROFILE_PALWORLD = GameProfiles.PALWORLD
+    const val PROFILE_POE2 = GameProfiles.POE2
     private const val FT = "Developer/FeatureToggles"
     private const val SH = "Rendering/Shadows"
 
@@ -38,7 +39,8 @@ object GameGraphics {
         fun matches(saved: String): Boolean = saved == key || saved == L10n.textIn(L10n.RU, labelId)
     }
 
-    class Group(val id: String, private val titleId: Int, val levels: List<Level>, val profile: String = PROFILE_CP2077) {
+    /** [atStart]: the game's profile applies it before the program runs ([startVars]), so a change needs a new start. */
+    class Group(val id: String, private val titleId: Int, val levels: List<Level>, val profile: String = PROFILE_CP2077, val atStart: Boolean = false) {
         val title: String get() = str(titleId)
         val ultra: Int get() = levels.lastIndex
         /** Every variable some level of the group touches. */
@@ -123,7 +125,7 @@ object GameGraphics {
             Level("OFF", R.string.gfx_level_off, R.string.gfx_hint_no_hair_decals_or_weather_about, off("Hair", "DynamicDecals", "RainMap", "Weather", "RuntimeTangentUpdate")),
             ULTRA,
         )),
-    ) + palworldGroups()
+    ) + palworldGroups() + poe2Groups()
 
     /** The groups of one game: only they are shown and applied while it runs. */
     fun groupsFor(profileId: String): List<Group> = groups.filter { it.profile == profileId }
@@ -174,6 +176,34 @@ object GameGraphics {
         ), profile = PROFILE_PALWORLD),
     )
 
+    // ---- Path of Exile 2 (owner, 2026-12-22: "no way to switch the shadows off") ----------------------------------------
+    // Its own menu ends at shadows "Low", and a phone still draws 24 million indices a frame, three quarters of them in
+    // four plants that are drawn three times: before the picture for its depth, into the shadow map, into the picture.
+    // These are not variables of the game: the runtime leaves the draws out (runtime/graphics/metal/
+    // metal_runtime_scene_detail.hpp; group "scene", "shadows" 0 - 4 and "plants" 1 - 4 quarters), so they apply at once.
+    private fun scene(name: String, value: Int) = listOf(Op("scene", name, FLOAT, 0, value.toFloat()))
+
+    private fun poe2Groups(): List<Group> = listOf(
+        Group("poe2_shadows", R.string.gfx_group_shadows, listOf(
+            Level("OFF", R.string.gfx_level_off, R.string.gfx_hint_nothing_casts_a_shadow, scene("shadows", 0)),
+            Level("MOVING", R.string.gfx_level_moving, R.string.gfx_hint_only_heroes_and_monsters, scene("shadows", 1)),
+            Level("NO PLANTS", R.string.gfx_level_no_plants, R.string.gfx_hint_grass_bushes_and_trees_cast, scene("shadows", 2)),
+            Level("THIN PLANTS", R.string.gfx_level_thin_plants, R.string.gfx_hint_plants_cast_a_thinner_shadow, scene("shadows", 3)),
+            Level("GAME", R.string.gfx_level_game, R.string.gfx_hint_as_the_game_set_it, emptyList()),
+        ), profile = PROFILE_POE2),
+        Group("poe2_plants", R.string.gfx_group_plants, listOf(
+            Level("25 %", R.string.gfx_level_t_25_percent, R.string.gfx_hint_a_quarter_of_the_leaves, scene("plants", 1)),
+            Level("50 %", R.string.gfx_level_t_50_percent, R.string.gfx_hint_half_of_the_leaves, scene("plants", 2)),
+            Level("75 %", R.string.gfx_level_t_75_percent, R.string.gfx_hint_three_quarters_of_the_leaves, scene("plants", 3)),
+            Level("GAME", R.string.gfx_level_game, R.string.gfx_hint_as_the_game_set_it, emptyList()),
+        ), profile = PROFILE_POE2),
+        // runtime/profiles/pathofexile/poe_weather_find.hpp
+        Group("poe2_weather", R.string.gfx_group_weather, listOf(
+            Level("OFF", R.string.gfx_level_off, R.string.gfx_hint_no_weather_around_the_hero, listOf(Op("start", "weather", BOOL, 0, 0f))),
+            Level("GAME", R.string.gfx_level_game, R.string.gfx_hint_weather_as_the_game_set_it, emptyList()),
+        ), profile = PROFILE_POE2, atStart = true),
+    )
+
     // ---- population: a slider instead of an on / off group --------------------------------------------------
 
     /**
@@ -203,6 +233,7 @@ object GameGraphics {
      * (0 = everything applied); -1 while the game has not created its config system yet.
      */
     fun apply(group: Group, level: Int): Int {
+        if (group.atStart) return 0
         if (!MachlatorJni.nativeGameVarsReady()) return -1
         val lv = group.levels[level.coerceIn(0, group.ultra)]
         val wanted = lv.ops.associateBy { it.group + "/" + it.name }
@@ -214,6 +245,10 @@ object GameGraphics {
         }
         return missing
     }
+
+    /** The saved levels of the groups that apply at the start, "name=value name=value" (RunnerConfig::start_vars). */
+    fun startVars(live: LiveSettings, profileId: String): String =
+        groupsFor(profileId).filter { it.atStart }.flatMap { it.levels[live.gfxLevel(it)].ops }.joinToString(" ") { "${it.name}=${it.value.toInt()}" }
 
     /**
      * Applies the saved level of every group of the running game ([profileId]). False while the game is not ready

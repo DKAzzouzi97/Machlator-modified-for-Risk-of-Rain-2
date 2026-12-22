@@ -4272,6 +4272,8 @@ void Compiler::compile(const FunctionDecl& f, ShaderStage stage) {
             q.meta.semantic = "air.buffer";
             q.meta.location_idx = static_cast<uint32_t>(slot);
             q.meta.type_name = type_str(mt.elem);
+            // As air.arg_type_align_size of Apple's compiler: what the buffer's address is a multiple of (ubo_cbuffers_exact).
+            q.meta.arg_align = p.type.name.rfind("packed_", 0) == 0 ? 4u : static_cast<uint32_t>(air_type_align(m_, air_t(mt.elem)));
             ps.sym.k = mt.k == MType::BufRef ? Sym::Buffer : Sym::BufPtr;
             ps.sym.t = mt.elem;
             ps.sym.as = mt.as;

@@ -94,6 +94,7 @@ void* queue_command_buffer(MlrMTLCommandQueue* queue, objc::SEL) {
         cb->xfer_n = 0;
         cb->upload_image = VK_NULL_HANDLE;
         cb->upload_n = 0;
+        if (cb->readback) cb->readback->clear();
         // Metal tracks hazards across command buffers of a queue (and encodeWaitForEvent orders them);
         // Vulkan submissions on one queue may overlap. Order everything earlier before this buffer.
         {

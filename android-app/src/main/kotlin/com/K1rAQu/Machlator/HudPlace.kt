@@ -4,7 +4,10 @@ import kotlin.math.abs
 
 /** How the HUD looks and where it stands ([HudPlace]); opacity and size in percent. */
 data class HudLook(
-    val mode: Int,
+    val on: Boolean = true,
+    val items: Set<HudItem> = HudItem.USUAL,
+    /** Everything in one line, instead of a row for each subject. */
+    val line: Boolean = true,
     val x: Int = 0,
     val y: Int = 0,
     val opacity: Int = 100,
@@ -14,6 +17,8 @@ data class HudLook(
     /** A finger does not move it: touches go through to the game. */
     val locked: Boolean = true,
     val pipelines: Boolean = false,
+    /** The shader warm-up run, which has no picture to cover: everything there is, and the last lines of the log. */
+    val log: Boolean = false,
 )
 
 /**
@@ -67,5 +72,28 @@ object HudPlace {
         if (top - gap - h >= margin) return x to top - gap - h
         val y = inside((top + bottom - h) / 2, h, screenH)
         return inside(if (right + gap + w <= screenW - margin) right + gap else left - gap - w, w, screenW) to y
+    }
+
+    /** Where the window goes, and where the card goes for as long as it is open. */
+    class Apart(val x: Int, val y: Int, val cardX: Int, val cardY: Int)
+
+    /**
+     * [beside] for a card [cw] x [ch] at ([left], [top]). Where the window would lie on the card, the card moves out from
+     * under it: across when both fit side by side, else up or down.
+     */
+    fun apart(left: Int, top: Int, cw: Int, ch: Int, w: Int, h: Int, screenW: Int, screenH: Int, margin: Int, gap: Int): Apart {
+        val (x, y) = beside(left, top, left + cw, top + ch, w, h, screenW, screenH, margin, gap)
+        if (x >= left + cw || x + w <= left || y >= top + ch || y + h <= top) return Apart(x, y, left, top)
+        if (cw + gap + w + 2 * margin <= screenW) {
+            val right = left + cw / 2 >= screenW / 2
+            val at = if (right) margin else screenW - margin - w
+            return Apart(at, y, if (right) maxOf(left, at + w + gap) else minOf(left, at - gap - cw), top)
+        }
+        if (ch + gap + h + 2 * margin <= screenH) {
+            val low = top + ch / 2 >= screenH / 2
+            val at = if (low) margin else screenH - margin - h
+            return Apart(x, at, left, if (low) maxOf(top, at + h + gap) else minOf(top, at - gap - ch))
+        }
+        return Apart(x, y, left, top)
     }
 }

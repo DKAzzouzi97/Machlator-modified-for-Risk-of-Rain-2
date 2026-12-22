@@ -540,6 +540,7 @@ void cb_submit_locked(MlrMTLCommandBuffer* cb, PendingPresent& pp, fg_present::F
             dump_recent_submits();
             dump_breadcrumbs();
             trail::dump();
+            name_barrier_kernels(g_finished_ok_seq.load(std::memory_order_acquire) + 1);
             if (sub_res == VK_ERROR_DEVICE_LOST && g_vk) {
                 g_gpu_device_lost.store(true, std::memory_order_relaxed);
                 if (g_perf_diag && g_vk->supports_executable_stats()) note_lost_pipelines(lost_pipelines());
@@ -563,6 +564,10 @@ void cb_submit_locked(MlrMTLCommandBuffer* cb, PendingPresent& pp, fg_present::F
                 } else {
                     MLR_LOGE(kTag, "GPU device lost: ending the run now (exit code 75). No shader was blamed, so the "
                              "next launch runs the same way and the same crash may come again.");
+                }
+                if (group_parts::on_mali()) {
+                    MLR_LOGW(kTag, "ARM Mali: another Vulkan driver may get past this. In the only logs so far (Mali-G68) a PanVK "
+                             "driver went on after the same fault that ended the game on the phone's own one");
                 }
                 // Without breadcrumbs nothing above names the faulting unit. Up to 0.2.22 the runtime left a marker
                 // file that made the next run forensic; since the 2026-12-08 clean-up that is the Debug switch only.

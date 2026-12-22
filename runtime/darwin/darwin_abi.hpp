@@ -261,8 +261,22 @@ struct DarwinPthreadOnce {
 // layouts. true = the guest handled it and the context was updated: return from the signal. Async-signal-safe.
 bool guest_fault_dispatch(int linux_sig, void* siginfo, void* ucontext);
 // The same for faults whose pc is in [start, end): code of a guest library that takes its own faults as answers (the
-// Java VM). Not for a library whose handler only reports crashes. Up to 4 ranges; before that code runs.
+// Java VM). Not for a library whose handler only reports crashes. Up to 64 ranges; before that code runs.
 void add_guest_fault_range(uintptr_t start, uintptr_t end);
+// For a program that finds writes to its memory by making pages read-only and taking the fault: a refused access
+// (SIGSEGV, SIGBUS) goes to its own handler first, whatever code made it (the C library's memcpy, the runtime's). When
+// the handler returns the access runs again, as on a Mac.
+void set_guest_takes_page_faults(bool on);
+// DISPATCH_SOURCE_TYPE_MEMORYPRESSURE fires (memory_pressure.hpp): for a program known to give back what it can then. Off,
+// such a source is kept and stays silent.
+void set_memory_pressure_events(bool on);
+// For a program that maps code itself: called before memory outside MAP_JIT becomes executable (mprotect, vm_protect),
+// with the memory still as it was. Faults in that code go to the program's handler too.
+void set_exec_memory_hook(void (*hook)(void* addr, size_t len));
+void before_memory_becomes_executable(void* addr, size_t len, int prot);
+// _exit from inside a handler that got a fault: the runtime's crash report first (the handler's own text knows nothing
+// of Android). Nothing when the calling thread is not in one.
+void report_fault_being_handled(const char* follow_up);
 
 int linux_errno_to_darwin(int linux_err);
 int darwin_errno_to_linux(int darwin_err);
@@ -348,5 +362,12 @@ void set_dlsym_fallback(DlsymOverrideFn fn);
 // fixed arrays, no allocation; `emit` gets one finished line at a time.
 void journal_open(const char* path);
 void write_file_io_report(void (*emit)(const char*), bool details);
+
+// What the game's threads together spent in open and read calls, for the report on a pause (performance diagnostics only).
+struct FileUse {
+    uint64_t opens = 0, open_ns = 0, reads = 0, read_ns = 0, read_bytes = 0;
+};
+void set_file_timing(bool on);
+FileUse file_use();
 
 }  // namespace machlator::darwin

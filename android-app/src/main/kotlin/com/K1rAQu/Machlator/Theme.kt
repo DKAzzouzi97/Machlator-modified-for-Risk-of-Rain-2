@@ -144,6 +144,7 @@ object LauncherTheme {
     private const val KEY_GAME_COLOR = "theme_game_color"
     private const val KEY_SMALL_COVERS = "small_covers"
     private const val KEY_ROTATION = "launcher_rotation"
+    private const val KEY_NAV_FIXED = "nav_fixed"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(LogStorage.PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -162,6 +163,10 @@ object LauncherTheme {
 
     fun smallCovers(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SMALL_COVERS, false)
     fun setSmallCovers(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean(KEY_SMALL_COVERS, v).apply()
+
+    /** The bar of destinations takes the whole edge of the screen instead of floating over the pages. */
+    fun navFixed(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_NAV_FIXED, false)
+    fun setNavFixed(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean(KEY_NAV_FIXED, v).apply()
 
     fun rotation(ctx: Context): Int = prefs(ctx).getInt(KEY_ROTATION, ROTATE_AUTO).coerceIn(ROTATE_AUTO, ROTATE_LANDSCAPE)
     fun setRotation(ctx: Context, v: Int) = prefs(ctx).edit().putInt(KEY_ROTATION, v).apply()

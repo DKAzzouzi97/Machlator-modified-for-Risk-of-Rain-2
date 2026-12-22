@@ -47,6 +47,7 @@ class PlayConfirm(
         if (GameClosing.holdsUp(activity, ui) { if (!activity.isFinishing && !activity.isDestroyed) show(e) }) return
         // The window is on screen once however often the round button was pressed.
         open?.get()?.let { d -> if (d.ownerActivity === activity && d.isShowing) return }
+        SteamUpdates.lookAt(activity, e)  // the answer is there by the time "Play" is pressed (MainActivity.steamAnswered)
         var started = false
         val body = ui.panel()
         val dialog = Dialog(activity)
@@ -113,10 +114,10 @@ class PlayConfirm(
             })
             window?.apply {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(460)), ViewGroup.LayoutParams.WRAP_CONTENT)
                 setGravity(Gravity.CENTER)
                 PadNav.watch(this, activity)
             }
+            WindowWidths.fit(activity, this, 460)
             setCanceledOnTouchOutside(true)  // outside and Back = Cancel
             show()
         }

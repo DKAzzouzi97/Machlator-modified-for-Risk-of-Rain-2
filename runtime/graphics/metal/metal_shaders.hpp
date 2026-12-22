@@ -172,6 +172,16 @@ void set_ubo_cbuffers(bool on);
 bool ubo_cbuffers();
 void set_ubo_cbuffers_dyn_only(bool on);
 bool ubo_cbuffers_dyn_only();
+// ARM Mali: the block is bound at the buffer's address itself, a multiple of kUboExactAlign (its descriptors allow 16), and is
+// an array of uvec4. So the shader adds nothing to its offsets: a float4 is one load, a constant offset is one the compiler
+// knows, and an index into an array of known length may be used. Only for a parameter whose type needs that alignment
+// (air.arg_type_align_size): Metal then promises it for the address; the others are read by address as before.
+// Mesa's compiler for a Mali-G720 on 72 shaders of Lies of P (2026-12-22, load/store cycles against reading by address): pixel
+// shaders -49 %, compute -53 %, vertex -42 %; with the address rounded down to kUboAlign and the rest added in the shader
+// (every word a load of its own) -7 / -7 / -4 %. Not measured on a phone. A cache variant of its own (_q32768).
+constexpr uint32_t kUboExactAlign = 16;
+void set_ubo_cbuffers_exact(bool on);
+bool ubo_cbuffers_exact();
 // Driver without shaderClipDistance (Mali): [[clip_distance]] is emulated with a varying at kClipEmulLocation and a
 // fragment demote (air_lower.hpp). Every vertex and fragment shader changes, so a cache variant of its own (_q32).
 // Must be set before the first shader is translated.
@@ -750,6 +760,7 @@ public:
     void add_entry_point(uint32_t exec_model, uint32_t fn_id, const char* name, const std::vector<uint32_t>& iface);
     void add_execution_mode(uint32_t fn_id, uint32_t mode, std::initializer_list<uint32_t> params = {});
     void add_decorate(uint32_t target, uint32_t decoration, std::initializer_list<uint32_t> params = {});
+    void add_name(uint32_t target, const char* name);  // OpName
     void add_member_decorate(uint32_t struct_type, uint32_t member, uint32_t decoration, std::initializer_list<uint32_t> params = {});
     // From here on every OpImageSample* / OpImageFetch / OpImageGather / OpImageDrefGather / OpImageRead with a 32-bit
     // result passes one component through two horizontal OpGroupNonUniformQuadSwap (an identity), so the driver keeps
@@ -838,6 +849,7 @@ private:
     std::vector<uint32_t> ext_imports_;
     std::vector<uint32_t> entry_points_;
     std::vector<uint32_t> exec_modes_;
+    std::vector<uint32_t> names_;
     std::vector<uint32_t> annotations_;
     std::vector<uint32_t> types_consts_;
     std::vector<uint32_t> functions_;

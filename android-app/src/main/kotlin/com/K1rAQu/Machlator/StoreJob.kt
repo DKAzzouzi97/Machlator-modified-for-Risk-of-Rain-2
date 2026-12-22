@@ -43,6 +43,8 @@ object StoreJob {
         /** While what the folder held before is looked at: files looked at, files to look at. */
         @Volatile var checkDone = 0L; internal set
         @Volatile var checkTotal = 0L; internal set
+        /** Files of the folder have been written to: an installed game in it is neither the old build nor the new one. */
+        @Volatile var touched = false; internal set
         // What the store prepared for this download; gone after a restart of the app, then asked for again.
         internal var plan: StoreDownload.Plan? = null
         internal var source: StoreDownload.Source? = null
@@ -100,7 +102,10 @@ object StoreJob {
         val list = ArrayList<Job>()
         fun add(store: String, id: String, name: String, dest: String, total: Long, done: Long) {
             if (id.isEmpty() || dest.isEmpty() || list.any { it.store == store && it.id == id }) return
-            list += Job(store, id, name, dest).also { it.total = total; it.done = done.coerceAtMost(total) }
+            list += Job(store, id, name, dest).also {
+                it.total = total; it.done = done.coerceAtMost(total)
+                it.touched = File(journalDir(ctx, store, id), TOUCHED).exists()
+            }
         }
         runCatching {
             val f = descriptor(ctx)
@@ -553,6 +558,13 @@ object StoreJob {
     private const val PLAN_LIST = "files.txt"
     private const val DEST_CREATED = "dest_created"
     private const val DEST_EXISTED = "dest_existed"
+    private const val TOUCHED = "touched"
+
+    /** The download that is changing the files of the installed game [appDir] and has not finished; null when they are whole. */
+    fun changing(ctx: Context, appDir: String): Job? {
+        load(ctx)
+        return jobs.firstOrNull { it.touched && StoreDownload.holdsInstalled(it.dest, listOf(appDir)) }
+    }
 
     private fun run(app: Context, job: Job, plan: StoreDownload.Plan, source: StoreDownload.Source) {
         markDest(app, job)
@@ -581,6 +593,10 @@ object StoreJob {
                     job.phase = ph
                     if (ph == StoreDownload.PHASE_ADOPT) { job.checkDone = d; job.checkTotal = t; onProgress?.invoke(); return@progress }
                     job.done = d; job.total = t
+                    if (ph == StoreDownload.PHASE_DOWNLOAD && !job.touched && d < t) {
+                        runCatching { File(journalDir(app, job.store, job.id), TOUCHED).writeText("1") }
+                        job.touched = true
+                    }
                     val now = System.nanoTime()
                     if (lastBytes < 0) lastBytes = d
                     if (now - lastTick >= 1_000_000_000L) {
@@ -620,6 +636,10 @@ object StoreJob {
                     // What a game started with Steam is told about its add-ons (GameActivity.setSteamEnv).
                     if (job.store == "steam") runCatching { SteamStore.noteInstalledAddOns(app, job.id, plan.addOnIds) }
                         .onFailure { log("download: the add-ons of ${job.id} were not kept: $it") }
+                    // Which version this is, for the look for updates; what only the version before had goes.
+                    if (job.store == "steam") job.id.toIntOrNull()?.let { id ->
+                        runCatching { SteamUpdates.installed(app, id, plan) }.onFailure { log("download: the version of ${job.id} was not kept: $it") }
+                    }
                     log("download: done, ${found.size} bundle(s) added to the library from ${plan.dest}")
                     // The download went round entries the drive refused (StoreDownload.remake): the game is whole, but
                     // the drive is not, and the player should know before more is lost on it.

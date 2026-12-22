@@ -92,7 +92,7 @@ class UiKit(private val ctx: Context, private val touch: Boolean = false, privat
         const val ONCE_MS = 500L
         /** How long a page of a screen takes to come in when its tab is chosen (see [showPage]). */
         const val PAGE_MS = Motion.PAGE_MS
-        /** Room around the floating rail of destinations, dp. */
+        /** Room around the rail of destinations, dp. */
         const val NAV_EDGE = 10
     }
 
@@ -144,6 +144,12 @@ class UiKit(private val ctx: Context, private val touch: Boolean = false, privat
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)))
             addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
+    }
+
+    /** The line between two rows of a card. */
+    fun hairline(): View = View(ctx).apply {
+        setBackgroundColor(Ui.LINE)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
     }
 
     /** The title of a row with its quiet line under it. */
@@ -351,9 +357,9 @@ class UiKit(private val ctx: Context, private val touch: Boolean = false, privat
             })
             window?.apply {
                 setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-                setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(460)), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
                 setGravity(Gravity.CENTER)
             }
+            WindowWidths.fit(activity, this, 460)
             setCancelable(cancelable)
             setCanceledOnTouchOutside(cancelable)
             // Over a running game the gamepad is the game's: only the launcher's windows are walked with it.
@@ -843,26 +849,34 @@ class UiKit(private val ctx: Context, private val touch: Boolean = false, privat
 
     private val tablet: Boolean get() = ctx.resources.configuration.smallestScreenWidthDp >= 600
 
-    /** Width the floating rail of destinations takes in landscape, its margins included. */
-    val navRailWidth: Int get() = dp(if (tablet) 104 else 92) + dp(NAV_EDGE) * 2
+    private val navFixed: Boolean by lazy { LauncherTheme.navFixed(ctx) }
+    private val navRail: Int get() = dp(if (tablet) 104 else 92)
+
+    /** Width the rail of destinations takes in landscape, with the room around it. */
+    val navRailWidth: Int get() = navRail + dp(NAV_EDGE) * if (navFixed) 1 else 2
 
     /** Where the launcher's bar of destinations lies: a rail down the left edge, or a bar over the foot of the pages. */
-    fun navLp(): android.widget.FrameLayout.LayoutParams = if (landscape) android.widget.FrameLayout.LayoutParams(
-        navRailWidth - dp(NAV_EDGE) * 2, android.widget.FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START).apply {
-            setMargins(dp(NAV_EDGE), dp(NAV_EDGE), dp(NAV_EDGE), dp(NAV_EDGE))
-        }
-    else android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(dp(14), 0, dp(14), dp(14)) }
+    fun navLp(): android.widget.FrameLayout.LayoutParams {
+        val match = android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+        val lp = if (landscape) android.widget.FrameLayout.LayoutParams(navRail, match, Gravity.START)
+            else android.widget.FrameLayout.LayoutParams(match, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        if (navFixed) return lp
+        return lp.apply { if (landscape) setMargins(dp(NAV_EDGE), dp(NAV_EDGE), dp(NAV_EDGE), dp(NAV_EDGE)) else setMargins(dp(14), 0, dp(14), dp(14)) }
+    }
 
     /** The system's navigation bar takes [bottom] pixels: the destinations stand clear of it. Returns the room to keep free under a page's last card. */
-    fun fitNav(nav: View, bottom: Int): Int {
+    fun fitNav(nav: NavBar, bottom: Int): Int {
+        if (nav.fixed) {
+            nav.clear(bottom)
+            return if (landscape) bottom else nav.high + bottom
+        }
         val lp = nav.layoutParams as android.view.ViewGroup.MarginLayoutParams
         val margin = bottom + dp(if (landscape) NAV_EDGE else if (bottom > 0) 6 else 14)
         if (lp.bottomMargin != margin) {
             lp.bottomMargin = margin
             nav.layoutParams = lp
         }
-        return if (landscape) bottom else margin + dp(74)
+        return if (landscape) bottom else margin + nav.high + dp(4)
     }
 
     /**
@@ -958,15 +972,13 @@ class UiKit(private val ctx: Context, private val touch: Boolean = false, privat
         contentDescription = label
     }
 
-    /** The launcher's bar of destinations ([NavBar]), floating; a rail in landscape, with [top] (a back button) above it. */
+    /** The launcher's bar of destinations ([NavBar]), floating or fixed as the player chose; a rail in landscape, with [top] (a back button) above it. */
     fun nav(items: List<Pair<Icon, String>>, top: View? = null, onSelect: (Int) -> Unit): NavBar =
-        NavBar(ctx, items, landscape, true, top, { v, r -> tappable(v, r) }, onSelect)
+        NavBar(ctx, items, landscape, if (navFixed) NavBar.Kind.FIXED else NavBar.Kind.FLOATING, top, { v, r -> tappable(v, r) }, onSelect)
 
-    /** The in-game panel's rail of sections, with [top] (the close button) above. Returns it and what marks section i. */
-    fun rail(items: List<Pair<Icon, String>>, top: View?, onSelect: (Int) -> Unit): Pair<LinearLayout, (Int) -> Unit> {
-        val bar = NavBar(ctx, items, true, false, top, { v, r -> tappable(v, r) }, onSelect)
-        return bar to { sel: Int -> bar.mark(sel) }
-    }
+    /** The in-game panel's rail of sections, with [top] (the close button) above. */
+    fun rail(items: List<Pair<Icon, String>>, top: View?, onSelect: (Int) -> Unit): NavBar =
+        NavBar(ctx, items, true, NavBar.Kind.PANEL, top, { v, r -> tappable(v, r) }, onSelect)
 }
 
 /** A platform Switch in the launcher's look: a wide pill with a round thumb, no ripple of its own. */
