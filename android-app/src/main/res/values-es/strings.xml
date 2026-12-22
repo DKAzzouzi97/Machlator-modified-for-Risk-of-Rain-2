@@ -220,6 +220,8 @@
     <string name="checking_the_files_2">Comprobando los archivos: %1$s%%</string>
     <string name="checking_the_image">Comprobando la imagen</string>
     <string name="checking_whether_there_is_an_arm64">Comprobando si hay una compilación arm64…</string>
+    <string name="choose_a_file">Elegir un archivo</string>
+    <string name="choose_a_folder">Elegir una carpeta</string>
     <string name="choose_lossless_dll">Elegir Lossless.dll</string>
     <string name="chord">Combinación</string>
     <string name="chord_all_together">Combinación: todas juntas</string>
@@ -459,7 +461,6 @@
     <string name="file_2">" (archivo: %1$s)"</string>
     <string name="file_too_small">%1$s: archivo demasiado pequeño</string>
     <string name="files_are_being_deleted_wait">Se están eliminando los archivos de un juego. Instala la actualización cuando termine.</string>
-    <string name="files_whose_names_differ_only_in">Archivos cuyos nombres difieren solo en mayúsculas y minúsculas: no se pueden instalar aquí</string>
     <string name="filter_files">Archivos propios</string>
     <string name="filter_supported">Compatibles</string>
     <string name="find_setting">Buscar un ajuste</string>
@@ -763,6 +764,7 @@
     <string name="installed_but_file_s_differ_from">"Instalado, pero %1$s archivo(s) difieren de los que firmó el editor y se instalaron tal como están en la imagen. Si el juego se queda sin sonido o se cierra, estos son los primeros sospechosos:\n"</string>
     <string name="installed_but_link_s_inside_the">"Instalado, pero %1$s enlace(s) dentro del juego no se pudieron crear como copias; el juego puede echarlos en falta:\n"</string>
     <string name="installed_check_and_repair_the_files">Instalado; comprobar y reparar los archivos</string>
+    <string name="installed_in_the_image">Instalada: %1$s. En la imagen: %2$s.</string>
     <string name="installed_version">Versión instalada</string>
     <string name="installed_with_a_remark">Instalado con un comentario</string>
     <string name="installing">Instalando</string>
@@ -993,6 +995,7 @@
     <string name="no_pc_answered_is_machlator_host">Ningún PC respondió. ¿Se está ejecutando Machlator Host? Introduzca su dirección abajo si la red descarta las difusiones (broadcast).</string>
     <string name="no_probe_one_is_still_pending">Ninguna sonda: todavía hay una pendiente o se desconoce la carpeta de registro</string>
     <string name="no_read_permission">Sin permiso de lectura: %1$s</string>
+    <string name="no_room_for_both_versions">No hay espacio para las dos versiones</string>
     <string name="no_saves_found">No se encontraron partidas guardadas.</string>
     <string name="no_saves_yet">Aún no hay partidas guardadas.</string>
     <string name="none">ninguno</string>
@@ -1239,6 +1242,7 @@
     <string name="save_files_changed_both_on_the">%1$s archivos de partidas guardadas cambiaron tanto en el teléfono como en la nube.</string>
     <string name="save_to_a_file">Guardar en un archivo…</string>
     <string name="saves">Partidas guardadas</string>
+    <string name="saves_and_settings_stay_files_you">Las partidas guardadas y los ajustes se conservan. Los archivos que hayas añadido dentro del propio juego, por ejemplo mods, no se conservan.</string>
     <string name="saves_close_game_first">Cierre primero el juego: se está ejecutando</string>
     <string name="saves_export_failed">Error al exportar: %1$s</string>
     <string name="saves_exported">"Partidas exportadas: "</string>
@@ -1495,7 +1499,6 @@
     <string name="the_game_does_not_read_gamepads">El juego no lee gamepads: el tuyo funciona como ratón y teclas, el de la pantalla también.</string>
     <string name="the_game_does_not_read_gamepads_2">El juego no lee los gamepads: no responderá.</string>
     <string name="the_game_gets_a_few_seconds">El juego tiene unos segundos para guardar y terminar por sí solo.</string>
-    <string name="the_game_has_files_whose_names">El juego tiene archivos cuyos nombres difieren solo en mayúsculas y minúsculas; el almacenamiento del teléfono no puede guardar ambos.</string>
     <string name="the_game_in_this_folder_is">%1$s\n\nEl juego de esta carpeta está instalado y se queda como está; solo se elimina este registro de una descarga:\n%2$s</string>
     <string name="the_game_is_being_updated">el juego se está actualizando</string>
     <string name="the_game_is_no_longer_in">El juego ya no está en la lista: actualiza la biblioteca</string>
@@ -1506,6 +1509,7 @@
     <string name="the_game_is_told_its_window">Se le dice al juego que su ventana perdió el foco; la mayoría de los juegos se pausan, algunos solo silencian el sonido.</string>
     <string name="the_game_itself_draws_the_scene">El propio juego dibuja la escena más pequeña: con su resolución dinámica o su propio escalador.</string>
     <string name="the_game_may_turn_the_screen">El juego puede poner la pantalla en HDR10 si el teléfono lo admite. En algunos teléfonos la imagen se vuelve gris oscura y sin colores; en ese caso, apáguelo. Apagado: la imagen HDR del juego se convierte a la normal (SDR).</string>
+    <string name="the_game_needs_an_ordinary_file">El juego abre el archivo por sí mismo, así que debe ser un archivo normal en el almacenamiento del teléfono, en una tarjeta de memoria o en una unidad USB. En el selector, abra el propio almacenamiento, no \"Descargas\" ni \"Recientes\", y elija el archivo allí.</string>
     <string name="the_game_reads_gamepads_and_gets">El juego lee los gamepads y obtiene el tuyo tal como está, y también el que está en la pantalla.</string>
     <string name="the_game_reserves_more_video_memory">El juego reserva más memoria de vídeo de la que llena; solo se ocupa la parte que usa. Solo Turnip. Si la imagen tiene fallos o el juego se cuelga, apáguelo. Se aplica cuando el juego se inicia.</string>
     <string name="the_game_s_app_cannot_be">no se puede leer el .app del juego</string>
@@ -1531,12 +1535,14 @@
     <string name="the_gamepad_works_as_a_mouse_2">El gamepad funciona como ratón y teclas, %1$s es el botón izquierdo del ratón.</string>
     <string name="the_height_stays_the_chosen_render">La altura sigue siendo la altura de renderizado elegida; el ancho sigue la proporción. Pantalla: las proporciones del propio teléfono o tableta, la imagen la llena sin barras: una vista realmente más amplia cuando el juego lo sigue; cuando mantiene su propia forma, se amplía con los bordes recortados (o se estira, una opción en el panel del juego). Más ancho significa más píxeles y más carga de GPU. Con otra proporción, un juego que no la admite muestra barras. La pantalla completa también se puede cambiar en el juego.</string>
     <string name="the_image_and_the_game_s">La imagen y la carpeta del juego están en almacenamientos distintos: el juego necesita su tamaño completo donde se instala; consumir la imagen solo libera espacio donde está la imagen.</string>
+    <string name="the_image_is_checked_first_then">Primero se comprueba la imagen. Después se elimina la versión instalada y la nueva se descomprime en su lugar. Hasta que termine, el juego no se puede iniciar. Las partidas guardadas y los ajustes se conservan.</string>
     <string name="the_image_is_compressed_the_game">La imagen está comprimida: el juego (%1$s) es más grande que la imagen (%2$s). Consumir la imagen libera solo el tamaño de la imagen, así que la diferencia debe estar libre.</string>
     <string name="the_image_is_encrypted_a_mac">La imagen está cifrada (un Mac pide una contraseña): este tipo de imágenes no es compatible.</string>
     <string name="the_image_is_whole_but_this">La imagen está completa, pero esta versión no puede instalarla.</string>
     <string name="the_image_must_be_an_ordinary">La imagen debe ser un archivo normal en el almacenamiento del teléfono o en una tarjeta de memoria (se va recortando mientras se descomprime). En el selector, abra el propio almacenamiento del teléfono, no \"Descargas\" ni \"Recientes\", y elija el archivo allí.\n\n%1$s</string>
     <string name="the_image_will_be_destroyed">La imagen será destruida</string>
     <string name="the_installation_stopped">La instalación se detuvo</string>
+    <string name="the_installed_version_stays_as_it">La versión instalada permanece como está.</string>
     <string name="the_kernel_refused_the_gpu_turbo">El kernel rechazó la solicitud GPU Turbo (ver el registro)</string>
     <string name="the_key_of_this_device_and">Se eliminan la clave de este dispositivo y la lista almacenada en caché. Los juegos instalados se quedan.</string>
     <string name="the_latest_release_has_no_apk">la última versión no tiene APK que esta aplicación pueda verificar</string>
@@ -1547,6 +1553,7 @@
     <string name="the_npu_files_are_installed">Los archivos NPU están instalados</string>
     <string name="the_npu_is_being_prepared">, la NPU se está preparando</string>
     <string name="the_old_user_ini_was_deleted">El antiguo user.ini fue eliminado.</string>
+    <string name="the_old_version_has_been_deleted">La versión anterior ya se ha eliminado: habrá que instalar el juego de nuevo.</string>
     <string name="the_package_has_no_named_in">el paquete no tiene %1$s (nombrado en meta.json)</string>
     <string name="the_password_goes_to_steam_over">La contraseña va a Steam por una conexión cifrada y no se guarda; el lanzador conserva solo la clave que Steam emite para este dispositivo, hasta que cierre sesión. El acuerdo de Steam no contempla clientes de terceros: usar uno es bajo su propia responsabilidad.</string>
     <string name="the_pc_does_not_answer_is">El PC no responde. ¿Se está ejecutando Machlator Host en él, y están el teléfono y el PC en la misma red Wi-Fi? Un cortafuegos en el PC también puede bloquearlo (TCP 47632, UDP 47631).</string>
@@ -1559,6 +1566,7 @@
     <string name="the_phone_does_not_let_the">El teléfono no deja que la aplicación lea ni escriba allí. Puede que la unidad esté conectada solo para lectura.</string>
     <string name="the_phone_does_not_let_the_2">El teléfono no permite que la aplicación abra este lugar como archivos normales. Elija una carpeta en el almacenamiento del teléfono, en una tarjeta de memoria o en una unidad USB.</string>
     <string name="the_phone_is_hot_compiling_slower">El teléfono está caliente: compilando más lento para que pueda enfriarse (configuración: Juego → Shaders).</string>
+    <string name="the_phone_is_hot_held_to_30">El teléfono está caliente: 30 fps hasta que se enfríe (menú → Velocidad → Protección térmica)</string>
     <string name="the_phone_is_not_on_wi">El teléfono no está conectado a Wi-Fi: no se pueden encontrar PC en la red doméstica.</string>
     <string name="the_phone_is_on_a_mobile">El teléfono está en una red móvil o de uso medido (un punto de acceso también cuenta) y la descarga a través de ella está desactivada. Un juego puede consumir muchos gigabytes de su plan de datos.</string>
     <string name="the_phone_will_have_to_be">Habrá que volver a emparejar el teléfono con este PC.</string>
@@ -1593,6 +1601,7 @@
     <string name="the_update_has_begun">Parte de los archivos de %1$s ya es nueva. Si cancelas ahora, puede que el juego no arranque hasta que se actualice del todo.</string>
     <string name="the_update_has_not_begun">%1$s queda como está: aún no se ha cambiado ningún archivo.</string>
     <string name="the_update_is_in_downloads">La actualización está en Descargas</string>
+    <string name="the_version_in_the_image_is">La versión de la imagen es más antigua que la instalada.</string>
     <string name="the_video_was_not_saved">El vídeo no fue guardado: %1$s</string>
     <string name="theme">Tema</string>
     <string name="theme_black">Negro</string>
@@ -1710,6 +1719,7 @@
     <string name="unpacking">Descomprimiendo %1$s…</string>
     <string name="unreal_engine_5_draws_most_of">Unreal Engine 5 dibuja la mayor parte de la escena con Nanite: modelos muy detallados dibujados por sombreadores de cómputo, pesados para un teléfono. Encendido: el juego dibuja las versiones más simples de los mismos modelos, que sus archivos guardan para ordenadores sin Nanite, por la vía habitual. Más rápido, pero los bordes y los objetos lejanos se ven más toscos. También es una salida cuando la imagen se queda negra. Se aplica en el próximo inicio del juego.</string>
     <string name="unreal_games_also_get_a_limit">" Los juegos de Unreal también reciben un límite en su grupo de texturas (r.Streaming.PoolSize): 8 GB 700 MiB, 6 GB 500 MiB, 4 GB 350 MiB; las texturas pasan entonces antes a un detalle menor."</string>
+    <string name="update_2">¿Actualizar %1$s (%2$s)?</string>
     <string name="update_all">Actualizar todo</string>
     <string name="update_available">Actualización disponible</string>
     <string name="update_available_2">" · actualización %1$s disponible"</string>

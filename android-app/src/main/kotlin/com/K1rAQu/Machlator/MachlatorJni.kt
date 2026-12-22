@@ -74,6 +74,20 @@ object MachlatorJni {
     @JvmStatic
     external fun nativeUiFormEvent(id: Int, kind: Int, text: String, number: Double)
 
+    // --- NSOpenPanel: the system's own picker (FilePanels) ---
+
+    /** Called by the runtime on the thread that shows the panel. True: an answer will come (nativeFilePanelAnswer). */
+    @JvmStatic
+    fun openPanel(id: Int, files: Boolean, folders: Boolean, multiple: Boolean, text: ByteArray, start: ByteArray): Boolean =
+        FilePanels.open(id, files, folders, multiple, String(text), String(start))
+
+    @JvmStatic
+    external fun nativeSetFilePanelSink(present: Boolean)
+
+    /** What the player chose: the paths in UTF-8, each ended by a zero byte; none = cancelled. [note]: for the log. */
+    @JvmStatic
+    external fun nativeFilePanelAnswer(id: Int, paths: ByteArray, note: String)
+
     /** HostNet, while it reads an answer: how far the body has come ([handle]: the runtime's counter for the request). */
     @JvmStatic
     external fun nativeHttpProgress(handle: Long, received: Long, expected: Long)
@@ -526,6 +540,9 @@ object MachlatorJni {
 
     /** Thermal guard (game settings, on by default); the marker machlator_no_thermal_guard turns it off as well. */
     external fun nativeSetThermalGuard(on: Boolean)
+    /** Does the thermal guard hold the game to 30 fps now? */
+    @JvmStatic
+    external fun nativeThermalGuardHolds(): Boolean
     /** Shader compiling: 0 fast, 1 balanced, 2 quiet (LiveSettings.compileMode); before nativeRunGame. */
     @JvmStatic
     external fun nativeSetCompileMode(mode: Int)

@@ -834,6 +834,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }
 
+    // The thermal guard halved the frame rate: said once each time it begins, or the player looks for the fault in the game.
+    private var heldByHeat = false
+
+    private fun checkThermalGuard() {
+        val holds = MachlatorJni.nativeThermalGuardHolds()
+        if (holds && !heldByHeat) Toast.makeText(this, str(R.string.the_phone_is_hot_held_to_30), Toast.LENGTH_LONG).show()
+        heldByHeat = holds
+    }
+
     /**
      * The first MetalFX upscaler pass ever seen in this game: from now on it counts as a game that runs MetalFX (kept for
      * its later starts). What was held back until then follows at once: the choice of FSR 3.1 / SGSR 2 takes the place of
@@ -874,6 +883,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             if (tick % 4 == 0) {
                 checkMetalFxRun()
                 checkFsrFgHint()
+                checkThermalGuard()
             }
             // LSFG stands in for FSR 3.1 while the game gives no motion vectors (fsrHint 1).
             val fgName = if (LiveSettings.effectiveFgEngine(live.fgEngine, mfxRan) == LiveSettings.FG_ENGINE_FSR &&
@@ -1687,6 +1697,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (::keyMouse.isInitialized) keyMouse.stop()
         sensorThread.quitSafely()
         if (front === this) front = null
+        FilePanels.destroyed(this)
         super.onDestroy()
     }
 
@@ -1778,6 +1789,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         Rumble.attach(this)
         if (!psoWarmupOnly) MachlatorJni.attachUrlOpener(this)
         if (!psoWarmupOnly) UiForms.attach()
+        if (!psoWarmupOnly) FilePanels.attach()
         // Steam Cloud saves that differ on both sides: the player chooses on the start screen (steam_cloud.cpp).
         if (!psoWarmupOnly) MachlatorJni.attachCloudChoice { line -> askCloudChoice(line) }
         if (!psoWarmupOnly) MachlatorJni.attachCloudUpload { line -> showCloudUpload(line) }
@@ -1898,8 +1910,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         lastSurfaceH = height
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        FilePanels.result(this, requestCode, resultCode, data)
+    }
+
     override fun onPause() {
         super.onPause()
+        FilePanels.paused(this)
         // A process in the background may be ended at any moment: the video is completed now.
         if (launched && !gameReturned) MachlatorJni.nativeStopRecording(0)
         // Fingers lifted while backgrounded never deliver ACTION_UP: release everything in the game.
@@ -1923,6 +1941,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         applyGameFocus()
         applyGyro()
+        FilePanels.resumed(this)
     }
 
     // What the game was last told about its focus (null: nothing yet).

@@ -220,6 +220,8 @@
     <string name="checking_the_files_2">Проверка файлов: %1$s%%</string>
     <string name="checking_the_image">Проверка образа</string>
     <string name="checking_whether_there_is_an_arm64">Проверяю, есть ли версия для arm64…</string>
+    <string name="choose_a_file">Выбрать файл</string>
+    <string name="choose_a_folder">Выбрать папку</string>
     <string name="choose_lossless_dll">Выбрать Lossless.dll</string>
     <string name="chord">Сочетание</string>
     <string name="chord_all_together">Сочетание: вместе</string>
@@ -469,7 +471,6 @@
     <string name="file_2">" (файл: %1$s)"</string>
     <string name="file_too_small">%1$s: файл слишком мал</string>
     <string name="files_are_being_deleted_wait">Удаляются файлы игры. Установите обновление, когда удаление закончится.</string>
-    <string name="files_whose_names_differ_only_in">Файлы, чьи имена различаются только регистром: здесь не установить</string>
     <string name="filter_files">Свои файлы</string>
     <string name="filter_supported">Поддерживаются</string>
     <string name="find_setting">Найти настройку</string>
@@ -793,6 +794,7 @@
     <string name="installed_but_file_s_differ_from">"Установлено, но файлов, отличающихся от подписанных издателем: %1$s. Они поставлены такими, какие в образе. Если в игре нет звука или она закрывается, причина скорее всего в них:\n"</string>
     <string name="installed_but_link_s_inside_the">"Установлено, но ссылок внутри игры, которые не удалось сделать копиями: %1$s. Игре их может не хватить:\n"</string>
     <string name="installed_check_and_repair_the_files">Установлена; проверить и починить файлы</string>
+    <string name="installed_in_the_image">Установлена: %1$s. В образе: %2$s.</string>
     <string name="installed_version">Установленная версия</string>
     <string name="installed_with_a_remark">Установлено с замечанием</string>
     <string name="installing">Установка</string>
@@ -1031,6 +1033,7 @@
     <string name="no_pc_answered_is_machlator_host">Ни один ПК не ответил. Запущен ли Machlator Host? Если сеть не пропускает широковещательные запросы, введите адрес ниже.</string>
     <string name="no_probe_one_is_still_pending">Снимка не будет: предыдущий ещё не снят или папка логов неизвестна</string>
     <string name="no_read_permission">Нет прав чтения: %1$s</string>
+    <string name="no_room_for_both_versions">Нет места для двух версий</string>
     <string name="no_saves_found">Сохранений не найдено.</string>
     <string name="no_saves_yet">Сохранений пока нет.</string>
     <string name="none">нет</string>
@@ -1276,6 +1279,7 @@
     <string name="save_files_changed_both_on_the">%1$s файлов сохранений изменились и на телефоне, и в облаке.</string>
     <string name="save_to_a_file">Сохранить в файл…</string>
     <string name="saves">Сохранения</string>
+    <string name="saves_and_settings_stay_files_you">Сохранения и настройки останутся. Файлы, которые вы добавили внутрь самой игры, например моды, не перенесутся.</string>
     <string name="saves_close_game_first">Сначала закройте игру: она запущена</string>
     <string name="saves_export_failed">Экспорт не удался: %1$s</string>
     <string name="saves_exported">"Сохранения выгружены: "</string>
@@ -1537,7 +1541,6 @@
     <string name="the_game_does_not_read_gamepads">Игра не понимает геймпад, поэтому он работает как мышь и клавиши, экранный тоже.</string>
     <string name="the_game_does_not_read_gamepads_2">Игра не понимает геймпад и отвечать на него не будет.</string>
     <string name="the_game_gets_a_few_seconds">Игре даётся несколько секунд, чтобы сохраниться и завершиться самой.</string>
-    <string name="the_game_has_files_whose_names">В игре есть файлы, чьи имена различаются только регистром букв; память телефона не может хранить оба.</string>
     <string name="the_game_in_this_folder_is">%1$s\n\nИгра в этой папке установлена и остаётся как есть; убирается только эта запись о загрузке:\n%2$s</string>
     <string name="the_game_is_being_updated">игра обновляется</string>
     <string name="the_game_is_no_longer_in">Игры уже нет в списке: обновите список</string>
@@ -1548,6 +1551,7 @@
     <string name="the_game_is_told_its_window">Игре сообщается, что окно потеряло фокус: большинство игр встаёт на паузу, некоторые только глушат звук.</string>
     <string name="the_game_itself_draws_the_scene">Сцену уменьшает сама игра: её динамическое разрешение или её апскейлер.</string>
     <string name="the_game_may_turn_the_screen">Игра может включить на экране HDR10, если телефон его поддерживает. На некоторых телефонах картинка становится тёмно-серой без цветов — тогда выключите. Выключено: HDR-картинка игры переводится в обычную (SDR).</string>
+    <string name="the_game_needs_an_ordinary_file">Игра открывает файл сама, поэтому он должен быть обычным файлом в памяти телефона, на карте памяти или на USB-накопителе. В окне выбора откройте саму память, а не «Загрузки» или «Недавние», и выберите файл там.</string>
     <string name="the_game_reads_gamepads_and_gets">Игра понимает геймпад и получает его как есть, экранный тоже.</string>
     <string name="the_game_reserves_more_video_memory">Игра резервирует больше видеопамяти, чем заполняет; занимается только нужная часть. Только Turnip. Если в картинке артефакты или игра зависает, выключите. Применяется при запуске игры.</string>
     <string name="the_game_s_app_cannot_be">не удаётся прочитать .app игры</string>
@@ -1573,12 +1577,14 @@
     <string name="the_gamepad_works_as_a_mouse_2">Геймпад работает как мышь и клавиши, %1$s — левая кнопка мыши.</string>
     <string name="the_height_stays_the_chosen_render">Высота остаётся выбранной высотой рендера, ширина следует соотношению. «Экран» — пропорции самого телефона или планшета, картинка на весь экран без полос: если игра подстраивается — настоящий широкий обзор, если нет — увеличится, и края обрежутся (или растянется, по выбору в панели игры). Шире — больше пикселей и нагрузка на GPU. При другом соотношении игра, которая его не поддерживает, покажет полосы. «На весь экран» переключается и в игре.</string>
     <string name="the_image_and_the_game_s">Образ и папка игры на разных накопителях: место под всю игру нужно там, куда она ставится; расходование образа освобождает место только там, где лежит образ.</string>
+    <string name="the_image_is_checked_first_then">Сначала проверяется образ. Затем установленная версия удаляется, и на её место распаковывается новая. Пока это не закончится, игру нельзя запустить. Сохранения и настройки останутся.</string>
     <string name="the_image_is_compressed_the_game">Образ сжат: игра (%1$s) больше образа (%2$s). Расходование освобождает только размер самого образа, поэтому разница должна быть свободна.</string>
     <string name="the_image_is_encrypted_a_mac">Образ зашифрован (на Mac он спрашивает пароль): такие не поддерживаются.</string>
     <string name="the_image_is_whole_but_this">Образ целый, но эта версия не умеет его ставить.</string>
     <string name="the_image_must_be_an_ordinary">Образ должен быть обычным файлом в памяти телефона или на карте памяти (он укорачивается по мере распаковки). В окне выбора откройте саму память телефона, а не «Загрузки» или «Недавние», и выберите файл там.\n\n%1$s</string>
     <string name="the_image_will_be_destroyed">Образ будет уничтожен</string>
     <string name="the_installation_stopped">Установка остановилась</string>
+    <string name="the_installed_version_stays_as_it">Установленная версия останется как есть.</string>
     <string name="the_kernel_refused_the_gpu_turbo">Ядро отклонило запрос GPU Turbo (см. лог)</string>
     <string name="the_key_of_this_device_and">Ключ этого устройства и сохранённый список удаляются. Установленные игры остаются.</string>
     <string name="the_latest_release_has_no_apk">в последнем релизе нет APK, который можно проверить</string>
@@ -1589,6 +1595,7 @@
     <string name="the_npu_files_are_installed">Файлы для NPU установлены</string>
     <string name="the_npu_is_being_prepared">, NPU готовится</string>
     <string name="the_old_user_ini_was_deleted">Старый user.ini удалён.</string>
+    <string name="the_old_version_has_been_deleted">Старая версия уже удалена: игру придётся установить заново.</string>
     <string name="the_package_has_no_named_in">в пакете нет %1$s (указан в meta.json)</string>
     <string name="the_password_goes_to_steam_over">Пароль уходит в Steam по шифрованному соединению и не сохраняется; лаунчер хранит только ключ, который Steam выдаёт этому устройству, пока вы не выйдете. Соглашение Steam сторонние клиенты не предусматривает: пользоваться таким — на ваш риск.</string>
     <string name="the_pc_does_not_answer_is">ПК не отвечает. Запущен ли на нём Machlator Host и в одной ли сети Wi-Fi телефон и ПК? Его может блокировать и брандмауэр ПК (TCP 47632, UDP 47631).</string>
@@ -1601,6 +1608,7 @@
     <string name="the_phone_does_not_let_the">Телефон не даёт приложению читать или писать в этом месте. Возможно, накопитель подключён только для чтения.</string>
     <string name="the_phone_does_not_let_the_2">Телефон не даёт приложению открыть это место как обычные файлы. Выберите папку в памяти телефона, на карте памяти или на USB-накопителе.</string>
     <string name="the_phone_is_hot_compiling_slower">Телефон нагрелся: компиляция замедлена, чтобы он остыл (настройка: Игра → Шейдеры).</string>
+    <string name="the_phone_is_hot_held_to_30">Телефон нагрелся: 30 fps, пока он не остынет (меню → Скорость → Тепловая защита)</string>
     <string name="the_phone_is_not_on_wi">Телефон не в Wi-Fi: ПК домашней сети не найти.</string>
     <string name="the_phone_is_on_a_mobile">Телефон в мобильной или лимитной сети (точка доступа тоже считается), а загрузка через неё выключена. Игра может занять много гигабайт трафика.</string>
     <string name="the_phone_will_have_to_be">Телефон придётся сопрягать с этим ПК заново.</string>
@@ -1635,6 +1643,7 @@
     <string name="the_update_has_begun">Часть файлов %1$s уже новая. Если отменить сейчас, игра может не запуститься, пока её не обновить до конца.</string>
     <string name="the_update_has_not_begun">%1$s останется как есть: её файлы ещё не менялись.</string>
     <string name="the_update_is_in_downloads">Обновление добавлено в загрузки</string>
+    <string name="the_version_in_the_image_is">Версия в образе старше установленной.</string>
     <string name="the_video_was_not_saved">Видео не сохранено: %1$s</string>
     <string name="theme">Тема</string>
     <string name="theme_black">Чёрная</string>
@@ -1754,6 +1763,7 @@
     <string name="unpacking">Распаковка %1$s…</string>
     <string name="unreal_engine_5_draws_most_of">Unreal Engine 5 рисует большую часть сцены через Nanite: очень детальные модели, которые строят вычислительные шейдеры, — тяжело для телефона. Включено: игра рисует обычным путём упрощённые версии тех же моделей, которые её файлы хранят для компьютеров без Nanite. Быстрее, но края и дальние объекты грубее. Помогает и тогда, когда картинка остаётся чёрной. Действует со следующего запуска игры.</string>
     <string name="unreal_games_also_get_a_limit">" Игры на Unreal вдобавок получают предел пула текстур (r.Streaming.PoolSize): 8 ГБ — 700 МиБ, 6 ГБ — 500 МиБ, 4 ГБ — 350 МиБ; текстуры тогда раньше переходят на меньшую детализацию."</string>
+    <string name="update_2">Обновить %1$s (%2$s)?</string>
     <string name="update_all">Обновить все</string>
     <string name="update_available">Есть обновление</string>
     <string name="update_available_2">" · есть обновление %1$s"</string>

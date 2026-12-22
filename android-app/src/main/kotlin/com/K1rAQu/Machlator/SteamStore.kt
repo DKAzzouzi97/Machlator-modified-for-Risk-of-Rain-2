@@ -464,8 +464,8 @@ object SteamStore {
                 val p = line.split('\t')
                 if (p.size < 3) continue
                 val c = Checked(p[1], p[2].toInt(), p.getOrNull(3) ?: "", p.getOrNull(4) ?: "", p.getOrNull(5) ?: "", p.getOrNull(6)?.toIntOrNull() ?: 1)
-                // "Nothing found" of the older rules may have been a failed request: not believed.
-                if (c.rule >= StoreListing.RULE || c.result != StoreListing.NOTHING) verified[p[0].toInt()] = c
+                // What the older rules could not judge is not believed: looked at again.
+                if (StoreListing.believed(c.result, c.wrapper, c.rule)) verified[p[0].toInt()] = c
             }
         }.onFailure { log("processor cache: $it") }
     }
@@ -522,7 +522,7 @@ object SteamStore {
     /** A plan's failure that says something about the game, not the network: kept like a result. */
     private fun definitive(e: Throwable): Boolean {
         val m = e.message ?: return false
-        return m.contains("no macOS depot") || m.contains("no files to download") || m.contains("not owned") || m.contains("two files differ only in case")
+        return m.contains("no macOS depot") || m.contains("no files to download") || m.contains("not owned")
     }
 
     /**
@@ -772,7 +772,7 @@ object SteamStore {
             // Null: the servers did not give the executable; that is said in the dialog and not kept.
             val look = runCatching { down.look(plan) }.onFailure { log("executable: $it") }.getOrNull()
             val exe = look?.exe
-            val wrapper = plan.wrapper
+            val wrapper = if (look != null) look.wrapper else plan.wrapper
             if (look != null) log("prepare: ${game.name}: ${look.describe()}")
             // The kept result names the plain game's file lists: not a download with add-ons, a language pack or of a branch.
             if (look != null && choice.plain) { remember(app, game, look); onArch?.invoke() }

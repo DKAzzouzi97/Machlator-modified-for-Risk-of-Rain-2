@@ -254,7 +254,6 @@ fun storeListingTests() {
     eq("... an older port stays marked", state(StoreListing.ARM64, wrapper = "eON", reason = oldEon.evidence.joinToString("; ")), State.WRAPPER)
     eq("... another wrapper too", WrapperCheck.translatesForArm("Wine", "eonJitArm64.cache"), false)
     eq("not owned", state(StoreListing.NOTHING, reason = "no .app among the files; 2694493: Steam gave no key (not owned)"), State.NOT_OWNED)
-    eq("names that differ in case", state(StoreListing.NOTHING, reason = "two files differ only in case: a/B and a/b"), State.CASE_CLASH)
     eq("no depot", state(StoreListing.NOTHING, reason = "no macOS depot to download for X"), State.NO_FILES)
     eq("no .app", state(StoreListing.NOTHING, reason = StoreListing.REASON_NO_APP), State.NO_APP)
     eq("a program that cannot be judged", state(StoreListing.NOTHING, reason = "X.app/Contents/MacOS/X is not a program for the Mac"), State.UNCLEAR)
@@ -270,13 +269,16 @@ fun storeListingTests() {
     eq("the order of the long list", State.entries.sortedBy { StoreListing.rank(it) }.take(3), listOf(State.ARM, State.DECLARED, State.EON))
     check("the long list holds every game", State.entries.all { StoreListing.shown(it, all = true, declaredArm = false) })
     check("a game sold as Apple silicon is never left out without a word",
-        listOf(State.NOT_OWNED, State.NO_FILES, State.NO_APP, State.CASE_CLASH).all { StoreListing.shown(it, all = false, declaredArm = true) })
+        listOf(State.NOT_OWNED, State.NO_FILES, State.NO_APP).all { StoreListing.shown(it, all = false, declaredArm = true) })
     check("nothing that may run is greyed", State.entries.none { StoreListing.hopeless(it) && StoreListing.shown(it, false, false) })
 
     // When a game is looked at again: never for a processor that was read by the current rules.
     check("no result yet", StoreListing.toCheck(null, 0, again = false))
     check("a result of older rules", StoreListing.toCheck(StoreListing.ARM64, 1, again = false))
     check("settled", !StoreListing.toCheck(StoreListing.INTEL_ONLY, StoreListing.RULE, again = true))
+    check("a processor read by the rules before these: not again", !StoreListing.toCheck(StoreListing.ARM64, 2, again = true) && StoreListing.believed(StoreListing.ARM64, "", 2) && StoreListing.believed(StoreListing.INTEL_ONLY, "", 1))
+    check("what they could not judge is not believed", !StoreListing.believed(StoreListing.NOTHING, "", 2) && !StoreListing.believed(StoreListing.ARM64, "eON", 2))
+    check("what these say is", StoreListing.believed(StoreListing.NOTHING, "", StoreListing.RULE) && StoreListing.believed(StoreListing.ARM64, "eON", StoreListing.RULE))
     check("nothing found: left alone", !StoreListing.toCheck(StoreListing.NOTHING, StoreListing.RULE, again = false))
     check("nothing found: tried again with the list read anew", StoreListing.toCheck(StoreListing.NOTHING, StoreListing.RULE, again = true))
 

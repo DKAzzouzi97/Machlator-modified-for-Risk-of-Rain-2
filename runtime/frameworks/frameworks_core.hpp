@@ -165,6 +165,19 @@ bool ui_forms_shown();
 // What the player did in the form: kind 1 click, 2 text typed, 3 text entered (Return), 4 an item chosen (number = its
 // index), 5 a slider moved (number = its value), 6 a slider let go. Any thread; acted on in the game's main thread.
 void ui_form_event(int id, int kind, const char* text, double number);
+// NSOpenPanel: the Android side shows the system's own picker and answers with file_panel_answer(id, ...), once.
+struct FilePanelRequest {
+    int id = 0;
+    bool files = true, folders = false, multiple = false;  // -canChooseFiles, -canChooseDirectories, -allowsMultipleSelection
+    std::string text;                                       // what the program asks for (-message, else -title), or ""
+    std::string start;                                      // the folder to open first (-directoryURL), or ""
+};
+// true = the panel is shown and an answer will come. Called on the thread that shows it, the game's main one as a rule.
+// Set before the game starts; nullptr (the default) = there is no picker and every panel answers "cancelled" at once.
+using FilePanelSink = bool (*)(const FilePanelRequest& request);
+void set_file_panel_sink(FilePanelSink sink);
+// What the player chose, as paths the game can open; none = cancelled. `note` goes to the log. Any thread.
+void file_panel_answer(int id, std::vector<std::string> paths, const std::string& note);
 // The game's .app folder (set_app_paths).
 const std::string& app_bundle_dir();
 // GCDeviceHaptics, CHHapticEngine, CHHapticPattern, CHHapticEvent, the parameters and pattern players, played on the

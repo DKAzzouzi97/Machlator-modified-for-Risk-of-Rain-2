@@ -258,6 +258,38 @@ void ui_form_to_launcher(const char* json) {
     });
 }
 
+// NSOpenPanel (frameworks::set_file_panel_sink) -> MachlatorJni.openPanel(...): the phone's own picker (FilePanels). Texts
+// and paths cross as UTF-8 bytes: the strings of JNI spell a character beyond U+FFFF, a file name's emoji, another way.
+jmethodID g_open_panel = nullptr;
+jbyteArray utf8_bytes(JNIEnv* env, const std::string& s) {
+    jbyteArray a = env->NewByteArray(static_cast<jsize>(s.size()));
+    if (a) env->SetByteArrayRegion(a, 0, static_cast<jsize>(s.size()), reinterpret_cast<const jbyte*>(s.data()));
+    return a;
+}
+bool file_panel_to_launcher(const machlator::frameworks::FilePanelRequest& r) {
+    if (!g_vm || !g_jni_class || !g_open_panel) return false;
+    bool ok = false;
+    run_on_jni_stack([&] {
+        VmThread vm;
+        JNIEnv* env = vm.env();
+        if (!env) return;
+        jbyteArray text = utf8_bytes(env, r.text);
+        jbyteArray start = text ? utf8_bytes(env, r.start) : nullptr;
+        if (start) {
+            ok = env->CallStaticBooleanMethod(g_jni_class, g_open_panel, static_cast<jint>(r.id), static_cast<jboolean>(r.files),
+                                              static_cast<jboolean>(r.folders), static_cast<jboolean>(r.multiple), text, start) == JNI_TRUE;
+        }
+        if (env->ExceptionCheck()) {
+            const std::string exc = take_jni_exception(env);
+            MLR_LOGW("MLR_FW", "openPanel: exception: %s", exc.c_str());
+            ok = false;
+        }
+        if (start) env->DeleteLocalRef(start);
+        if (text) env->DeleteLocalRef(text);
+    });
+    return ok;
+}
+
 // The game ended after asking for another app (game::set_relaunch_sink) -> MachlatorJni.relaunch(file): the launcher
 // starts that app. Called on the thread that ends the process, right before it ends.
 jmethodID g_relaunch = nullptr;
@@ -570,6 +602,31 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeUiFormEvent(JNIEnv* env, jclass, jint id, jint kind, jstring text, jdouble number) {
     const std::string t = text ? jstring_to_std(env, text) : std::string();
     machlator::frameworks::ui_form_event(static_cast<int>(id), static_cast<int>(kind), t.c_str(), static_cast<double>(number));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetFilePanelSink(JNIEnv* env, jclass clazz, jboolean present) {
+    if (present != JNI_TRUE) {
+        machlator::frameworks::set_file_panel_sink(nullptr);
+        return;
+    }
+    if (!g_vm) env->GetJavaVM(&g_vm);
+    if (!g_jni_class) g_jni_class = static_cast<jclass>(env->NewGlobalRef(clazz));
+    if (!g_open_panel) g_open_panel = env->GetStaticMethodID(g_jni_class, "openPanel", "(IZZZ[B[B)Z");
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    machlator::frameworks::set_file_panel_sink(g_open_panel ? &file_panel_to_launcher : nullptr);
+}
+
+// What the player chose (FilePanels): the paths in UTF-8, each ended by a zero byte; none = cancelled.
+extern "C" JNIEXPORT void JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeFilePanelAnswer(JNIEnv* env, jclass, jint id, jbyteArray paths, jstring note) {
+    std::string bytes(paths ? static_cast<size_t>(env->GetArrayLength(paths)) : 0, '\0');
+    if (!bytes.empty()) env->GetByteArrayRegion(paths, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+    std::vector<std::string> list;
+    for (size_t at = 0, end; (end = bytes.find('\0', at)) != std::string::npos; at = end + 1) {
+        if (end > at) list.push_back(bytes.substr(at, end - at));
+    }
+    machlator::frameworks::file_panel_answer(static_cast<int>(id), std::move(list), jstring_to_std(env, note));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1131,6 +1188,11 @@ Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetGameScreenRate(JNIEnv* /*env*/, 
 extern "C" JNIEXPORT void JNICALL
 Java_com_K1rAQu_Machlator_MachlatorJni_nativeSetThermalGuard(JNIEnv* /*env*/, jclass /*clazz*/, jboolean on) {
     machlator::gfx::metal::set_thermal_guard(on == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_K1rAQu_Machlator_MachlatorJni_nativeThermalGuardHolds(JNIEnv* /*env*/, jclass /*clazz*/) {
+    return machlator::gfx::metal::thermal_guard_holds() ? JNI_TRUE : JNI_FALSE;
 }
 
 // Shader compiling (game settings): 0 fast, 1 balanced, 2 quiet (gfx::metal::compile_gov); before nativeRunGame.

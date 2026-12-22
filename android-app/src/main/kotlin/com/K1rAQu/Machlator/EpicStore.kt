@@ -252,8 +252,8 @@ object EpicStore {
                 val p = line.split('\t')
                 if (p.size < 3) continue
                 val c = Checked(p[1], p[2].toInt(), p.getOrNull(3) ?: "", p.getOrNull(4) ?: "", p.getOrNull(5) ?: "", p.getOrNull(6)?.toIntOrNull() ?: 1)
-                // "Nothing found" of the older rules may have been a failed request: not believed.
-                if (c.rule >= StoreListing.RULE || c.result != StoreListing.NOTHING) verified[p[0]] = c
+                // What the older rules could not judge is not believed: looked at again.
+                if (StoreListing.believed(c.result, c.wrapper, c.rule)) verified[p[0]] = c
             }
         }.onFailure { log("processor cache: $it") }
     }
@@ -363,7 +363,7 @@ object EpicStore {
             // Null: Epic's servers did not give the executable; that is said in the dialog and not kept.
             val look = runCatching { down.look(epic.plan) }.onFailure { log("executable: $it") }.getOrNull()
             val exe = look?.exe
-            val wrapper = epic.plan.wrapper
+            val wrapper = if (look != null) look.wrapper else epic.plan.wrapper
             if (look != null) { log("prepare: ${game.title}: ${look.describe()}"); remember(app, game, epic.buildVersion, look); onArch?.invoke() }
             if (adopt) {
                 prep?.stage(StorePrep.Stage.EXISTING)

@@ -17,6 +17,7 @@ TESTS = {
     "draw_trail": ["tests/test_metal_logic/draw_trail_test.cpp"],
     "lost_pipelines": ["tests/test_metal_logic/lost_pipelines_test.cpp"],
     "driver_heap": ["tests/test_metal_logic/driver_heap_test.cpp"],
+    "heat_hold": ["tests/test_metal_logic/heat_hold_test.cpp"],
     "group_rules": ["tests/test_metal_logic/group_rules_test.cpp"],
     "group_size": ["tests/test_metal_logic/group_size_test.cpp"],
     "scene_detail": ["tests/test_metal_logic/scene_detail_test.cpp"],
@@ -34,6 +35,7 @@ TESTS = {
     "span_index": ["tests/test_metal_logic/span_index_test.cpp"],
     "spirv_undef": ["tests/test_metal_logic/spirv_undef_test.cpp"],
     "split_pass": ["tests/test_metal_logic/split_pass_test.cpp"],
+    "vis_slots": ["tests/test_metal_logic/vis_slots_test.cpp"],
     "varying_link": ["tests/test_metal_logic/varying_link_test.cpp"],
     "turnip_patch": ["tests/test_metal_logic/turnip_patch_test.cpp"],
 }

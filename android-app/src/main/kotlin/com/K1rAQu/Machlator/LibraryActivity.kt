@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -966,8 +965,7 @@ class LibraryActivity : Activity(), TurnedScreen {
     }
 
     /** The folder chosen in the system's picker as a path: the phone's storage, a memory card or a USB drive. */
-    private fun treePlace(uri: Uri): StorageVolumes.Found? =
-        runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()?.let { StorageVolumes.resolve(this, it, folder = true) }
+    private fun treePlace(uri: Uri): StorageVolumes.Found? = StorageVolumes.ofTree(this, uri)
 
     /** [tried]: the places looked at and what the system answered, for a report from the player. */
     private fun folderWithoutPath(uri: Uri, tried: String) {

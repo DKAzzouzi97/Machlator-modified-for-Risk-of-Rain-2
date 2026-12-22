@@ -73,14 +73,15 @@ int64_t game_period_ns(int64_t now);
 // Thermal guard (0.1.73). Thresholds from Lies of P on the OPPO K13 Turbo Pro (0.1.71, 2026-12-06, 10 min at
 // ~45 fps, GPU 100 %): the 10 s headroom forecast rose 0.26 -> 0.91 in 3 min with the frame rate 43 -> 40, the status
 // went light at 0.95 and severe at 1.01 (minute 4), where the frame rate fell to ~26 fps; it then stayed near 1.0.
-// Holding game frames to 30 fps from 0.90 cuts the GPU's work by about a third before the system throttles it
+// Holding game frames to 30 fps from about 0.90 cuts the GPU's work by about a third before the system throttles it
 // harder; released at 0.75 so that it does not flap. A game slower than 30 fps is not touched (pacing never sleeps).
+// When exactly: HeatHold (heat_hold.hpp).
 namespace thermal_guard {
 std::atomic<bool> g_on{true};  // launcher: game settings -> "Thermal guard" (nativeSetThermalGuard)
-constexpr float kEngage = 0.90f;
-constexpr float kRelease = 0.75f;
 constexpr uint32_t kCapFps = 30;
 std::atomic<bool> g_capped{false};
+std::mutex g_hold_mtx;
+HeatHold g_hold MLR_GUARDED_BY(g_hold_mtx);
 
 // While the hold is on, the GPU turbo the player chose (max clock / keep awake) is suspended as well: Control 0.1.90
 // and 0.1.92 engaged the hold at 0.90 with MAX CLOCK on, and the GPU still went 100.8 -> 104.0 C (104.8 C) at 30 fps.
@@ -88,25 +89,34 @@ int64_t game_period_ns(int64_t now) {
     static std::atomic<int64_t> s_checked{0};
     if (!g_on.load(std::memory_order_relaxed)) {
         if (g_capped.exchange(false, std::memory_order_relaxed)) {
+            {
+                std::lock_guard lock(g_hold_mtx);
+                g_hold.let_go();
+            }
             vk::gpu_turbo_thermal_hold(false);
             MLR_LOGI(kTag, "Thermal guard turned off: the %u fps hold is lifted", kCapFps);
         }
         return 0;
     }
-    if (now - s_checked.load(std::memory_order_relaxed) >= 2'000'000'000LL) {
+    if (now - s_checked.load(std::memory_order_relaxed) >= HeatHold::kEvery) {
         s_checked.store(now, std::memory_order_relaxed);
         const float h = vk::perf_hint::thermal_headroom();
-        if (!std::isnan(h)) {
-            const bool capped = g_capped.load(std::memory_order_relaxed);
-            if (!capped && h >= kEngage) {
-                g_capped.store(true, std::memory_order_relaxed);
-                MLR_LOGW(kTag, "Thermal guard: headroom %.2f >= %.2f, game frames held to %u fps", h, kEngage, kCapFps);
-                vk::gpu_turbo_thermal_hold(true);
-            } else if (capped && h <= kRelease) {
-                g_capped.store(false, std::memory_order_relaxed);
-                MLR_LOGI(kTag, "Thermal guard: headroom %.2f <= %.2f, the %u fps hold is lifted", h, kRelease, kCapFps);
-                vk::gpu_turbo_thermal_hold(false);
+        bool changed, held;
+        float rise;
+        {
+            std::lock_guard lock(g_hold_mtx);
+            changed = g_hold.look(now, h);
+            held = g_hold.held();
+            rise = g_hold.rise();
+        }
+        if (changed) {
+            g_capped.store(held, std::memory_order_relaxed);
+            if (held) {
+                MLR_LOGW(kTag, "Thermal guard: headroom %.2f, %+.2f a minute: game frames held to %u fps", h, rise, kCapFps);
+            } else {
+                MLR_LOGI(kTag, "Thermal guard: headroom %.2f <= %.2f, the %u fps hold is lifted", h, HeatHold::kRelease, kCapFps);
             }
+            vk::gpu_turbo_thermal_hold(held);
         }
     }
     return g_capped.load(std::memory_order_relaxed) ? 1'000'000'000LL / kCapFps : 0;

@@ -610,7 +610,6 @@ class StoreTab(
         StoreListing.State.UNREAD -> str(R.string.could_not_be_checked_did_not, shop) to Ui.WARN
         StoreListing.State.UNCLEAR -> str(R.string.which_processor_it_is_for_could) to Ui.WARN
         StoreListing.State.NOT_OWNED -> str(R.string.the_account_has_no_licence_for) to Ui.DANGER
-        StoreListing.State.CASE_CLASH -> str(R.string.files_whose_names_differ_only_in) to Ui.DANGER
         StoreListing.State.NO_FILES -> str(R.string.gives_no_mac_files_of_this, shop) to Ui.DANGER
         StoreListing.State.NO_APP -> str(R.string.there_is_no_mac_app_app) to Ui.DANGER
         StoreListing.State.CHECKING -> (if (checking) str(R.string.being_checked)
@@ -649,7 +648,6 @@ class StoreTab(
             str(R.string.gog_has_no_mac_build_of)
         why.contains("Epic has no Mac build") -> str(R.string.epic_has_no_mac_build_of)
         why.contains("old JSON form") -> str(R.string.this_game_s_mac_build_is) + "\n\n$why"
-        why.contains("two files differ only in case") -> str(R.string.the_game_has_files_whose_names) + "\n\n$why"
         else -> why
     }
 
@@ -710,10 +708,10 @@ class StoreTab(
 
     /**
      * Prepares a download behind the preparation window: [run] starts the store's preparation with the [StorePrep]
-     * and a callback; the window closes when it ends (then [prepared] shows the install dialog or why there is none),
-     * or at once on Cancel. A second preparation is not started while one runs.
+     * and a callback; the window closes when it ends (then [prepared] shows the install dialog or why there is none, with
+     * [instead] under it), or at once on Cancel. A second preparation is not started while one runs.
      */
-    private fun withPrepWindow(key: String, name: String, logTag: String, run: (StorePrep, (Boolean, String?, () -> Unit) -> Unit) -> Unit) {
+    private fun withPrepWindow(key: String, name: String, logTag: String, instead: (() -> Unit) -> View? = { null }, run: (StorePrep, (Boolean, String?, () -> Unit) -> Unit) -> Unit) {
         if (preparing.isNotEmpty()) return
         preparing = key
         renderRows()
@@ -736,20 +734,31 @@ class StoreTab(
                 if (prep.cancelled) return@runOnUiThread
                 prepCancel = null
                 runCatching { dialog.dismiss() }
-                prepared(ok, why, show)
+                prepared(ok, why, instead, show)
             }
         }
     }
 
-    /** What a store's "prepare" gives back, on the main thread: the install dialog, or why there is none. */
-    private fun prepared(ok: Boolean, why: String?, show: () -> Unit) {
+    /**
+     * What a store's "prepare" gives back, on the main thread: the install dialog, or why there is none. [instead]: a row
+     * for what may be tried in its place (another branch of the game); what it gets closes the window.
+     */
+    private fun prepared(ok: Boolean, why: String?, instead: (() -> Unit) -> View?, show: () -> Unit) {
         activity.runOnUiThread {
             preparing = ""
             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
             renderRows()
-            if (!ok) AlertDialog.Builder(activity).setTitle(str(R.string.cannot_be_installed))
-                .setMessage(plain(why)).setPositiveButton("OK", null).show()
-            else show()
+            if (ok) { show(); return@runOnUiThread }
+            var window: AlertDialog? = null
+            val b = AlertDialog.Builder(activity).setTitle(str(R.string.cannot_be_installed)).setMessage(plain(why)).setPositiveButton("OK", null)
+            instead { window?.dismiss() }?.let { row ->
+                b.setView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(22), dp(6), dp(22), 0)
+                    addView(row, LinearLayout.LayoutParams(match, wrap))
+                })
+            }
+            window = b.show()
         }
     }
 
@@ -855,12 +864,14 @@ class StoreTab(
         if (preparing.isNotEmpty() || !folderUsable(parent)) return
         // The network first (its question, if any), then the preparation window: never two windows at once.
         StoreNet.gate(activity, game.name, go = {
-            withPrepWindow("steam_${game.appId}", game.name, "MLR_STEAM") { prep, done ->
+            // The branch can be changed whatever the look at this one says: another may be the one that runs here.
+            val another = { close: () -> Unit -> branchRow(game, branch) { b -> close(); askInstall(game, into, b) } }
+            withPrepWindow("steam_${game.appId}", game.name, "MLR_STEAM", another) { prep, done ->
                 SteamStore.prepare(activity, game, parent, prep, branch) { p, why ->
                     done(p != null, why) {
                         confirmInstall(game.name, p!!.plan, p.exe, p.wrapper, p.room, p.free, p.remaining,
                             str(R.string.a_game_protected_by_steam_s),
-                            start = { SteamStore.start(activity, p) }, another = { askInstall(game, it, branch) }, more = { close -> branchRow(game, branch) { b -> close(); askInstall(game, into, b) } })
+                            start = { SteamStore.start(activity, p) }, another = { askInstall(game, it, branch) }, more = another)
                     }
                 }
             }

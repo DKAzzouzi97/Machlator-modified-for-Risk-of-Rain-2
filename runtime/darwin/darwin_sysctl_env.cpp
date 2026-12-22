@@ -538,7 +538,12 @@ extern "C" long darwin_sysconf(int name) {
             *darwin_errno_ptr() = kDarwinEINVAL;
             return -1;
     }
-    MLR_LOGI(kTag, "sysconf(%d) -> %ld", name, r);
+    // Once per name: Baldur's Gate 3 asks for the page size about 2000 times a second (5 of 6 lines of a player's log).
+    static std::atomic<uint64_t> s_logged[4]{};  // a bit per name up to 255
+    const uint64_t bit = uint64_t{1} << (name & 63);
+    if (name < 0 || name > 255 || !(s_logged[name >> 6].fetch_or(bit, std::memory_order_relaxed) & bit)) {
+        MLR_LOGI(kTag, "sysconf(%d) -> %ld (logged once per name)", name, r);
+    }
     return r;
 }
 

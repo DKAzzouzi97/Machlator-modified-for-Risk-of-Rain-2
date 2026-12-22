@@ -23,7 +23,9 @@
 #include "metal_runtime_scene_rule.hpp"
 #include "bake_skip.hpp"
 #include "copy_wait.hpp"
+#include "heat_hold.hpp"
 #include "split_pass.hpp"
+#include "vis_slots.hpp"
 #include "lost_pipelines.hpp"
 #include "open_cmdbufs.hpp"
 
@@ -777,9 +779,12 @@ void set_fps_limit(uint32_t fps) {
 
 void set_thermal_guard(bool on) {
     thermal_guard::g_on.store(on, std::memory_order_relaxed);
-    MLR_LOGI(kTag, "Thermal guard: %s (30 fps while the 10 s thermal headroom forecast is >= %.2f, released at <= %.2f)",
-             on ? "on" : "off", thermal_guard::kEngage, thermal_guard::kRelease);
+    MLR_LOGI(kTag, "Thermal guard: %s (30 fps from a 10 s thermal headroom forecast of %.2f, or of %.2f when it would reach %.2f "
+             "in a minute; released at <= %.2f)", on ? "on" : "off", HeatHold::kAlways, HeatHold::kWatch, HeatHold::kSoon,
+             HeatHold::kRelease);
 }
+
+bool thermal_guard_holds() { return thermal_guard::g_capped.load(std::memory_order_relaxed); }
 
 void set_rt_gpu_family(bool on) {
     g_rt_gpu_family.store(on, std::memory_order_relaxed);

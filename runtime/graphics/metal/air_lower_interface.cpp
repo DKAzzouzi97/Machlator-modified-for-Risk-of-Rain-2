@@ -308,6 +308,23 @@ void AirLowering::lower_ret(const AirInst& inst) {
                 return;
         }
     };
+    // The value the shader put into member `fi` of the struct it returns (`return { depth };`); 0 = not known (the struct
+    // comes from a phi, a call...): the member is read out of the struct. What was put in dominates the insertion and so
+    // the return; where values cross blocks through variables (struct_spill) only the returning block is looked at, for
+    // nobody has announced this use to them.
+    auto member_put_in = [&](uint32_t fi) -> uint32_t {
+        uint32_t agg = inst.args[0];
+        for (size_t k = static_cast<size_t>(&inst - mod.insts.data()); k-- > 0;) {
+            const AirInst& put = mod.insts[k];
+            if (struct_spill && put.bb_idx != inst.bb_idx) return 0;
+            if (put.val_idx != agg) continue;
+            if (put.rec_code != 27 /* INSERTVAL */ || put.args.size() < 2 || put.indices.size() != 1) return 0;
+            if (mod.values[put.args[0]].type_id != mod.values[agg].type_id) return 0;
+            if (put.indices[0] == fi) return get_val(put.args[1]);
+            agg = put.args[0];
+        }
+        return 0;
+    };
     if (fn.stage == ShaderStage::Vertex && clip_emul && out_clip != 0) {
         // Emulated clip distances: 1.0 (keep) first, the shader's own [[clip_distance]] values overwrite below.
         const uint32_t one = spv.const_f32(1.0f);
@@ -381,6 +398,16 @@ void AirLowering::lower_ret(const AirInst& inst) {
             if (rt_air < mod.types.size() && mod.types[rt_air].kind == AirType::Struct) {
                 for (uint32_t fi = 0; fi < mod.types[rt_air].elems.size() && fi < out_targets.size(); ++fi) {
                     uint32_t fair_t = mod.types[rt_air].elems[fi];
+                    // The depth is stored as it was computed, not by way of the struct: Qualcomm's compiler cannot take
+                    // a depth that was inserted into a struct in a shader that also discards. On an Adreno 825 it
+                    // refuses the pipeline (VK_ERROR_UNKNOWN), on an 850 it crashed (Baldur's Gate 3's hair,
+                    // fs:349c84357740, 2026-12-22). Colours that go the same way are fine there and stay as they are.
+                    if (fi < frag_out_kind.size() && frag_out_kind[fi] == FragOut::Depth) {
+                        if (const uint32_t depth = member_put_in(fi); depth != 0) {
+                            store_frag_output(fi, depth, fair_t);
+                            continue;
+                        }
+                    }
                     uint32_t ft = map_type(fair_t);
                     uint32_t fv = spv.alloc_id();
                     spv.emit_op(81, {ft, fv, rv, fi});

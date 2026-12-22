@@ -110,6 +110,27 @@ private fun lookTests() {
     check("an arm64 tool does not make an Intel game one", Shelf(game("G.app", "G", intel) + game("Game Updater.app", "U", arm)).look().result == StoreListing.INTEL_ONLY)
     check("names in another case", Shelf(mapOf("G.app/contents/info.plist" to plist("GAME"), "G.app/contents/macos/Game" to arm)).look().result == StoreListing.ARM64)
 
+    // Arma 3 from Steam: an old port in a wrapper, the native program beside it, both offered by the store.
+    val wrapped = game("Old.app", "Old", arm) + listOf("Old.app/Contents/Resources/eonJitIntel64.cache", "Old.app/Contents/Resources/x.vpfs", "Old.app/Contents/Frameworks/libxed.dylib").associateWith { arm }
+    val both = wrapped + game("Old AS Native.app", "Native", arm)
+    val options = listOf("Old.app", "Old AS Native.app")
+    check("a wrapped program alone", Shelf(wrapped).look().let { it.result == StoreListing.ARM64 && it.wrapper?.kind == "eON" })
+    check("the native program beside a wrapped one", Shelf(both).look(launch = options).let { it.exe?.path == "Old AS Native.app/Contents/MacOS/Native" && it.wrapper == null }, Shelf(both).look(launch = options).describe())
+    check("... an Intel one is no better", Shelf(wrapped + game("Old AS Native.app", "Native", intel)).look(launch = options).let { it.exe?.path == "Old.app/Contents/MacOS/Old" && it.wrapper?.kind == "eON" })
+    check("... and one the store does not start does not count", Shelf(both).look(launch = listOf("Old.app")).let { it.exe?.path == "Old.app/Contents/MacOS/Old" && it.wrapper?.kind == "eON" })
+    check("the wrapper's files beside the programs count for each", Shelf(both + mapOf("game.vpfs" to arm, "libxed.dylib" to arm)).look(launch = options).wrapper?.kind == "eON")
+
+    // Names that differ only in case are one file, on a Mac's disk as on the phone's.
+    fun item(path: String, b: ByteArray, group: String = "g") = StoreDownload.Item(path, b.size.toLong(), sha(b), group, listOf(StoreDownload.Chunk(sha(b), 0, b.size, null)), false)
+    fun laid(vararg items: StoreDownload.Item) = StoreDownload.layOut("Case", File("case"), File("case.journal"), items.toList(), emptyList(), emptyList(), listOf("7: add-on"), "v1")
+    val a = byteArrayOf(1, 2, 3); val b = byteArrayOf(4, 5)
+    val alike = laid(item("Dta/languagelist.bin", a), item("x", b), item("Dta/languageList.bin", a))
+    check("two names of the same file: the first", alike.files.map { it.path } == listOf("Dta/languagelist.bin", "x") && alike.bytes == 5L, alike.files.map { it.path })
+    check("... and it is noted", alike.leftOut.size == 2 && "Dta/languageList.bin" in alike.leftOut[1] && "the same file" in alike.leftOut[1], alike.leftOut)
+    val differ = laid(item("Base/a.pk3", a, "1"), item("x", b), item("base/a.pk3", b, "2"))
+    check("two files under one name: the last, in the first one's place", differ.files.map { it.path + it.group } == listOf("base/a.pk32", "xg") && "3 bytes, 2 taken" in differ.leftOut[1], differ.leftOut)
+    check("other names stay as they are", laid(item("b", a), item("a", a), item("c", b)).let { p -> p.files.map { it.path } == listOf("b", "a", "c") && p.leftOut == listOf("7: add-on") })
+
     // Nothing to run, and why.
     val bare = Shelf(mapOf("hl2_osx" to intel)).look(listOf("5: no public manifest", "6: Steam gave no key (not owned)"))
     check("no .app", bare.result == StoreListing.NOTHING && bare.reason == StoreListing.REASON_NO_APP + "; 6: Steam gave no key (not owned)", bare.reason)

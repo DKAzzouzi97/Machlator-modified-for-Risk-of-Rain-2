@@ -222,6 +222,8 @@
     <string name="checking_the_files_2">Checking the files: %1$s%%</string>
     <string name="checking_the_image">Checking the image</string>
     <string name="checking_whether_there_is_an_arm64">Checking whether there is an arm64 build…</string>
+    <string name="choose_a_file">Choose a file</string>
+    <string name="choose_a_folder">Choose a folder</string>
     <string name="choose_lossless_dll">Choose Lossless.dll</string>
     <string name="chord">Chord</string>
     <string name="chord_all_together">Chord: all together</string>
@@ -459,7 +461,6 @@
     <string name="file_2">" (file: %1$s)"</string>
     <string name="file_too_small">%1$s: file too small</string>
     <string name="files_are_being_deleted_wait">A game\'s files are being deleted. Install the update when that is done.</string>
-    <string name="files_whose_names_differ_only_in">Files whose names differ only in case: cannot be installed here</string>
     <string name="filter_files">Own files</string>
     <string name="filter_supported">Supported</string>
     <string name="find_setting">Find a setting</string>
@@ -781,6 +782,7 @@
     <string name="installed_but_file_s_differ_from">"Installed, but %1$s file(s) differ from the ones the publisher signed and were installed as the image holds them. If the game lacks sound or closes, these are the first suspects:\n"</string>
     <string name="installed_but_link_s_inside_the">"Installed, but %1$s link(s) inside the game could not be made as copies; the game may miss them:\n"</string>
     <string name="installed_check_and_repair_the_files">Installed; check and repair the files</string>
+    <string name="installed_in_the_image">Installed: %1$s. In the image: %2$s.</string>
     <string name="installed_version">Installed version</string>
     <string name="installed_with_a_remark">Installed with a remark</string>
     <string name="installing">Installing</string>
@@ -1019,6 +1021,7 @@
     <string name="no_pc_answered_is_machlator_host">No PC answered. Is Machlator Host running? Enter its address below if the network drops broadcasts.</string>
     <string name="no_probe_one_is_still_pending">No probe: one is still pending, or the log folder is unknown</string>
     <string name="no_read_permission">No read permission: %1$s</string>
+    <string name="no_room_for_both_versions">No room for both versions</string>
     <string name="no_saves_found">No saves found.</string>
     <string name="no_saves_yet">No saves yet.</string>
     <string name="none">none</string>
@@ -1271,6 +1274,7 @@
     <string name="save_files_changed_both_on_the">%1$s save files changed both on the phone and in the cloud.</string>
     <string name="save_to_a_file">Save to a file…</string>
     <string name="saves">Saves</string>
+    <string name="saves_and_settings_stay_files_you">Saves and settings stay. Files you added inside the game itself, mods for example, are not carried over.</string>
     <string name="saves_close_game_first">Close the game first: it is running</string>
     <string name="saves_export_failed">Export failed: %1$s</string>
     <string name="saves_exported">"Saves exported: "</string>
@@ -1532,7 +1536,6 @@
     <string name="the_game_does_not_read_gamepads">The game does not read gamepads: yours works as a mouse and keys, the one on the screen too.</string>
     <string name="the_game_does_not_read_gamepads_2">The game does not read gamepads: it will not answer.</string>
     <string name="the_game_gets_a_few_seconds">The game gets a few seconds to save and end by itself.</string>
-    <string name="the_game_has_files_whose_names">The game has files whose names differ only in the case of letters; the phone\'s storage cannot hold both.</string>
     <string name="the_game_in_this_folder_is">%1$s\n\nThe game in this folder is installed and stays as it is; only this record of a download is removed:\n%2$s</string>
     <string name="the_game_is_being_updated">the game is being updated</string>
     <string name="the_game_is_no_longer_in">The game is no longer in the list: refresh the library</string>
@@ -1543,6 +1546,7 @@
     <string name="the_game_is_told_its_window">The game is told its window lost the focus; most games pause, some only mute the sound.</string>
     <string name="the_game_itself_draws_the_scene">The game itself draws the scene smaller: its dynamic resolution or its own upscaler.</string>
     <string name="the_game_may_turn_the_screen">The game may turn the screen to HDR10 if the phone supports it. On some phones the picture turns dark grey without colours; then turn this off. Off: the game\'s HDR picture is converted to normal (SDR).</string>
+    <string name="the_game_needs_an_ordinary_file">The game opens the file itself, so it must be an ordinary file in the phone\'s storage, on a memory card or on a USB drive. In the picker open the storage itself, not \"Downloads\" or \"Recent\", and choose the file there.</string>
     <string name="the_game_reads_gamepads_and_gets">The game reads gamepads and gets yours as it is, the one on the screen too.</string>
     <string name="the_game_reserves_more_video_memory">The game reserves more video memory than it fills; only the part it uses is taken. Turnip only. If the picture has glitches or the game hangs, turn it off. Applies when the game starts.</string>
     <string name="the_game_s_app_cannot_be">the game\'s .app cannot be read</string>
@@ -1568,12 +1572,14 @@
     <string name="the_gamepad_works_as_a_mouse_2">The gamepad works as a mouse and keys, %1$s is the left mouse button.</string>
     <string name="the_height_stays_the_chosen_render">The height stays the chosen render height, the width follows the ratio. Screen: the own proportions of this phone or tablet, the picture fills it without bars: a real wider view where the game follows, where it keeps its own shape, enlarged with its edges cut off (or stretched, a choice in the game\'s panel). Wider means more pixels and more GPU load. With another ratio a game that does not support it shows bars. Full screen can also be switched in the game.</string>
     <string name="the_image_and_the_game_s">The image and the game\'s folder are on different storage: the game needs its full size where it is installed; using the image up only frees room where the image lies.</string>
+    <string name="the_image_is_checked_first_then">The image is checked first. Then the installed version is deleted and the new one is unpacked in its place. Until that is finished the game cannot be started. Saves and settings stay.</string>
     <string name="the_image_is_compressed_the_game">The image is compressed: the game (%1$s) is larger than the image (%2$s). Using the image up frees only the image\'s size, so the difference must be free.</string>
     <string name="the_image_is_encrypted_a_mac">The image is encrypted (a Mac asks for a password): such images are not supported.</string>
     <string name="the_image_is_whole_but_this">The image is whole, but this version cannot install it.</string>
     <string name="the_image_must_be_an_ordinary">The image must be an ordinary file in the phone\'s storage or on a memory card (it is cut while it is unpacked). In the picker open the phone\'s storage itself, not \"Downloads\" or \"Recent\", and choose the file there.\n\n%1$s</string>
     <string name="the_image_will_be_destroyed">The image will be destroyed</string>
     <string name="the_installation_stopped">The installation stopped</string>
+    <string name="the_installed_version_stays_as_it">The installed version stays as it is.</string>
     <string name="the_kernel_refused_the_gpu_turbo">The kernel refused the GPU Turbo request (see the log)</string>
     <string name="the_key_of_this_device_and">The key of this device and the cached list are deleted. Installed games stay.</string>
     <string name="the_latest_release_has_no_apk">the latest release has no APK this app can check</string>
@@ -1584,6 +1590,7 @@
     <string name="the_npu_files_are_installed">The NPU files are installed</string>
     <string name="the_npu_is_being_prepared">, the NPU is being prepared</string>
     <string name="the_old_user_ini_was_deleted">The old user.ini was deleted.</string>
+    <string name="the_old_version_has_been_deleted">The old version has been deleted already: the game will have to be installed again.</string>
     <string name="the_package_has_no_named_in">the package has no %1$s (named in meta.json)</string>
     <string name="the_password_goes_to_steam_over">The password goes to Steam over an encrypted connection and is not saved; the launcher keeps only the key Steam issues for this device, until you sign out. Steam\'s agreement does not provide for third-party clients: using one is at your own risk.</string>
     <string name="the_pc_does_not_answer_is">The PC does not answer. Is Machlator Host running on it, and are the phone and the PC on the same Wi-Fi network? A firewall on the PC may also block it (TCP 47632, UDP 47631).</string>
@@ -1596,6 +1603,7 @@
     <string name="the_phone_does_not_let_the">The phone does not let the app read or write there. The drive may be connected for reading only.</string>
     <string name="the_phone_does_not_let_the_2">The phone does not let the app open this place as ordinary files. Choose a folder in the phone\'s storage, on a memory card or on a USB drive.</string>
     <string name="the_phone_is_hot_compiling_slower">The phone is hot: compiling slower so it can cool down (setting: Game → Shaders).</string>
+    <string name="the_phone_is_hot_held_to_30">The phone is hot: 30 fps until it cools down (menu → Speed → Thermal guard)</string>
     <string name="the_phone_is_not_on_wi">The phone is not on Wi-Fi: PCs on the home network cannot be found.</string>
     <string name="the_phone_is_on_a_mobile">The phone is on a mobile or metered network (a hotspot counts too), and downloading over it is off. A game can take many gigabytes of your data plan.</string>
     <string name="the_phone_will_have_to_be">The phone will have to be paired with this PC again.</string>
@@ -1630,6 +1638,7 @@
     <string name="the_update_has_begun">Part of the files of %1$s are already new. If you cancel now, the game may not start until it is updated to the end.</string>
     <string name="the_update_has_not_begun">%1$s stays as it is: none of its files have been changed yet.</string>
     <string name="the_update_is_in_downloads">The update is in Downloads</string>
+    <string name="the_version_in_the_image_is">The version in the image is older than the installed one.</string>
     <string name="the_video_was_not_saved">The video was not saved: %1$s</string>
     <string name="theme">Theme</string>
     <string name="theme_black">Black</string>
@@ -1749,6 +1758,7 @@
     <string name="unpacking">Unpacking %1$s…</string>
     <string name="unreal_engine_5_draws_most_of">Unreal Engine 5 draws most of the scene with Nanite: very detailed models drawn by compute shaders, heavy for a phone. On: the game draws the simpler versions of the same models that its files keep for computers without Nanite, through the usual path. Faster, but edges and far objects look coarser. Also a way out when the picture stays black. Takes effect at the next start of the game.</string>
     <string name="unreal_games_also_get_a_limit">" Unreal games also get a limit on their texture pool (r.Streaming.PoolSize): 8 GB 700 MiB, 6 GB 500 MiB, 4 GB 350 MiB; textures then come in at a lower detail sooner."</string>
+    <string name="update_2">Update %1$s (%2$s)?</string>
     <string name="update_all">Update all</string>
     <string name="update_available">Update available</string>
     <string name="update_available_2">" · update %1$s available"</string>

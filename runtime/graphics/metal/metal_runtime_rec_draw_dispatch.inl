@@ -857,7 +857,8 @@ void enc_draw_indexed_indirect(MlrMTLRenderCommandEncoder* enc, uint64_t prim, u
 // VK_QUERY_TYPE_OCCLUSION query in the pass's pool (vis_pool_begin_locked) and the results are copied into the
 // slots after the pass. A slot that cannot get its own query -- enabled more than once in the pass (Metal sums the
 // draws of all of them), the pool's reset range exhausted, no pool -- is still written "visible" (Boolean 1,
-// Counting 65536 samples): it only costs culling, never a missing object.
+// Counting 65536 samples): it only costs culling, never a missing object. So is one a draw was left out of
+// (vis_draw_left_out).
 MlrMTLRenderCommandEncoder* vis_owner(MlrMTLRenderCommandEncoder* enc) {
     return enc->parallel_child && enc->parallel_root ? enc->parallel_root : enc;
 }
@@ -876,9 +877,21 @@ void vis_end_active_locked(MlrMTLRenderCommandEncoder* enc) {
 // for none or every call was dropped): every call counted by what became of it, one line per 10 s (vis_stats_line).
 namespace vis_stats {
 std::atomic<uint64_t> calls{0}, boolean{0}, counting{0}, disabled{0}, no_buffer{0}, outside_pass{0}, begun{0},
-    no_query{0}, slots_copied{0}, slots_visible{0}, read_zero{0}, read_nonzero{0}, read_unmapped{0};
+    no_query{0}, lacking{0}, slots_copied{0}, slots_visible{0}, read_zero{0}, read_nonzero{0}, read_unmapped{0};
 std::atomic<bool> first_logged{false};
 }  // namespace vis_stats
+
+// A draw of this encoder is left out until its pipeline is built. A query that counts now would miss it: its slot is
+// written "visible" (vis_answer_visible). Up to 0.5.76 such a draw waited for its pipeline: Super Mario Odyssey, which counts
+// through most of its passes, stood still for 40 to 120 ms at every new effect (2026-12-22, log 205946).
+void vis_draw_left_out(MlrMTLRenderCommandEncoder* enc) {
+    if (!enc->vis_active || std::exchange(enc->vis_lacks_draw, true)) return;
+    MlrMTLRenderCommandEncoder* owner = vis_owner(enc);
+    std::lock_guard lock(g_vis_mtx);
+    if (owner->vis_slots && vis_answer_visible(*owner->vis_slots, enc->vis_active - 1)) {
+        vis_stats::lacking.fetch_add(1, std::memory_order_relaxed);
+    }
+}
 
 void enc_set_visibility_result_mode(MlrMTLRenderCommandEncoder* enc, objc::SEL, uint64_t mode, uint64_t offset) {
     if (!enc) return;
@@ -947,6 +960,7 @@ void enc_set_visibility_result_mode(MlrMTLRenderCommandEncoder* enc, objc::SEL, 
         enc->vis_active = q + 1;
         enc->vis_active_off = offset;
         enc->vis_active_mode = static_cast<uint32_t>(mode);
+        enc->vis_lacks_draw = false;
         vis_stats::begun.fetch_add(1, std::memory_order_relaxed);
     } else {
         vis_stats::no_query.fetch_add(1, std::memory_order_relaxed);
@@ -1094,7 +1108,7 @@ void vis_check_on_complete(MlrMTLCommandBuffer* cb, bool read) {
 void vis_stats_line(double secs) {
     using namespace vis_stats;
     static uint64_t p_calls = 0, p_bool = 0, p_count = 0, p_dis = 0, p_nobuf = 0, p_out = 0, p_begun = 0, p_noq = 0,
-                    p_copied = 0, p_visible = 0, p_zero = 0, p_nonzero = 0, p_unmapped = 0, p_frames = 0;
+                    p_lacking = 0, p_copied = 0, p_visible = 0, p_zero = 0, p_nonzero = 0, p_unmapped = 0, p_frames = 0;
     auto delta = [](const std::atomic<uint64_t>& a, uint64_t& prev) {
         const uint64_t v = a.load(std::memory_order_relaxed);
         const uint64_t d = v - prev;
@@ -1107,7 +1121,7 @@ void vis_stats_line(double secs) {
     const auto calls_d = delta(calls, p_calls);
     const auto bool_d = delta(boolean, p_bool), count_d = delta(counting, p_count), dis_d = delta(disabled, p_dis);
     const auto nobuf_d = delta(no_buffer, p_nobuf), out_d = delta(outside_pass, p_out);
-    const auto begun_d = delta(begun, p_begun), noq_d = delta(no_query, p_noq);
+    const auto begun_d = delta(begun, p_begun), noq_d = delta(no_query, p_noq), lacking_d = delta(lacking, p_lacking);
     const auto copied_d = delta(slots_copied, p_copied), visible_d = delta(slots_visible, p_visible);
     const auto zero_d = delta(read_zero, p_zero), nonzero_d = delta(read_nonzero, p_nonzero);
     const auto unmapped_d = delta(read_unmapped, p_unmapped);
@@ -1118,10 +1132,10 @@ void vis_stats_line(double secs) {
     }
     MLR_LOGI(kTag, "Visibility results %.1fs: %llu calls (%.1f/frame: Boolean %llu, Counting %llu, Disabled %llu) | "
              "dropped: no visibilityResultBuffer %llu, encoder records nothing %llu | GPU queries begun %llu, enables "
-             "without a query %llu | slots: from GPU queries %llu, written \"visible\" %llu | at completion, before the "
-             "game's handlers: %llu say 0 (occluded), %llu > 0, %llu in a buffer without a CPU mapping%s",
+             "without a query %llu | slots: from GPU queries %llu, written \"visible\" %llu (%llu because a draw was left "
+             "out) | at completion, before the game's handlers: %llu say 0 (occluded), %llu > 0, %llu in a buffer without a CPU mapping%s",
              secs, calls_d, static_cast<double>(calls_d) / frames, bool_d, count_d, dis_d, nobuf_d, out_d, begun_d,
-             noq_d, copied_d, visible_d, zero_d, nonzero_d, unmapped_d,
+             noq_d, copied_d, visible_d, lacking_d, zero_d, nonzero_d, unmapped_d,
              g_debug_opts.vis_all_visible ? " | all-visible DIAGNOSTIC marker on: every slot written \"visible\"" : "");
 }
 

@@ -424,11 +424,121 @@ static void test_tasks_and_pasteboard() {
     CHECK(msg<bool>(pb, "canReadObjectForClasses:options:", classes, static_cast<void*>(nullptr)));
     CHECK_TEXT(text(msg(msg(pb, "readObjectsForClasses:options:", classes, static_cast<void*>(nullptr)), "firstObject")), "exalted");
 
-    void* panel = msg(cls("NSOpenPanel"), "openPanel");
-    msg<void>(panel, "setCanChooseFiles:", true);
-    CHECK(msg<int64_t>(panel, "runModal") == 0);
-    CHECK(msg<uint64_t>(msg(panel, "URLs"), "count") == 0);
     CHECK(msg<uint64_t>(msg(msg(cls("NSFontManager"), "sharedFontManager"), "availableFonts"), "count") == 0);
+}
+
+// NSOpenPanel: without a picker on the other side "cancelled" at once, with one what the player chose there.
+static fw::FilePanelRequest g_asked;
+static int g_asks = 0;
+static int64_t g_panel_said = -1;
+static std::string g_panel_urls;
+static void* g_panel = nullptr;
+static std::string panel_urls(void* panel) {
+    void* urls = msg(panel, "URLs");
+    std::string out;
+    for (uint64_t i = 0; i < msg<uint64_t>(urls, "count"); ++i) {
+        void* u = msg(urls, "objectAtIndex:", i);
+        CHECK(msg<bool>(u, "isFileURL"));
+        out += (i ? "|" : "") + text(msg(u, "path"));
+    }
+    return out;
+}
+static void test_open_panel() {
+    static Block done{.invoke = reinterpret_cast<void*>(+[](Block*, int64_t response) {
+        g_panel_said = response;
+        g_panel_urls = panel_urls(g_panel);
+    })};
+    void* const handler = &done;
+    void* panel = g_panel = msg(cls("NSOpenPanel"), "openPanel");
+    CHECK(msg<bool>(panel, "canChooseFiles") && !msg<bool>(panel, "canChooseDirectories") && !msg<bool>(panel, "allowsMultipleSelection"));
+
+    // No picker (the warm-up run, the Linux tool): the handler hears so on the main run loop, never inside the call.
+    msg<void>(panel, "beginWithCompletionHandler:", handler);
+    CHECK(g_panel_said == -1);
+    darwin_dispatch_drain_main_queue();
+    CHECK(g_panel_said == 0);
+    CHECK(msg<int64_t>(panel, "runModal") == 0);
+    CHECK(!msg(panel, "URL"));
+
+    static bool s_shows = true;
+    fw::set_file_panel_sink(+[](const fw::FilePanelRequest& r) {
+        g_asked = r;
+        ++g_asks;
+        return s_shows;
+    });
+    // Two files, one with a name beyond U+FFFF.
+    msg<void>(panel, "setAllowsMultipleSelection:", true);
+    msg<void>(panel, "setTitle:", str("Open"));
+    msg<void>(panel, "setMessage:", str("Choose prod.keys"));
+    msg<void>(panel, "setPrompt:", str("Take"));
+    msg<void>(panel, "setDirectoryURL:", msg(cls("NSURL"), "fileURLWithPath:", str("/storage/emulated/0/Games")));
+    CHECK_TEXT(text(msg(panel, "message")), "Choose prod.keys");
+    CHECK_TEXT(text(msg(panel, "prompt")), "Take");
+    CHECK_TEXT(text(msg(msg(panel, "directoryURL"), "path")), "/storage/emulated/0/Games");
+    g_panel_said = -1;
+    msg<void>(panel, "beginWithCompletionHandler:", handler);
+    CHECK(g_asks == 1 && g_asked.files && !g_asked.folders && g_asked.multiple);
+    CHECK_TEXT(g_asked.text, "Choose prod.keys");
+    CHECK_TEXT(g_asked.start, "/storage/emulated/0/Games");
+    darwin_dispatch_drain_main_queue();
+    CHECK(g_panel_said == -1);  // the picker is still open
+    // Another panel meanwhile, and an answer to a panel that is not shown.
+    static int64_t s_second = -1;
+    static Block second{.invoke = reinterpret_cast<void*>(+[](Block*, int64_t response) { s_second = response; })};
+    msg<void>(msg(cls("NSOpenPanel"), "openPanel"), "beginSheetModalForWindow:completionHandler:", static_cast<void*>(nullptr), static_cast<void*>(&second));
+    fw::file_panel_answer(g_asked.id + 7, {"/wrong"}, "");
+    darwin_dispatch_drain_main_queue();
+    CHECK(g_asks == 1 && s_second == 0 && g_panel_said == -1);
+    fw::file_panel_answer(g_asked.id, {"/storage/1A2B-3C4D/a b.nsp", "/storage/emulated/0/\U0001f3ae/prod.keys"}, "two");
+    CHECK(g_panel_said == -1);  // on the main run loop, not on the thread that answers
+    fw::file_panel_answer(g_asked.id, {"/late"}, "");  // once only
+    darwin_dispatch_drain_main_queue();
+    CHECK(g_panel_said == 1);
+    CHECK_TEXT(g_panel_urls, "/storage/1A2B-3C4D/a b.nsp|/storage/emulated/0/\U0001f3ae/prod.keys");
+    CHECK_TEXT(text(msg(msg(panel, "URL"), "path")), "/storage/1A2B-3C4D/a b.nsp");
+
+    // The same panel for a folder, closed without a choice: nothing of the last choice is left.
+    msg<void>(panel, "setCanChooseFiles:", false);
+    msg<void>(panel, "setCanChooseDirectories:", true);
+    msg<void>(panel, "setAllowsMultipleSelection:", false);
+    msg<void>(panel, "setMessage:", static_cast<void*>(nullptr));
+    msg<void>(panel, "beginSheetModalForWindow:completionHandler:", static_cast<void*>(nullptr), handler);
+    CHECK(g_asks == 2 && !g_asked.files && g_asked.folders && !g_asked.multiple);
+    CHECK_TEXT(g_asked.text, "Open");
+    fw::file_panel_answer(g_asked.id, {}, "cancelled");
+    darwin_dispatch_drain_main_queue();
+    CHECK(g_panel_said == 0);
+    CHECK_TEXT(g_panel_urls, "");
+    CHECK(!msg(panel, "URL"));
+
+    // -runModal, answered from another thread; what waits on the main run loop goes on meanwhile.
+    static bool s_turned = false;
+    objc::register_class_method(static_cast<ObjcClass*>(cls("NSThread")), "isMainThread", reinterpret_cast<IMP>(+[](ObjcClass*, SEL) { return true; }));
+    darwin_main_run_loop_perform_f(nullptr, +[](void*) { s_turned = true; });
+    std::thread player([] {
+        while (g_asks < 3 || !s_turned) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        fw::file_panel_answer(g_asked.id, {"/storage/emulated/0/Switch"}, "");
+    });
+    CHECK(msg<int64_t>(panel, "runModal") == 1);
+    player.join();
+    CHECK(s_turned);
+    CHECK_TEXT(panel_urls(panel), "/storage/emulated/0/Switch");
+
+    // A picker that does not come up, and a panel that takes nothing.
+    s_shows = false;
+    g_panel_said = -1;
+    msg<void>(panel, "beginWithCompletionHandler:", handler);
+    CHECK(g_asks == 4);
+    darwin_dispatch_drain_main_queue();
+    CHECK(g_panel_said == 0);
+    s_shows = true;
+    msg<void>(panel, "setCanChooseDirectories:", false);
+    CHECK(msg<int64_t>(panel, "runModal") == 0 && g_asks == 4);
+
+    // A new panel has the defaults; saving is still "cancelled" and asks nobody.
+    CHECK(msg<bool>(msg(cls("NSOpenPanel"), "openPanel"), "canChooseFiles"));
+    CHECK(msg<int64_t>(msg(cls("NSSavePanel"), "savePanel"), "runModal") == 0 && g_asks == 4);
+    fw::set_file_panel_sink(nullptr);
 }
 
 static void test_core_functions() {
@@ -1060,6 +1170,7 @@ int main(int argc, char** argv) {
     test_property_lists(std::string(argv[1]) + "/..");
     test_sizes();
     test_tasks_and_pasteboard();
+    test_open_panel();
     test_core_functions();
     test_storyboard();
     test_code_storyboard();

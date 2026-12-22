@@ -219,6 +219,8 @@
     <string name="checking_the_files_2">Перевірка файлів: %1$s%%</string>
     <string name="checking_the_image">Перевірка образу</string>
     <string name="checking_whether_there_is_an_arm64">Перевіряю, чи є версія для arm64…</string>
+    <string name="choose_a_file">Вибрати файл</string>
+    <string name="choose_a_folder">Вибрати папку</string>
     <string name="choose_lossless_dll">Вибрати Lossless.dll</string>
     <string name="chord">Комбінація</string>
     <string name="chord_all_together">Комбінація: разом</string>
@@ -468,7 +470,6 @@
     <string name="file_2">" (файл: %1$s)"</string>
     <string name="file_too_small">%1$s: файл замалий</string>
     <string name="files_are_being_deleted_wait">Видаляються файли гри. Установіть оновлення, коли видалення завершиться.</string>
-    <string name="files_whose_names_differ_only_in">Файли, чиї назви відрізняються лише регістром: тут не встановити</string>
     <string name="filter_files">Власні файли</string>
     <string name="filter_supported">Підтримуються</string>
     <string name="find_setting">Знайти налаштування</string>
@@ -781,6 +782,7 @@
     <string name="installed_but_file_s_differ_from">"Встановлено, але файлів, що відрізняються від підписаних видавцем: %1$s. Їх поставлено такими, які в образі. Якщо в грі немає звуку або вона закривається, причина найімовірніше в них:\n"</string>
     <string name="installed_but_link_s_inside_the">"Встановлено, але посилань усередині гри, які не вдалося зробити копіями: %1$s. Грі їх може забракнути:\n"</string>
     <string name="installed_check_and_repair_the_files">Встановлено; перевірити й полагодити файли</string>
+    <string name="installed_in_the_image">Встановлено: %1$s. В образі: %2$s.</string>
     <string name="installed_version">Встановлена версія</string>
     <string name="installed_with_a_remark">Встановлено із зауваженням</string>
     <string name="installing">Встановлення</string>
@@ -1012,6 +1014,7 @@
     <string name="no_pc_answered_is_machlator_host">Жоден ПК не відповів. Чи запущено Machlator Host? Якщо мережа не пропускає широкомовні запити, введіть адресу нижче.</string>
     <string name="no_probe_one_is_still_pending">Знімка не буде: попередній ще не знято або папка логів невідома</string>
     <string name="no_read_permission">Немає прав читання: %1$s</string>
+    <string name="no_room_for_both_versions">Немає місця для двох версій</string>
     <string name="no_saves_found">Збережень не знайдено.</string>
     <string name="no_saves_yet">Збережень поки немає.</string>
     <string name="none">немає</string>
@@ -1256,6 +1259,7 @@
     <string name="save_files_changed_both_on_the">%1$s файлів збережень змінилися і на телефоні, і в хмарі.</string>
     <string name="save_to_a_file">Зберегти у файл…</string>
     <string name="saves">Збереження</string>
+    <string name="saves_and_settings_stay_files_you">Збереження та налаштування залишаться. Файли, які ви додали всередину самої гри, наприклад моди, не перенесуться.</string>
     <string name="saves_exported">"Збереження вивантажено: "</string>
     <string name="saves_imported">"Збереження імпортовано: "</string>
     <string name="saves_memory_in_games_that_keep">Заощаджує пам\'ять в іграх, які тримають текстури у власних пулах пам\'яті (Metal placement heaps): така текстура кладеться всередину пулу, туди, куди її поставила гра, як на Mac, а не отримує окрему пам\'ять поруч із пулом. В Assassin\'s Creed Shadows це до пів гігабайта. Ці текстури втрачають стиснення GPU, тому гра може працювати трохи повільніше. Якщо видно квадрати сміття або неправильні текстури, вимкніть. Скільки заощаджено, видно в лозі в рядку \"Placement heap textures in heap memory\".</string>
@@ -1506,7 +1510,6 @@
     <string name="the_game_does_not_read_gamepads">Гра не розуміє геймпад, тому він працює як миша й клавіші, екранний теж.</string>
     <string name="the_game_does_not_read_gamepads_2">Гра не розуміє геймпад і відповідати на нього не буде.</string>
     <string name="the_game_gets_a_few_seconds">Грі дається кілька секунд, щоб зберегтися й завершитися самій.</string>
-    <string name="the_game_has_files_whose_names">У грі є файли, чиї назви відрізняються лише регістром літер; пам\'ять телефона не може зберігати обидва.</string>
     <string name="the_game_in_this_folder_is">%1$s\n\nГру в цій папці встановлено, і вона залишається як є; прибирається лише цей запис про завантаження:\n%2$s</string>
     <string name="the_game_is_being_updated">гра оновлюється</string>
     <string name="the_game_is_no_longer_in">Гри вже немає у списку: оновіть список</string>
@@ -1517,6 +1520,7 @@
     <string name="the_game_is_told_its_window">Грі повідомляється, що вікно втратило фокус: більшість ігор стає на паузу, деякі лише глушать звук.</string>
     <string name="the_game_itself_draws_the_scene">Сцену зменшує сама гра: її динамічна роздільність або її апскейлер.</string>
     <string name="the_game_may_turn_the_screen">Гра може ввімкнути на екрані HDR10, якщо телефон його підтримує. На деяких телефонах картинка стає темно-сірою без кольорів — тоді вимкніть. Вимкнено: HDR-картинка гри переводиться у звичайну (SDR).</string>
+    <string name="the_game_needs_an_ordinary_file">Гра відкриває файл сама, тому він має бути звичайним файлом у пам\'яті телефона, на карті пам\'яті або на USB-накопичувачі. У вікні вибору відкрийте саму пам\'ять, а не «Завантаження» чи «Нещодавні», і виберіть файл там.</string>
     <string name="the_game_reads_gamepads_and_gets">Гра розуміє геймпад і отримує його як є, екранний теж.</string>
     <string name="the_game_reserves_more_video_memory">Гра резервує більше відеопам\'яті, ніж заповнює; займається лише потрібна частина. Лише Turnip. Якщо на картинці артефакти або гра зависає, вимкніть. Застосовується під час запуску гри.</string>
     <string name="the_game_s_app_cannot_be">не вдається прочитати .app гри</string>
@@ -1542,12 +1546,14 @@
     <string name="the_gamepad_works_as_a_mouse_2">Геймпад працює як миша й клавіші, %1$s — ліва кнопка миші.</string>
     <string name="the_height_stays_the_chosen_render">Висота залишається вибраною висотою рендера, ширина йде за співвідношенням. «Екран» — пропорції самого телефона чи планшета, картинка на весь екран без смуг: якщо гра підлаштовується — справжній широкий огляд, якщо ні — збільшиться, і краї обріжуться (або розтягнеться, на вибір у панелі гри). Ширше — більше пікселів і навантаження на GPU. За іншого співвідношення гра, яка його не підтримує, покаже смуги. «На весь екран» перемикається і в грі.</string>
     <string name="the_image_and_the_game_s">Образ і папка гри на різних накопичувачах: місце під усю гру потрібне там, куди вона ставиться; витрачання образу звільняє місце лише там, де лежить образ.</string>
+    <string name="the_image_is_checked_first_then">Спочатку перевіряється образ. Потім встановлена версія видаляється, і на її місце розпаковується нова. Поки це не закінчиться, гру не можна запустити. Збереження та налаштування залишаться.</string>
     <string name="the_image_is_compressed_the_game">Образ стиснуто: гра (%1$s) більша за образ (%2$s). Витрачання звільняє лише розмір самого образу, тому різниця має бути вільна.</string>
     <string name="the_image_is_encrypted_a_mac">Образ зашифровано (на Mac він запитує пароль): такі не підтримуються.</string>
     <string name="the_image_is_whole_but_this">Образ цілий, але ця версія не вміє його встановити.</string>
     <string name="the_image_must_be_an_ordinary">Образ має бути звичайним файлом у пам\'яті телефона або на карті пам\'яті (він вкорочується в міру розпакування). У вікні вибору відкрийте саму пам\'ять телефона, а не «Завантаження» чи «Нещодавні», і виберіть файл там.\n\n%1$s</string>
     <string name="the_image_will_be_destroyed">Образ буде знищено</string>
     <string name="the_installation_stopped">Встановлення зупинилося</string>
+    <string name="the_installed_version_stays_as_it">Встановлена версія залишиться як є.</string>
     <string name="the_kernel_refused_the_gpu_turbo">Ядро відхилило запит GPU Turbo (див. лог)</string>
     <string name="the_key_of_this_device_and">Ключ цього пристрою і збережений список видаляються. Встановлені ігри залишаються.</string>
     <string name="the_latest_release_has_no_apk">в останньому релізі немає APK, який можна перевірити</string>
@@ -1558,6 +1564,7 @@
     <string name="the_npu_files_are_installed">Файли для NPU встановлено</string>
     <string name="the_npu_is_being_prepared">, NPU готується</string>
     <string name="the_old_user_ini_was_deleted">Старий user.ini видалено.</string>
+    <string name="the_old_version_has_been_deleted">Стару версію вже видалено: гру доведеться встановити знову.</string>
     <string name="the_package_has_no_named_in">у пакеті немає %1$s (вказаний у meta.json)</string>
     <string name="the_password_goes_to_steam_over">Пароль іде в Steam шифрованим з\'єднанням і не зберігається; лаунчер зберігає лише ключ, який Steam видає цьому пристрою, доки ви не вийдете. Угода Steam сторонніх клієнтів не передбачає: користуватися таким — на ваш ризик.</string>
     <string name="the_pc_does_not_answer_is">ПК не відповідає. Чи запущено на ньому Machlator Host і чи в одній мережі Wi-Fi телефон і ПК? Його може блокувати й брандмауер ПК (TCP 47632, UDP 47631).</string>
@@ -1570,6 +1577,7 @@
     <string name="the_phone_does_not_let_the">Телефон не дає застосунку читати або писати в цьому місці. Можливо, накопичувач підключено лише для читання.</string>
     <string name="the_phone_does_not_let_the_2">Телефон не дає застосунку відкрити це місце як звичайні файли. Виберіть папку в пам\'яті телефона, на карті пам\'яті або на USB-накопичувачі.</string>
     <string name="the_phone_is_hot_compiling_slower">Телефон нагрівся: компіляцію сповільнено, щоб він охолов (налаштування: Гра → Шейдери).</string>
+    <string name="the_phone_is_hot_held_to_30">Телефон нагрівся: 30 fps, доки він не охолоне (меню → Швидкість → Тепловий захист)</string>
     <string name="the_phone_is_not_on_wi">Телефон не у Wi-Fi: ПК домашньої мережі не знайти.</string>
     <string name="the_phone_is_on_a_mobile">Телефон у мобільній або лімітній мережі (точка доступу теж рахується), а завантаження через неї вимкнено. Гра може забрати багато гігабайтів трафіку.</string>
     <string name="the_phone_will_have_to_be">Телефон доведеться спаровувати з цим ПК заново.</string>
@@ -1604,6 +1612,7 @@
     <string name="the_update_has_begun">Частина файлів %1$s уже нова. Якщо скасувати зараз, гра може не запуститися, доки її не оновити до кінця.</string>
     <string name="the_update_has_not_begun">%1$s залишиться як є: її файли ще не змінювалися.</string>
     <string name="the_update_is_in_downloads">Оновлення додано до завантажень</string>
+    <string name="the_version_in_the_image_is">Версія в образі старіша за встановлену.</string>
     <string name="the_video_was_not_saved">Відео не збережено: %1$s</string>
     <string name="theme">Тема</string>
     <string name="theme_black">Чорна</string>
@@ -1673,6 +1682,7 @@
     <string name="unpacking">Розпакування %1$s…</string>
     <string name="unreal_engine_5_draws_most_of">Unreal Engine 5 малює більшу частину сцени через Nanite: дуже детальні моделі, які будують обчислювальні шейдери, — важко для телефона. Увімкнено: гра малює звичайним шляхом спрощені версії тих самих моделей, які її файли зберігають для комп\'ютерів без Nanite. Швидше, але краї й далекі об\'єкти грубіші. Допомагає і тоді, коли картинка лишається чорною. Діє з наступного запуску гри.</string>
     <string name="unreal_games_also_get_a_limit">" Ігри на Unreal ще й отримують межу пулу текстур (r.Streaming.PoolSize): 8 ГБ — 700 МіБ, 6 ГБ — 500 МіБ, 4 ГБ — 350 МіБ; текстури тоді раніше переходять на меншу деталізацію."</string>
+    <string name="update_2">Оновити %1$s (%2$s)?</string>
     <string name="update_all">Оновити всі</string>
     <string name="update_available">Є оновлення</string>
     <string name="update_available_2">" · є оновлення %1$s"</string>

@@ -626,9 +626,15 @@ object GameLibrary {
             if (e.installedBy in TITLED_STORES && e.installDir.isNotEmpty() && (perDir[e.installDir] ?: 0) > 1) {
                 val label = bundleLabel(e.appDir, e.installDir)
                 // The one bundle at the top of the installation is the game the store names (The Long Dark's tld.app,
-                // shown as "tld" up to 0.3.60); several bundles there keep their own names, which tell them apart.
-                val atTop = games.count { it.installDir == e.installDir && bundleLabel(it.appDir, it.installDir).isEmpty() }
-                if (label.isEmpty() && e.name.isNotEmpty() && atTop > 1) return@map e
+                // shown as "tld" up to 0.3.60); several bundles there keep their own names, which tell them apart; where they
+                // do not, the names of the .app (Arma 3: "ArmA3" and "ArmA3 AS Native").
+                val atTop = games.filter { it.installDir == e.installDir && bundleLabel(it.appDir, it.installDir).isEmpty() }
+                if (label.isEmpty() && e.name.isNotEmpty() && atTop.size > 1) {
+                    val file = File(e.appDir).name.removeSuffix(".app")
+                    if (file == e.name || atTop.count { it.name == e.name } < 2) return@map e
+                    renamed += "${e.name} -> $file"
+                    return@map e.withStoreTitle(file)
+                }
                 val base = runCatching { storeTitleOf(ctx, e) }.getOrNull()?.trim().orEmpty().ifEmpty { e.storeTitle.substringBefore(" (").ifEmpty { e.name } }
                 val tag = if (label.isEmpty()) "" else if (base.contains(label, ignoreCase = true)) e.version else label
                 val title = if (tag.isEmpty()) base else "$base ($tag)"

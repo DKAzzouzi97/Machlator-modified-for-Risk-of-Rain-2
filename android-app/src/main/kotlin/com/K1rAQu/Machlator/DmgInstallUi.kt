@@ -6,7 +6,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
-import android.provider.DocumentsContract
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -132,9 +131,12 @@ object DmgInstallJob {
             try {
                 val installer = installer(app)
                 installer.acceptSealMismatch = DmgInstallUi.acceptSealMismatch(app)
-                DmgLog.i(app, "${if (installer.pending() == null) "installing" else "going on with"} ${plan.image.name} -> ${plan.dest.path}: " +
+                installer.inUse = { GameRemoval.gameRunning(app) }
+                val update = plan.replace != DmgInstaller.Replace.NONE
+                DmgLog.i(app, "${if (installer.pending() != null) "going on with" else if (update) "updating from" else "installing"} ${plan.image.name} -> ${plan.dest.path}: " +
                     "${plan.files.size} files, ${plan.totalBytes} bytes, the image is ${if (plan.keepImage) "kept" else "used up"}" +
                     (if (plan.forward) ", from its start" else "") +
+                    (if (update) ", the installed version goes ${plan.replace.word} the unpacking" else "") +
                     (if (installer.acceptSealMismatch) ", files that differ from the publisher's hashes are accepted (setting)" else ""))
                 DmgLog.i(app, "   image: ${DmgLog.place(plan.image)}")
                 DmgLog.i(app, "   game: ${DmgLog.place(plan.dest)}")
@@ -150,7 +152,11 @@ object DmgInstallJob {
                     if (phase != noticed || now - noted > 30_000_000_000L) {
                         noticed = phase
                         noted = now
-                        DmgLog.i(app, "${if (phase == DmgInstaller.PHASE_VERIFY) "checking the image" else "unpacking"}: ${d shr 20} of ${t shr 20} MiB, ${seconds()} s")
+                        DmgLog.i(app, "${when (phase) {
+                            DmgInstaller.PHASE_VERIFY -> "checking the image"
+                            DmgInstaller.PHASE_WAIT -> "waiting for the game to be closed"
+                            else -> "unpacking"
+                        }}: ${d shr 20} of ${t shr 20} MiB, ${seconds()} s")
                     }
                     if (now - last > 300_000_000L) {
                         last = now
@@ -183,7 +189,14 @@ object DmgInstallJob {
                     }
                     // The game goes into the library here, so that it is there even if no screen is open.
                     val bundle = runCatching { MacBundles.inspect(plan.dest) }.getOrNull()
-                    val entry = bundle?.let { GameLibrary.add(app, it, "dmg", plan.dest.absoluteFile.parentFile?.absolutePath ?: "") }
+                    // An updated game keeps what its entry says of who put it there: a folder the player made stays the player's.
+                    val listed = update && GameLibrary.load(app).any { it.appDir == plan.dest.absolutePath }
+                    val entry = bundle?.let {
+                        if (listed) GameLibrary.add(app, it)
+                        else GameLibrary.add(app, it, "dmg", plan.dest.absoluteFile.parentFile?.absolutePath ?: "")
+                    }
+                    if (update) DmgLog.i(app, "${plan.dest.name}: now version ${bundle?.version ?: "?"}" +
+                        (installer.oldLeft?.let { "; a part of the old version could not be deleted: ${it.path}" } ?: ""))
                     if (entry != null) GameSizes.forget(app, listOf(entry.id))
                     Finished.add(Finished.Item(entry?.name ?: plan.dest.name.removeSuffix(".app"), entry?.id))
                     finished = plan.dest
@@ -278,51 +291,8 @@ class DmgInstallUi(
         if (bytes >= 1024L * 1024 * 1024) String.format(java.util.Locale.US, str(R.string.size_gb), bytes / 1073741824.0)
         else str(R.string.size_mb, bytes / (1024 * 1024))
 
-    /**
-     * A document picked in the system's file picker -> its path, when it lies in storage that has paths
-     * ("primary:Download/Game.dmg"). The image must be a real file: it is cut while it is unpacked.
-     */
-    fun documentPath(uri: Uri): String? {
-        if (uri.scheme == "file") return uri.path
-        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
-        if (id != null) {
-            val colon = id.indexOf(':')
-            if (colon > 0) {
-                val volume = id.substring(0, colon)
-                val rest = id.substring(colon + 1)
-                when {
-                    volume == "primary" -> return "/storage/emulated/0/$rest"
-                    volume == "raw" -> return rest
-                    // A memory card or a USB drive: no other provider names its files "<volume>:<path>".
-                    uri.authority == "com.android.externalstorage.documents" ->
-                        StorageVolumes.resolve(activity, id, folder = false).path?.let { return it }
-                    // "Downloads", "Recent" and the media categories (user report, 2026-12-09:
-                    // com.android.providers.media.documents/document/document:352442, and the Downloads
-                    // provider's "msf:<id>"): the id is the file's row in MediaStore, whose DATA column is its path
-                    // (readable with all-files access).
-                    rest.all { it.isDigit() } && rest.isNotEmpty() -> mediaStorePath(rest.toLong())?.let { return it }
-                }
-            } else if (id.isNotEmpty() && id.all { it.isDigit() }) {
-                // An older Downloads provider: a plain number; the provider itself may answer _data.
-                queryData(uri)?.let { return it }
-            }
-        }
-        return queryData(uri)
-    }
-
-    private fun mediaStorePath(rowId: Long): String? = runCatching {
-        val files = android.provider.MediaStore.Files.getContentUri("external")
-        activity.contentResolver.query(files, arrayOf(android.provider.MediaStore.MediaColumns.DATA),
-            "${android.provider.BaseColumns._ID}=?", arrayOf(rowId.toString()), null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-    }.getOrNull()?.takeIf { it.isNotEmpty() && File(it).isFile }
-
-    private fun queryData(uri: Uri): String? = runCatching {
-        activity.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
-            if (c.moveToFirst() && c.columnCount > 0) c.getString(0) else null
-        }
-    }.getOrNull()?.takeIf { it.isNotEmpty() && File(it).isFile }
+    /** The image picked in the system's file picker as a path: it must be a real file, it is cut while it is unpacked. */
+    fun documentPath(uri: Uri): String? = StorageVolumes.ofDocument(activity, uri)
 
     /** Reads the image (off the UI thread) and asks how to install what it holds. */
     fun offer(image: File) {
@@ -368,12 +338,12 @@ class DmgInstallUi(
      * would use its image up for nothing.
      */
     private fun chosen(image: File, found: DmgInstaller.Found) {
-        val cpu = found.foreignCpu ?: return confirm(image, found)
+        val cpu = found.foreignCpu ?: return place(image, found)
         AlertDialog.Builder(activity)
             .setTitle(str(R.string.this_game_will_not_run))
             .setMessage(str(R.string.in_this_image_is_built_for, found.name, cpu))
             .setPositiveButton("OK", null)
-            .setNeutralButton(str(R.string.install_anyway)) { _, _ -> confirm(image, found) }
+            .setNeutralButton(str(R.string.install_anyway)) { _, _ -> place(image, found) }
             .show()
     }
 
@@ -382,26 +352,58 @@ class DmgInstallUi(
         AlertDialog.Builder(activity).setTitle(title).setMessage(text).setPositiveButton("OK", null).show()
     }
 
+    /** A version of the program that is installed where the image's one goes. */
+    private class Installed(val version: String, val bytes: Long)
+
     /**
-     * Asks where and how to install. [into] = the folder games go into, chosen for this installation; null = the
-     * launcher's default (Settings). The game gets a folder of its own inside: <folder>/<Name>/<Name>.app, so that its
-     * logs, written beside the .app, do not mix with another game's.
+     * Finds where [found] goes. [into] = the folder games go into, chosen for this installation; null = the launcher's
+     * default (Settings). The game gets a folder of its own inside: <folder>/<Name>/<Name>.app, so that its logs, written
+     * beside the .app, do not mix with another game's. A program the library has already, wherever it lies, is updated
+     * there. Up to 0.5.74 a folder that was taken ended the installation, a newer version of the same program included.
      */
-    private fun confirm(image: File, found: DmgInstaller.Found, into: File? = null) {
-        val title = found.name.removeSuffix(".app")
+    private fun place(image: File, found: DmgInstaller.Found, into: File? = null) {
+        val games = GameLibrary.load(activity)
+        // What a store installed is the store's to update.
+        fun ours(e: GameEntry) = !e.isNet && (e.installedBy.isEmpty() || e.installedBy == "dmg")
         val base = into ?: defaultInstallDir(activity)
-        val destParent = File(base, title)
-        val dest = File(destParent, found.name)
-        val elsewhere = { pickFolder { chosen -> confirm(image, found, chosen) } }
-        if (dest.exists()) {
-            AlertDialog.Builder(activity)
-                .setTitle(str(R.string.already_there))
-                .setMessage(str(R.string.exists_remove_it_first_add_it, dest.absolutePath))
-                .setPositiveButton("OK", null)
-                .setNeutralButton(str(R.string.another_folder)) { _, _ -> elsewhere() }
-                .show()
-            return
+        val usual = File(File(base, found.name.removeSuffix(".app")), found.name)
+        val known = if (into != null) null else games.firstOrNull { e ->
+            ours(e) && e.bundleId == found.bundleId && File(e.appDir).let { it.name == found.name && it.isDirectory }
         }
+        val dest = known?.let { File(it.appDir).absoluteFile } ?: usual
+        val holder = dest.parentFile ?: base
+        if (!dest.exists()) return confirm(image, found, base, holder, null)
+        val stores = games.any { !ours(it) && it.appDir == dest.absolutePath }
+        val wait = AlertDialog.Builder(activity)
+            .setTitle(str(R.string.reading_the_image))
+            .setMessage(image.name)
+            .setCancelable(false)
+            .show()
+        Thread {
+            val old = runCatching { MacBundles.inspect(dest) }.getOrNull()?.takeIf { !stores && it.bundleId == found.bundleId }
+                ?.let { Installed(it.version, GameRemoval.size(dest).bytes) }
+            DmgLog.i(activity, "${dest.path} is there: " + if (old != null) "version ${old.version}, ${old.bytes} bytes; the image has ${found.version}"
+                else if (stores) "a store's installation" else "not this program (${found.bundleId})")
+            activity.runOnUiThread {
+                if (wait.isShowing) wait.dismiss()
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (old != null) confirm(image, found, if (known != null) holder else base, holder, old)
+                else AlertDialog.Builder(activity)
+                    .setTitle(str(R.string.already_there))
+                    .setMessage(str(R.string.exists_remove_it_first_add_it, dest.absolutePath))
+                    .setPositiveButton("OK", null)
+                    .setNeutralButton(str(R.string.another_folder)) { _, _ -> elsewhere(image, found) }
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun elsewhere(image: File, found: DmgInstaller.Found) = pickFolder { chosen -> place(image, found, chosen) }
+
+    /** Asks how to install into [destParent] (in [base], the folder that has to be there and writable); [old]: the version to replace. */
+    private fun confirm(image: File, found: DmgInstaller.Found, base: File, destParent: File, old: Installed?) {
+        val title = found.name.removeSuffix(".app")
+        val dest = File(destParent, found.name)
         // An image is used up in place: that saves room only when the game lands on the image's own volume. Onto
         // another volume (a memory card) the game needs its full size there, whatever happens to the image.
         val sameVolume = volumeOf(image) == volumeOf(base)
@@ -431,6 +433,11 @@ class DmgInstallUi(
             setPadding(0, dp(8), 0, 0)
             if (color != null) setTextColor(color)
         })
+        if (old != null) {
+            note(str(R.string.installed_in_the_image, old.version.ifEmpty { "?" }, found.version.ifEmpty { "?" }))
+            if (AppRelease.newer(old.version, found.version)) note(str(R.string.the_version_in_the_image_is), Ui.WARN)
+            note(str(R.string.saves_and_settings_stay_files_you))
+        }
         // Links inside the game: shared storage has none, so each becomes a copy of what it points at.
         if (found.links > 0) {
             note(str(R.string.links_inside_the_game_the_phone, found.links))
@@ -482,36 +489,49 @@ class DmgInstallUi(
             }
         }
         AlertDialog.Builder(activity)
-            .setTitle(str(R.string.install, title, mib(found.bytes)))
+            .setTitle(str(if (old != null) R.string.update_2 else R.string.install, title, mib(found.bytes)))
             .setView(content)
-            .setNeutralButton(str(R.string.another_folder)) { _, _ -> elsewhere() }
-            .setPositiveButton(str(R.string.install_2)) { _, _ ->
+            .setNeutralButton(str(R.string.another_folder)) { _, _ -> elsewhere(image, found) }
+            .setPositiveButton(str(if (old != null) R.string.update_now else R.string.install_2)) { _, _ ->
                 val need = if (mode == 0) consumeNeeds else keepNeeds
-                val why = folderProblem(base)
+                val why = folderProblem(base) ?: if (old != null) GameRemoval.workingIn(activity, dest) else null
                 if (why != null) {
                     problem(str(R.string.this_folder_cannot_be_used), "${base.absolutePath}: $why")
-                } else if (free < need) {
-                    problem(str(R.string.not_enough_room), str(R.string.free_needed_choose_another_folder_with, mib(free), mib(need)))
-                } else if (mode == 0) {
+                } else if (free >= need) {
+                    start(image, found, destParent, mode == 1, if (old != null) DmgInstaller.Replace.AFTER else DmgInstaller.Replace.NONE)
+                } else if (old != null && free + old.bytes >= need) {
                     AlertDialog.Builder(activity)
-                        .setTitle(str(R.string.the_image_will_be_destroyed))
-                        .setMessage(str(R.string.is_cut_down_while_the_game, image.name, dest.absolutePath))
-                        .setPositiveButton(str(R.string.install_2)) { _, _ -> begin(image, found, destParent, keep = false) }
+                        .setTitle(str(R.string.no_room_for_both_versions))
+                        .setMessage(str(R.string.the_image_is_checked_first_then))
+                        .setPositiveButton(str(R.string.update_now)) { _, _ -> start(image, found, destParent, mode == 1, DmgInstaller.Replace.BEFORE) }
                         .setNegativeButton(str(R.string.cancel), null)
                         .show()
                 } else {
-                    begin(image, found, destParent, keep = true)
+                    problem(str(R.string.not_enough_room), str(R.string.free_needed_choose_another_folder_with, mib(free), mib(need)))
                 }
             }
             .setNegativeButton(str(R.string.cancel), null)
             .show()
     }
 
-    private fun begin(image: File, found: DmgInstaller.Found, destParent: File, keep: Boolean) {
+    /** Begins, after a last word where the image will be used up. */
+    private fun start(image: File, found: DmgInstaller.Found, destParent: File, keep: Boolean, replace: DmgInstaller.Replace) {
+        if (keep) return begin(image, found, destParent, true, replace)
+        AlertDialog.Builder(activity)
+            .setTitle(str(R.string.the_image_will_be_destroyed))
+            .setMessage(str(R.string.is_cut_down_while_the_game, image.name, File(destParent, found.name).absolutePath))
+            .setPositiveButton(str(if (replace != DmgInstaller.Replace.NONE) R.string.update_now else R.string.install_2)) { _, _ ->
+                begin(image, found, destParent, false, replace)
+            }
+            .setNegativeButton(str(R.string.cancel), null)
+            .show()
+    }
+
+    private fun begin(image: File, found: DmgInstaller.Found, destParent: File, keep: Boolean, replace: DmgInstaller.Replace) {
         Thread {
             val plan = runCatching {
                 destParent.mkdirs()
-                installer().plan(image, found.volumePath, destParent, keep)
+                installer().plan(image, found.volumePath, destParent, keep, replace)
             }.onFailure { DmgLog.failed(activity, "laying the installation of ${found.name} out", it, image, destParent) }
             activity.runOnUiThread {
                 val p = plan.getOrNull()
@@ -536,7 +556,10 @@ class DmgInstallUi(
      * waits to be continued ([failed]: it stopped on an error). [removing]: cancelled, its files are being deleted.
      */
     class Item(val key: String, val name: String, val running: Boolean, val failed: Boolean, val removing: Boolean,
-               val plan: DmgInstaller.Plan?, val done: Long, val total: Long)
+               val plan: DmgInstaller.Plan?, val done: Long, val total: Long) {
+        /** Over a version that was there. */
+        val update: Boolean get() = plan != null && plan.replace != DmgInstaller.Replace.NONE
+    }
 
     // The journal of a paused installation lists every file of the game: it is read once, not at every repaint.
     private var pausedStamp = -1L
@@ -585,7 +608,8 @@ class DmgInstallUi(
             i.removing -> str(R.string.cancelling_deleting_what_was_unpacked)
             job.pausing -> str(R.string.pausing)
             i.running && job.phase == DmgInstaller.PHASE_VERIFY -> str(R.string.checking_the_image) + percent
-            i.running -> str(R.string.installing) + if (t > 0) " · ${mib(d)} / ${mib(t)}$percent" else ""
+            i.running && job.phase == DmgInstaller.PHASE_WAIT -> str(R.string.a_game_is_running_close_it)
+            i.running -> (if (i.update) str(R.string.updating_2).trim() else str(R.string.installing)) + if (t > 0) " · ${mib(d)} / ${mib(t)}$percent" else ""
             i.failed -> str(R.string.stopped_tap_for_details)
             else -> str(R.string.paused) + percent
         }
@@ -631,8 +655,12 @@ class DmgInstallUi(
         val name = plan.dest.name.removeSuffix(".app")
         AlertDialog.Builder(activity)
             .setTitle(str(R.string.cancel_the_installation_2))
-            .setMessage(if (cut) str(R.string.the_unpacked_part_of_the_game, plan.image.name)
-            else str(R.string.the_unpacked_part_of_the_game_2, plan.image.name))
+            .setMessage((if (cut) str(R.string.the_unpacked_part_of_the_game, plan.image.name)
+            else str(R.string.the_unpacked_part_of_the_game_2, plan.image.name)) + when {
+                plan.replace == DmgInstaller.Replace.NONE -> ""
+                plan.dest.exists() -> "\n\n" + str(R.string.the_installed_version_stays_as_it)
+                else -> "\n\n" + str(R.string.the_old_version_has_been_deleted)
+            })
             .setPositiveButton(str(R.string.cancel_and_delete)) { _, _ ->
                 // Red at once: the card says what is happening while the worker stops and the files go.
                 DmgInstallJob.discarding = name

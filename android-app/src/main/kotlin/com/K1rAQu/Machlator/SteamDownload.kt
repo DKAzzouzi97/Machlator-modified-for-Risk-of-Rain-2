@@ -261,7 +261,7 @@ class SteamDownload(private val session: SteamSession, private val log: (String)
         log("steam: launch options for macOS: " + game.macLaunch.joinToString("; ") { "${it.app} '${it.description}' (${it.type})" }.ifEmpty { "none" })
         if (choice.branch != SteamSession.PUBLIC) log("steam: ${game.name}: branch \"${choice.branch}\"" +
             if (game === described) ", which is no more or was closed: the public one is taken" else "")
-        log("steam: plan for ${game.name}: ${plan.files.size} files, ${plan.bytes} bytes, $content; left out: $notes; " +
+        log("steam: plan for ${game.name}: ${plan.files.size} files, ${plan.bytes} bytes, $content; left out: ${plan.leftOut}; " +
             "${plan.links.size} links as copies, ${plan.skippedLinks.size} links left out")
         return Prepared(plan, session, keys, servers, apps, reconnect)
     }

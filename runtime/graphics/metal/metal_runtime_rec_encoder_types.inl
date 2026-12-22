@@ -73,13 +73,7 @@ inline void ubo_slot_set_ring(UboSlot* slots, uint64_t idx, VkBuffer vb, uint64_
 struct VisQueryPool {
     VkQueryPool pool = VK_NULL_HANDLE;
 };
-inline constexpr uint32_t kVisPoolQueries = 8192;
-inline constexpr uint32_t kVisNoQuery = UINT32_MAX;  // the slot is written "visible" (pool exhausted / no pool)
-struct VisQuery {
-    uint64_t offset;
-    uint32_t mode;   // MTLVisibilityResultMode: 1 Boolean, 2 Counting
-    uint32_t query;  // index in the pass's pool, or kVisNoQuery
-};
+inline constexpr uint32_t kVisPoolQueries = 8192;  // the slots: vis_slots.hpp
 
 // Debug: looks at what every draw reads before it is recorded (draw_bounds_check).
 std::atomic<bool> g_draw_bounds_check{false};
@@ -253,7 +247,7 @@ struct MlrMTLRenderCommandEncoder : objc::ObjcObject {
     // query pool (its command buffer's), the range [vis_base, vis_base + vis_reset) reset for this pass before it
     // began, and how many queries the pass asked for so far. vis_pool_owner: this encoder gives the pool back when it
     // is freed. vis_active: query index + 1 active in this encoder's rec->cmd (0 = none), for slot vis_active_off in
-    // mode vis_active_mode. Zero (calloc) = none.
+    // mode vis_active_mode. vis_lacks_draw: a draw was left out under it (vis_draw_left_out). Zero (calloc) = none.
     MlrMTLBuffer* vis_buf = nullptr;
     std::vector<VisQuery>* vis_slots = nullptr;
     VisQueryPool* vis_pool = nullptr;
@@ -263,6 +257,7 @@ struct MlrMTLRenderCommandEncoder : objc::ObjcObject {
     std::atomic<uint32_t> vis_next{0};
     uint32_t vis_active = 0;
     uint32_t vis_active_mode = 0;
+    bool vis_lacks_draw = false;
     uint64_t vis_active_off = 0;
     // Vertex source statistics of this encoder's draws (count_vertex_source), added to the run-wide counters when the
     // encoder ends: a draw only touches its own encoder.

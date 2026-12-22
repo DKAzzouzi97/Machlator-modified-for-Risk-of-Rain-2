@@ -124,7 +124,7 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
         val out = ArrayList<Work>()
         val firstQueued = StoreJob.jobs.firstOrNull { it.state == StoreJob.State.QUEUED }
         for (j in StoreJob.jobs) out += of(j, first = j === firstQueued, installed = inside(j))
-        dmgUi.item()?.let { out += of(it) }
+        dmgUi.item()?.let { i -> out += of(i, i.plan?.dest?.absolutePath?.let { p -> games.firstOrNull { it.appDir == p } }) }
         for (c in StoreJob.cleanups) out += deletion("clean:" + c.key, c.name, null, null, { c.share }) {
             str(R.string.deleting_the_downloaded_files) + if (c.total > 0) " · ${(c.share * 100).toInt()}%" else "…"
         }
@@ -139,7 +139,8 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
         Work(key, name, Work.Kind.DELETE, Work.Stage.RUNNING, icon, null, share, { 0L to 0L }, { 0L }, status, status,
             { Toast.makeText(activity, str(R.string.is_being_deleted, name), Toast.LENGTH_SHORT).show() }, emptyList(), gameId)
 
-    private fun of(i: DmgInstallUi.Item): Work {
+    /** [installed]: the library's game that is in the place this installs into. */
+    private fun of(i: DmgInstallUi.Item, installed: GameEntry?): Work {
         val stage = when {
             i.running -> Work.Stage.RUNNING
             i.failed -> Work.Stage.FAILED
@@ -150,11 +151,14 @@ class WorkList(private val activity: Activity, private val dmgUi: DmgInstallUi, 
             if (i.running && !DmgInstallJob.pausing) actions += Work.Action(Icon.PAUSE, str(R.string.pause)) { dmgUi.tapped(i) }
             if (!i.running) actions += Work.Action(if (i.failed) Icon.REFRESH else Icon.PLAY,
                 str(if (i.failed) R.string.try_again else R.string.continue_text)) { dmgUi.tapped(i) }
-            if (i.plan != null) actions += Work.Action(if (i.running) Icon.CLOSE else Icon.TRASH, str(R.string.cancel_the_installation), cancels = true) { dmgUi.cancel(i) }
+            if (i.plan != null) actions += Work.Action(if (i.running) Icon.CLOSE else Icon.TRASH,
+                str(if (i.update) R.string.cancel_the_update else R.string.cancel_the_installation), cancels = true) { dmgUi.cancel(i) }
         }
-        return Work(i.key, i.name, if (i.removing) Work.Kind.DELETE else Work.Kind.IMAGE, if (i.removing) Work.Stage.RUNNING else stage, null, null,
+        return Work(i.key, installed?.name ?: i.name, if (i.removing) Work.Kind.DELETE else Work.Kind.IMAGE, if (i.removing) Work.Stage.RUNNING else stage,
+            installed?.let { GameIcons.get(activity, it.id) }, null,
             { dmgUi.share(i) }, { if (i.running) DmgInstallJob.done to DmgInstallJob.total else i.done to i.total }, { 0L },
-            { dmgUi.status(i) }, { dmgUi.status(i) }, { dmgUi.tapped(i) }, actions, more = "${DmgInstallJob.pausing}")
+            { dmgUi.status(i) }, { dmgUi.status(i) }, { dmgUi.tapped(i) }, actions, installed?.id,
+            more = "${DmgInstallJob.pausing}")
     }
 
     /** [installed]: the game the folder already holds, so this is its update. */

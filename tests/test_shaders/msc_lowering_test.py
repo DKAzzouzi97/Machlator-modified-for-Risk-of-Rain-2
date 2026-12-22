@@ -11,6 +11,9 @@ And forms of Apple's compiler met in nxnative's shaders (Mario Kart 8):
 - one colour output declared as float4 / uint4 / int4, each behind a function constant (air.static_init computes the
   predicates): only the one switched on is there.
 
+And a depth returned in a struct by a shader that discards: stored as it was computed, not by way of the struct, which
+Qualcomm's compiler refuses or crashes on (Baldur's Gate 3's hair).
+
 Every module must translate and pass spirv-val; the count of the instructions a case is about is checked as well.
 """
 import collections
@@ -185,6 +188,88 @@ entry:
 !7 = !{ptr addrspace(2) @ui.MTL_FC_INIT_208_b, !"bool", !"ui", i32 208, i1 false}
 '''
 
+# A fragment function that discards and returns its depth in a struct (alone; before a colour; put in before a branch; one
+# of two structs, which is read as it was).
+DEPTH_META = r'''
+declare void @air.discard_fragment()
+!air.fragment = !{!0}
+!0 = !{ptr @NAME, !1, !4}
+!1 = !{OUTPUTS}
+!2 = !{!"air.depth", !"air.depth_qualifier", !"air.any", !"air.arg_type_name", !"float", !"air.arg_name", !"d"}
+!3 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"c"}
+!4 = !{!5}
+!5 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"p"}
+'''
+
+DEPTH_ALONE = PRELUDE + r'''
+define <{ float }> @depth_alone(<4 x float> %p) {
+entry:
+  %x = extractelement <4 x float> %p, i64 0
+  %z = extractelement <4 x float> %p, i64 2
+  %c = fcmp olt float %x, 8.0
+  br i1 %c, label %cut, label %out
+cut:
+  call void @air.discard_fragment()
+  br label %out
+out:
+  %r = insertvalue <{ float }> undef, float %z, 0
+  ret <{ float }> %r
+}
+''' + DEPTH_META.replace("NAME", "depth_alone").replace("OUTPUTS", "!2")
+
+DEPTH_BEFORE_COLOUR = PRELUDE + r'''
+define <{ float, <4 x float> }> @depth_before_colour(<4 x float> %p) {
+entry:
+  %x = extractelement <4 x float> %p, i64 0
+  %z = extractelement <4 x float> %p, i64 2
+  %c = fcmp olt float %x, 8.0
+  br i1 %c, label %cut, label %out
+cut:
+  call void @air.discard_fragment()
+  br label %out
+out:
+  %a = insertvalue <{ float, <4 x float> }> undef, float %z, 0
+  %r = insertvalue <{ float, <4 x float> }> %a, <4 x float> %p, 1
+  ret <{ float, <4 x float> }> %r
+}
+''' + DEPTH_META.replace("NAME", "depth_before_colour").replace("OUTPUTS", "!2, !3")
+
+DEPTH_FROM_ELSEWHERE = PRELUDE + r'''
+define <{ float }> @depth_from_elsewhere(<4 x float> %p) {
+entry:
+  %x = extractelement <4 x float> %p, i64 0
+  %z = extractelement <4 x float> %p, i64 2
+  %r = insertvalue <{ float }> undef, float %z, 0
+  %c = fcmp olt float %x, 8.0
+  br i1 %c, label %cut, label %out
+cut:
+  call void @air.discard_fragment()
+  br label %out
+out:
+  ret <{ float }> %r
+}
+''' + DEPTH_META.replace("NAME", "depth_from_elsewhere").replace("OUTPUTS", "!2")
+
+DEPTH_OF_TWO = PRELUDE + r'''
+define <{ float }> @depth_of_two(<4 x float> %p) {
+entry:
+  %x = extractelement <4 x float> %p, i64 0
+  %z = extractelement <4 x float> %p, i64 2
+  %c = fcmp olt float %x, 8.0
+  br i1 %c, label %cut, label %near
+cut:
+  call void @air.discard_fragment()
+  %a = insertvalue <{ float }> undef, float %z, 0
+  br label %out
+near:
+  %b = insertvalue <{ float }> undef, float %x, 0
+  br label %out
+out:
+  %r = phi <{ float }> [ %a, %cut ], [ %b, %near ]
+  ret <{ float }> %r
+}
+''' + DEPTH_META.replace("NAME", "depth_of_two").replace("OUTPUTS", "!2")
+
 CASES = {
     "pair_by_halves": ("cs", PAIR_BY_HALVES, {}),
     "pair_as_whole": ("cs", PAIR_AS_WHOLE, {}),
@@ -193,6 +278,12 @@ CASES = {
     "fences": ("cs", FENCES, {225: 2, 99: 2}),  # four OpMemoryBarrier, two of them repeats; both OpImageWrite kept
     "split_array": ("cs", SPLIT_ARRAY, {}),  # valid at all: the index of a struct member would have to be a constant
     "gated_outputs": ("fs", GATED_OUTPUTS, {62: 1}),  # one OpStore: the float4 output, the constant is not set
+    # OpCompositeExtract 81: two of the entry's prologue, x and z of the position; one more for every member that is read
+    # out of the returned struct.
+    "depth_alone": ("fs", DEPTH_ALONE, {81: 4, 62: 1}),
+    "depth_before_colour": ("fs", DEPTH_BEFORE_COLOUR, {81: 5, 62: 2}),
+    "depth_from_elsewhere": ("fs", DEPTH_FROM_ELSEWHERE, {81: 4, 62: 1}),
+    "depth_of_two": ("fs", DEPTH_OF_TWO, {81: 5, 62: 1}),
 }
 
 

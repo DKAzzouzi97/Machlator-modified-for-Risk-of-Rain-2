@@ -385,6 +385,8 @@ void set_fps_limit(uint32_t fps);
 // Thermal guard (on unless turned off): while the system's thermal headroom forecast says the phone is about to
 // throttle, game frames are held to 30 fps (frame pacing in nextDrawable, as set_fps_limit); released with margin.
 void set_thermal_guard(bool on);
+// Does it hold the game now? The launcher tells the player.
+bool thermal_guard_holds();
 
 // Marker machlator_rt_family (off by default): MTLDevice supportsFamily: answers yes for Apple8 / Apple9 (1008 / 1009)
 // while Vulkan ray query is enabled, so games that gate ray tracing on the GPU family offer it. Before the game starts.
