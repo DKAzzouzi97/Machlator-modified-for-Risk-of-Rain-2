@@ -44,6 +44,7 @@ and changes between versions.
 | Disco Elysium | Unity | **Supported** |
 | Death Must Die | Unity | **Supported** |
 | Path of Exile | Grinding Gear Games' own (Vulkan) | **Supported, CPU + GPU native** |
+| Path of Exile 2 | Grinding Gear Games' own (Metal) | **Supported** |
 | Fallout: New Vegas (fan-made native Mac port) | Gamebryo | **Supported** |
 | Resident Evil Village | RE Engine | **Supported** |
 | Death Stranding Director's Cut (Mac App Store) | Decima | **Supported** |
