@@ -1334,6 +1334,13 @@ private:
                 next();
                 e->name = ident();
             }
+            // precise::max / fast::clamp / metal::precise::min: Metal's precise and fast math variants. The
+            // compiler has one implementation of each function, so the qualifier is dropped and the call
+            // becomes max / clamp / min (Unity's Metal shaders emit precise::min, max and clamp).
+            if ((e->name == "precise" || e->name == "fast") && is("::")) {
+                next();
+                e->name = ident();
+            }
             if (is("::")) {
                 e->kind = Expr::Scoped;
                 while (accept("::")) e->name += "::" + ident();
